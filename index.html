@@ -46,6 +46,18 @@
         background: rgba(0,0,0,0.25);
         border-radius: 2px;
       }
+      /* The share button: the script copies the link and flags the button for a moment. */
+      [data-share][data-copied] {
+        background: #c6f6d5 !important;
+        border-color: #48bb78 !important;
+        color: #276749 !important;
+      }
+      [data-share][data-copied] .share-label {
+        display: none;
+      }
+      [data-share][data-copied]::after {
+        content: "Copied \2713";
+      }
       /* The "needs a look" badges between the prize piles: details pop out on hover. */
       .attn .attn-tip {
         display: none;
@@ -83,6 +95,23 @@
     <script src="url-params.js"></script>
     <script src="app.js"></script>
     <script>
+      (function () {
+        // Share: copy the page's current URL (kept up to date by pushUrl).
+        document.addEventListener("click", function (e) {
+          const button = e.target.closest && e.target.closest("[data-share]");
+          if (!button) return;
+          const done = function () {
+            button.setAttribute("data-copied", "");
+            setTimeout(function () { button.removeAttribute("data-copied"); }, 1500);
+          };
+          const text = window.location.href;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { window.prompt("Copy this link:", text); });
+          } else {
+            window.prompt("Copy this link:", text);
+          }
+        });
+      })();
       (function () {
         let lit = [];
         function clearLit() {

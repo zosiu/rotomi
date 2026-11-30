@@ -4664,6 +4664,12 @@ viewSettings model =
         [ div
             [ style "display" "flex"
             , style "align-items" "center"
+            , style "justify-content" "space-between"
+            , style "gap" "0.5rem"
+            ]
+            [ div
+            [ style "display" "flex"
+            , style "align-items" "center"
             , style "gap" "0.5rem"
             , style "cursor" "pointer"
             , onClick FlipOpponentToggled
@@ -4710,6 +4716,8 @@ viewSettings model =
                 ]
                 [ text "Flip opponent's cards" ]
             ]
+            , shareButton model
+            ]
         , -- Debug tools get a row of their own so nothing wraps in the narrow sidebar.
           if debug then
             div
@@ -4749,6 +4757,32 @@ viewSettings model =
           else
             text ""
         ]
+
+
+{-| Copies the page's current link (replay, section and group, flip, choices) to
+the clipboard. Done by the page script (see data-share in index.html), which
+also shows "Copied" for a moment. Only once a replay is loaded. -}
+shareButton : Model -> Html Msg
+shareButton model =
+    case model of
+        Loaded _ _ _ _ _ _ _ ->
+            Html.button
+                [ Html.Attributes.attribute "data-share" ""
+                , Html.Attributes.title "Copy a link to this exact step"
+                , style "cursor" "pointer"
+                , style "padding" "0.1rem 0.6rem"
+                , style "border-radius" "4px"
+                , style "border" "1px solid #a0aec0"
+                , style "background" "white"
+                , style "font-size" "0.72rem"
+                , style "color" "#4a5568"
+                , style "white-space" "nowrap"
+                , style "flex-shrink" "0"
+                ]
+                [ span [ Html.Attributes.class "share-label" ] [ text "🔗 Share" ] ]
+
+        _ ->
+            text ""
 
 
 viewUrlBar : Model -> Html Msg
