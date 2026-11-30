@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, stackClicked, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -6,7 +6,7 @@ import Browser.Events
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Enrich
-import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances)
+import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances, preEvolutions)
 import Html exposing (Html, button, div, img, input, p, span, text)
 import Html.Attributes exposing (id, placeholder, src, style, type_, value)
 import Html.Events exposing (onClick, onInput)
@@ -172,6 +172,9 @@ type CardPopup
     | ShowingDamageInfo DamageInfo
     | CardNotFound String
     | ShowingPile PileKind String (Maybe CardPopup)
+    | -- A Pokémon with what is attached to or under it, as a gallery; the Int is
+      -- the card being shown large.
+      ShowingStack (List ( Action.CardRef, Int )) Int
 
 
 type alias ViewContext =
@@ -255,6 +258,9 @@ type Msg
     | GotSwipe String
     | KeyDown String
     | CardClicked String String
+    | StackClicked (List ( Action.CardRef, Int )) Int
+    | StackSelected Int
+    | StackStep Int
     | DiscardClicked String
     | PrizesClicked String
     | PileCardClicked String String
@@ -471,14 +477,29 @@ update msg model =
                     ( model, Cmd.none )
 
         KeyDown key ->
-            case key of
-                "ArrowLeft" ->
+            case ( key, model ) of
+                -- With a gallery open the arrows page through it...
+                ( "ArrowLeft", Loaded _ _ _ _ (Just (ShowingStack _ _)) _ _ ) ->
+                    update (StackStep -1) model
+
+                ( "ArrowRight", Loaded _ _ _ _ (Just (ShowingStack _ _)) _ _ ) ->
+                    update (StackStep 1) model
+
+                -- ...and with any other modal open they do nothing (they must not
+                -- move the game history behind it).
+                ( "ArrowLeft", Loaded _ _ _ _ (Just _) _ _ ) ->
+                    ( model, Cmd.none )
+
+                ( "ArrowRight", Loaded _ _ _ _ (Just _) _ _ ) ->
+                    ( model, Cmd.none )
+
+                ( "ArrowLeft", _ ) ->
                     update PrevSection model
 
-                "ArrowRight" ->
+                ( "ArrowRight", _ ) ->
                     update NextSection model
 
-                "Escape" ->
+                ( "Escape", _ ) ->
                     -- Same as clicking the backdrop: closes the topmost modal.
                     update CloseCard model
 
@@ -504,6 +525,32 @@ update msg model =
 
                                 Nothing ->
                                     ( Loaded url replay i g (Just (CardNotFound id)) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        StackClicked cards index ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingStack cards index)) cache ctx
+                    , fetchMissingCards cache (List.map Tuple.first cards)
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        StackSelected index ->
+            case model of
+                Loaded url replay i g (Just (ShowingStack cards _)) cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingStack cards (clampIndex cards index))) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        StackStep delta ->
+            case model of
+                Loaded url replay i g (Just (ShowingStack cards index)) cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingStack cards (clampIndex cards (index + delta)))) cache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -686,6 +733,43 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+{-| Open the gallery for a Pokémon and what is with it. The order is fixed:
+energies, then tools (anything else attached), then the Pokémon in evolution
+order, ending with the Pokémon itself, which is where it opens. `preEvos` is
+nearest first, as Instances keeps it. -}
+stackClicked : Dict String CardData -> List Action.CardRef -> List Action.CardRef -> Action.CardRef -> Msg
+stackClicked cache preEvos attachments card =
+    let
+        ( energies, tools ) =
+            List.partition (isEnergyAttachment cache) attachments
+
+        -- Identical cards (three Fire Energy) sit together as one thumbnail with a
+        -- count, as in the discard pile.
+        stack =
+            groupDiscard (energies ++ tools) ++ List.map (\c -> ( c, 1 )) (List.reverse preEvos ++ [ card ])
+    in
+    StackClicked stack (List.length stack - 1)
+
+
+clampIndex : List a -> Int -> Int
+clampIndex items index =
+    max 0 (min (List.length items - 1) index)
+
+
+{-| Fetch card data for any of these cards we don't have yet, in the
+background (the gallery fills in as the data arrives). -}
+fetchMissingCards : Dict String CardData -> List Action.CardRef -> Cmd Msg
+fetchMissingCards cache cards =
+    cards
+        |> List.filter (\c -> not (Dict.member c.id cache))
+        |> List.filterMap
+            (\c ->
+                cardApiUrl c.id
+                    |> Maybe.map (\apiUrl -> Http.get { url = apiUrl, expect = Http.expectString (GotCardImage c.id) })
+            )
+        |> Cmd.batch
 
 
 scrollToBottom : Cmd Msg
@@ -2880,7 +2964,7 @@ viewBenchRow upsideDown cache bgColor instances attachments damageState player s
                         atts =
                             lookupAttachments attachments iid
                     in
-                    withInstanceMarker (Just iid) (viewBenchCard upsideDown cache atts hp [] slot.card)
+                    withInstanceMarker (Just iid) (viewBenchCard upsideDown cache (preEvolutions instances slot.instance) atts hp [] slot.card)
                 )
                 slots
             )
@@ -3075,8 +3159,8 @@ viewAttachmentRect cache item =
         ]
 
 
-viewBenchCard : Bool -> Dict String CardData -> List Action.CardRef -> Int -> List String -> Action.CardRef -> Html Msg
-viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
+viewBenchCard : Bool -> Dict String CardData -> List Action.CardRef -> List Action.CardRef -> Int -> List String -> Action.CardRef -> Html Msg
+viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card =
     let
         maybeUrl =
             cachedImageUrl cache card
@@ -3105,7 +3189,7 @@ viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
             , style "border-radius" "4px"
             , style "box-sizing" "border-box"
             , style "cursor" "pointer"
-            , onClick (CardClicked card.id card.name)
+            , onClick (stackClicked cache preEvos cardAttachments card)
             ]
 
         cardDiv =
@@ -3407,7 +3491,7 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
                         , style "box-shadow" ("0 0 0 4px " ++ shadowColor)
                         , style "overflow" "hidden"
                         ]
-                        [ viewBenchCard upsideDown cache [] 0 [] card ]
+                        [ viewBenchCard upsideDown cache [] [] 0 [] card ]
 
                 Nothing ->
                     div
@@ -3436,7 +3520,7 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
                         conds =
                             maybeIid |> Maybe.map (lookupConditions conditions) |> Maybe.withDefault []
                     in
-                    withInstanceMarker maybeIid (viewBenchCard upsideDown cache atts hp conds card)
+                    withInstanceMarker maybeIid (viewBenchCard upsideDown cache (maybeIid |> Maybe.map (preEvolutions instances) |> Maybe.withDefault []) atts hp conds card)
 
                 Nothing ->
                     div
@@ -3958,15 +4042,15 @@ view model =
                     (modal
                         :: (case inner of
                                 Just innerPopup ->
-                                    [ viewCardPopup innerPopup ]
+                                    [ viewCardPopup cache innerPopup ]
 
                                 Nothing ->
                                     []
                            )
                     )
 
-            Loaded _ _ _ _ (Just popup) _ _ ->
-                viewCardPopup popup
+            Loaded _ _ _ _ (Just popup) cache _ ->
+                viewCardPopup cache popup
 
             _ ->
                 text ""
@@ -5342,8 +5426,179 @@ viewDiscardModal cache playerName cards =
         )
 
 
-viewCardPopup : CardPopup -> Html Msg
-viewCardPopup popup =
+{-| A Pokémon with everything attached to or under it: the selected card large,
+the whole stack as a strip of thumbnails to pick from (or step with the arrow
+keys): energies, tools, then the Pokémon in evolution order, itself last. -}
+viewStackGallery : Dict String CardData -> List ( Action.CardRef, Int ) -> Int -> Html Msg
+viewStackGallery cache cards index =
+    let
+        selected =
+            cards |> List.drop index |> List.head |> Maybe.map Tuple.first
+
+        label i card =
+            -- The Pokémon itself is the last card of the stack.
+            if i == List.length cards - 1 then
+                "Pokémon"
+
+            else
+                case discardKind cache card of
+                    0 ->
+                        "Evolves from"
+
+                    2 ->
+                        "Energy"
+
+                    _ ->
+                        "Tool"
+
+        bigImage =
+            case selected |> Maybe.andThen (cachedImageUrl cache) of
+                Just url ->
+                    img
+                        [ src (url ++ "/high.webp")
+                        , style "max-height" "62vh"
+                        , style "max-width" "90vw"
+                        , style "border-radius" "8px"
+                        , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+                        , style "display" "block"
+                        ]
+                        []
+
+                Nothing ->
+                    div
+                        [ style "color" "white"
+                        , style "font-style" "italic"
+                        , style "padding" "4rem 3rem"
+                        ]
+                        [ text ((selected |> Maybe.map .name |> Maybe.withDefault "") ++ "…") ]
+
+        countBadge count =
+            if count > 1 then
+                [ div
+                    [ style "position" "absolute"
+                    , style "top" "-6px"
+                    , style "right" "-6px"
+                    , style "min-width" "24px"
+                    , style "height" "24px"
+                    , style "padding" "0 4px"
+                    , style "box-sizing" "border-box"
+                    , style "border-radius" "12px"
+                    , style "background" "#1a202c"
+                    , style "color" "white"
+                    , style "border" "1.5px solid rgba(255,255,255,0.85)"
+                    , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
+                    , style "font-size" "0.75rem"
+                    , style "font-weight" "700"
+                    , style "display" "flex"
+                    , style "align-items" "center"
+                    , style "justify-content" "center"
+                    , style "pointer-events" "none"
+                    ]
+                    [ text (String.fromInt count) ]
+                ]
+
+            else
+                []
+
+        thumb i ( card, count ) =
+            let
+                isSelected =
+                    i == index
+            in
+            div
+                [ stopClick (StackSelected i)
+                , style "flex-shrink" "0"
+                , style "display" "flex"
+                , style "flex-direction" "column"
+                , style "align-items" "center"
+                , style "gap" "0.2rem"
+                , style "cursor" "pointer"
+                ]
+                [ div
+                    [ style "position" "relative"
+                    , style "width" "78px"
+                    , style "height" "109px"
+                    , style "border-radius" "5px"
+                    , style "box-sizing" "border-box"
+                    , style "background-color" "#2d3748"
+                    , style "background-size" "cover"
+                    , style "background-position" "center"
+                    , style "border"
+                        (if isSelected then
+                            "3px solid #f6ad55"
+
+                         else
+                            "3px solid transparent"
+                        )
+                    , style "opacity"
+                        (if isSelected then
+                            "1"
+
+                         else
+                            "0.7"
+                        )
+                    , style "background-image"
+                        (case cachedImageUrl cache card of
+                            Just url ->
+                                "url('" ++ url ++ "/high.webp')"
+
+                            Nothing ->
+                                "none"
+                        )
+                    ]
+                    (countBadge count)
+                , div
+                    [ style "font-size" "0.65rem"
+                    , style "color"
+                        (if isSelected then
+                            "#fbd38d"
+
+                         else
+                            "#cbd5e0"
+                        )
+                    , style "max-width" "80px"
+                    , style "text-align" "center"
+                    , style "line-height" "1.2"
+                    ]
+                    [ text (label i card) ]
+                ]
+    in
+    div
+        [ style "display" "flex"
+        , style "flex-direction" "column"
+        , style "align-items" "center"
+        , style "gap" "0.9rem"
+        , style "max-width" "95vw"
+        ]
+        [ bigImage
+        , div
+            [ style "color" "white"
+            , style "font-size" "0.9rem"
+            ]
+            [ text (selected |> Maybe.map .name |> Maybe.withDefault "") ]
+        , if List.length cards > 1 then
+            div
+                [ style "display" "flex"
+                , style "gap" "0.6rem"
+                , style "overflow-x" "auto"
+                , style "max-width" "95vw"
+                , style "padding" "0.2rem 0.5rem"
+                ]
+                (List.indexedMap thumb cards)
+
+          else
+            text ""
+        ]
+
+
+{-| A click that does not reach the modal backdrop (which would close it). -}
+stopClick : msg -> Html.Attribute msg
+stopClick msg =
+    Html.Events.stopPropagationOn "click" (Decode.succeed ( msg, True ))
+
+
+viewCardPopup : Dict String CardData -> CardPopup -> Html Msg
+viewCardPopup cache popup =
     div
         [ onClick CloseCard
         , style "position" "fixed"
@@ -5407,6 +5662,9 @@ viewCardPopup popup =
             -- Rendered by viewDiscardModal instead (needs the discard contents).
             ShowingPile _ _ _ ->
                 text ""
+
+            ShowingStack cards index ->
+                viewStackGallery cache cards index
         ]
 
 

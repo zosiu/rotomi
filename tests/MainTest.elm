@@ -4,7 +4,7 @@ import Dict
 import Expect
 import Http
 import Action exposing (CardRef)
-import Main exposing (CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, enrichContext, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, benchStateOf, applyGroupToAttachments, applyGroupToConditions, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Main exposing (stackClicked, CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, enrichContext, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, benchStateOf, applyGroupToAttachments, applyGroupToConditions, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
 import Enrich
 import Instances exposing (InstanceState, activeOf, applyGroupToInstances, benchOf, emptyInstances, firstInstance)
 import Set
@@ -1655,6 +1655,129 @@ suite =
                     update (KeyDown "Escape") (Loaded "url" replay 0 0 (Just (CardNotFound "x")) Dict.empty ctx)
                         |> Tuple.first
                         |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
+            , test "arrow keys do not move the game history while a modal is open" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n\nTurn # 1 - A's Turn\nA drew a card.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        open popup =
+                            Loaded "url" replay 0 0 (Just popup) Dict.empty ctx
+
+                        unchanged popup =
+                            update (KeyDown "ArrowRight") (open popup) |> Tuple.first |> Expect.equal (open popup)
+                    in
+                    Expect.all
+                        [ \_ -> unchanged (CardNotFound "x")
+                        , \_ -> unchanged (ShowingPile DiscardPile "A" Nothing)
+                        , \_ ->
+                            update (KeyDown "ArrowLeft") (open (CardNotFound "x")) |> Tuple.first |> Expect.equal (open (CardNotFound "x"))
+                        ]
+                        ()
+            , test "arrow keys still move the game history with no modal open" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n\nTurn # 1 - A's Turn\nA drew a card.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        start =
+                            Loaded "url" replay 0 0 Nothing Dict.empty ctx
+                    in
+                    update (KeyDown "ArrowRight") start
+                        |> Tuple.first
+                        |> (\m ->
+                                case m of
+                                    Loaded _ _ i _ _ _ _ ->
+                                        i
+
+                                    _ ->
+                                        -1
+                           )
+                        |> Expect.equal 1
+            , test "a card stack is energies, then tools, then the Pokémon in evolution order, opening on the Pokémon" <|
+                \_ ->
+                    let
+                        card id name =
+                            { id = id, name = name }
+
+                        -- Attached in this order: tool, energy, tool, energy.
+                        attached =
+                            [ card "t1" "Hero's Cape", card "e1" "Basic Fire Energy", card "t2" "Air Balloon", card "e2" "Basic Water Energy" ]
+
+                        -- Evolved Basic -> Stage 1 -> Stage 2; Instances keeps nearest first.
+                        preEvos =
+                            [ card "s1" "Stage One", card "b" "Basic" ]
+                    in
+                    case stackClicked Dict.empty preEvos attached (card "s2" "Stage Two") of
+                        StackClicked cards index ->
+                            ( List.map (Tuple.first >> .name) cards, index )
+                                |> Expect.equal
+                                    ( [ "Basic Fire Energy", "Basic Water Energy", "Hero's Cape", "Air Balloon", "Basic", "Stage One", "Stage Two" ]
+                                    , 6
+                                    )
+
+                        _ ->
+                            Expect.fail "expected StackClicked"
+            , test "identical attached cards are grouped into one entry with a count" <|
+                \_ ->
+                    let
+                        fire =
+                            { id = "e1", name = "Basic Fire Energy" }
+
+                        water =
+                            { id = "e2", name = "Basic Water Energy" }
+                    in
+                    case stackClicked Dict.empty [] [ fire, water, fire, fire ] { id = "p", name = "Pokémon" } of
+                        StackClicked cards index ->
+                            ( List.map (\( c, n ) -> ( c.name, n )) cards, index )
+                                |> Expect.equal
+                                    ( [ ( "Basic Fire Energy", 3 ), ( "Basic Water Energy", 1 ), ( "Pokémon", 1 ) ], 2 )
+
+                        _ ->
+                            Expect.fail "expected StackClicked"
+            , test "a card stack gallery opens at the clicked card and the arrows page through it" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        cards =
+                            [ ( { id = "a", name = "Pokémon" }, 1 ), ( { id = "b", name = "Energy" }, 3 ), ( { id = "c", name = "Tool" }, 1 ) ]
+
+                        opened =
+                            update (StackClicked cards 0) (Loaded "url" replay 0 0 Nothing Dict.empty ctx) |> Tuple.first
+
+                        popupOf m =
+                            case m of
+                                Loaded _ _ _ _ p _ _ ->
+                                    p
+
+                                _ ->
+                                    Nothing
+
+                        step key m =
+                            update (KeyDown key) m |> Tuple.first
+                    in
+                    [ popupOf opened
+                    , popupOf (step "ArrowRight" opened)
+                    , popupOf (step "ArrowLeft" opened)
+                    , popupOf (step "ArrowRight" (step "ArrowRight" (step "ArrowRight" opened)))
+                    ]
+                        |> Expect.equal
+                            [ Just (ShowingStack cards 0)
+                            , Just (ShowingStack cards 1)
+                            , Just (ShowingStack cards 0)
+                            , Just (ShowingStack cards 2)
+                            ]
             , test "a fetched card image resolves inside the discard modal's card popup" <|
                 \_ ->
                     let

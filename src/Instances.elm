@@ -16,6 +16,7 @@ module Instances exposing
     , instancesOf
     , nthBenchInstance
     , nthInstance
+    , preEvolutions
     )
 
 {-| Which physical Pokémon is which, and where each one is. The log names
@@ -48,6 +49,8 @@ type alias InstanceState =
     { nextId : InstanceId
     , -- The card each instance currently is (changes when it evolves).
       cards : Dict InstanceId Action.CardRef
+    , -- The cards each instance evolved from, most recent first (underneath it).
+      evolvedFrom : Dict InstanceId (List Action.CardRef)
     , -- Per player: the benched instances, in display order.
       bench : Dict String (List InstanceId)
     , -- Per player: the instance in the Active Spot, if any.
@@ -60,7 +63,7 @@ type alias InstanceState =
 
 emptyInstances : InstanceState
 emptyInstances =
-    { nextId = 0, cards = Dict.empty, bench = Dict.empty, active = Dict.empty, lastMoved = Dict.empty }
+    { nextId = 0, cards = Dict.empty, evolvedFrom = Dict.empty, bench = Dict.empty, active = Dict.empty, lastMoved = Dict.empty }
 
 
 
@@ -75,6 +78,13 @@ benchIds state player =
 cardIs : InstanceState -> String -> InstanceId -> Bool
 cardIs state cardId iid =
     Dict.get iid state.cards |> Maybe.map (\c -> c.id == cardId) |> Maybe.withDefault False
+
+
+{-| The cards an instance evolved from, nearest first (empty if it never evolved
+or the log never showed it). -}
+preEvolutions : InstanceState -> InstanceId -> List Action.CardRef
+preEvolutions state iid =
+    Dict.get iid state.evolvedFrom |> Maybe.withDefault []
 
 
 {-| The player's benched copies of a card, in bench order. -}
@@ -246,10 +256,13 @@ applyActionToInstances action state =
                     state
 
         -- The Pokémon keeps its place and instance; only its card changes.
-        Action.Evolved { to, instance } ->
+        Action.Evolved { from, to, instance } ->
             case instance of
                 Just iid ->
-                    { state | cards = Dict.insert iid to state.cards }
+                    { state
+                        | cards = Dict.insert iid to state.cards
+                        , evolvedFrom = Dict.insert iid (from :: preEvolutions state iid) state.evolvedFrom
+                    }
 
                 Nothing ->
                     state

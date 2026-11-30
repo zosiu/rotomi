@@ -4,6 +4,7 @@ import Action exposing (Action(..), Effect(..), Move, Zone(..))
 import Dict
 import Enrich
 import Expect
+import Instances
 import Instances exposing (InstanceState, activeSlot, applyGroupToInstances, benchSlots, emptyInstances)
 import Main exposing (applyGroupToDiscard, applyGroupToHand, applyGroupToPiles, emptyDiscard, emptyHand, emptyKnown, emptyPiles, enrichStep)
 import Replay exposing (ReplayLine(..))
@@ -506,6 +507,21 @@ suite =
                     , copiesOfAttach two
                     )
                         |> Expect.equal ( Just [ Just 1 ], Just [ Just 2 ] )
+            ]
+        , describe "what is under a Pokémon"
+            [ test "an evolved Pokémon remembers the cards it evolved from, nearest first" <|
+                \_ ->
+                    let
+                        inst =
+                            boardAfter
+                                [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                                , TopLine "A evolved (aaa_1) Foo to (aaa_2) Foo Two in the Active Spot."
+                                , TopLine "A evolved (aaa_2) Foo Two to (aaa_3) Foo Three in the Active Spot."
+                                ]
+                    in
+                    activeSlot inst "A"
+                        |> Maybe.map (\s -> List.map .name (Instances.preEvolutions inst s.instance))
+                        |> Expect.equal (Just [ "Foo Two", "Foo" ])
             ]
         , describe "the board comes from instances"
             [ test "played Pokémon fill the active spot and the bench in order" <|

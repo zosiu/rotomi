@@ -5907,7 +5907,7 @@ var $author$project$Main$emptyAttachments = _List_Nil;
 var $author$project$Main$emptyBench = {blue: _List_Nil, red: _List_Nil};
 var $author$project$Main$emptyDiscard = {blue: _List_Nil, red: _List_Nil};
 var $author$project$Main$emptyHand = {blue: _List_Nil, red: _List_Nil};
-var $author$project$Instances$emptyInstances = {active: $elm$core$Dict$empty, bench: $elm$core$Dict$empty, cards: $elm$core$Dict$empty, lastMoved: $elm$core$Dict$empty, nextId: 0};
+var $author$project$Instances$emptyInstances = {active: $elm$core$Dict$empty, bench: $elm$core$Dict$empty, cards: $elm$core$Dict$empty, evolvedFrom: $elm$core$Dict$empty, lastMoved: $elm$core$Dict$empty, nextId: 0};
 var $author$project$Main$emptyPiles = {buriedBlue: 0, buriedRed: 0, deckBlue: 60, deckRed: 60, discardBlue: 0, discardRed: 0, prizesBlue: 0, prizesRed: 0};
 var $author$project$CardCountCheck$initialState = {active: $author$project$Main$emptyActive, attachments: $author$project$Main$emptyAttachments, bench: $author$project$Main$emptyBench, deckTop: $elm$core$Dict$empty, discard: $author$project$Main$emptyDiscard, hand: $author$project$Main$emptyHand, instances: $author$project$Instances$emptyInstances, piles: $author$project$Main$emptyPiles, preEvo: $elm$core$Set$empty, stadium: $elm$core$Maybe$Nothing, unresolved: _List_Nil};
 var $author$project$Instances$slotOf = F2(
@@ -6822,6 +6822,13 @@ var $author$project$Instances$enterPlay = F4(
 			return A3($author$project$Instances$setActive, player, iid, s1);
 		}
 	});
+var $author$project$Instances$preEvolutions = F2(
+	function (state, iid) {
+		return A2(
+			$elm$core$Maybe$withDefault,
+			_List_Nil,
+			A2($elm$core$Dict$get, iid, state.evolvedFrom));
+	});
 var $author$project$Instances$removeFromBench = F3(
 	function (player, iid, state) {
 		return _Utils_update(
@@ -6893,6 +6900,7 @@ var $author$project$Instances$applyActionToInstances = F2(
 					return state;
 				}
 			case 'Evolved':
+				var from = action.a.from;
 				var to = action.a.to;
 				var instance = action.a.instance;
 				if (instance.$ === 'Just') {
@@ -6900,7 +6908,15 @@ var $author$project$Instances$applyActionToInstances = F2(
 					return _Utils_update(
 						state,
 						{
-							cards: A3($elm$core$Dict$insert, iid, to, state.cards)
+							cards: A3($elm$core$Dict$insert, iid, to, state.cards),
+							evolvedFrom: A3(
+								$elm$core$Dict$insert,
+								iid,
+								A2(
+									$elm$core$List$cons,
+									from,
+									A2($author$project$Instances$preEvolutions, state, iid)),
+								state.evolvedFrom)
 						});
 				} else {
 					return state;
