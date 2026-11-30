@@ -6687,21 +6687,21 @@ var $author$project$Main$basicEnergyImageUrl = function (apiName) {
 	var key = A2($elm$core$String$startsWith, 'Basic ', apiName) ? A2($elm$core$String$dropLeft, 6, apiName) : apiName;
 	switch (key) {
 		case 'Grass Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F1.png');
+			return $elm$core$Maybe$Just('energy/uen23-1.png');
 		case 'Water Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F3.png');
+			return $elm$core$Maybe$Just('energy/uen23-3.png');
 		case 'Fire Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F2.png');
+			return $elm$core$Maybe$Just('energy/uen23-2.png');
 		case 'Lightning Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F4.png');
+			return $elm$core$Maybe$Just('energy/uen23-4.png');
 		case 'Fighting Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F6.png');
+			return $elm$core$Maybe$Just('energy/uen23-6.png');
 		case 'Psychic Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F5.png');
+			return $elm$core$Maybe$Just('energy/uen23-5.png');
 		case 'Darkness Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F7.png');
+			return $elm$core$Maybe$Just('energy/uen23-7.png');
 		case 'Metal Energy':
-			return $elm$core$Maybe$Just('https://static.dextcg.com/cards/uen23%2F8.png');
+			return $elm$core$Maybe$Just('energy/uen23-8.png');
 		default:
 			return $elm$core$Maybe$Nothing;
 	}
