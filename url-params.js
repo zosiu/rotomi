@@ -3,6 +3,7 @@ const SECTION_PARAM = "section";
 const GROUP_PARAM = "group";
 const FLIP_PARAM = "flip";
 const DEBUG_PARAM = "debug";
+const CHOICES_PARAM = "choices";
 
 // TrainingCourt logs are stored in Supabase. The anon key is public by design
 // (exposed in their open-source app and compiled client JS).
@@ -58,15 +59,22 @@ function readDebug(search) {
   return val === "1" || val === "true";
 }
 
-function buildShareUrl(replayUrl, sectionIndex, groupIndex, flipOpponent) {
+// Which same-name Pokémon each ambiguous log line means, as "section.group.line.role:instance"
+// entries joined by commas. The Elm side encodes and decodes it; here it is just text.
+function readChoices(search) {
+  return new URLSearchParams(search).get(CHOICES_PARAM) ?? "";
+}
+
+function buildShareUrl(replayUrl, sectionIndex, groupIndex, flipOpponent, choices) {
   if (!replayUrl) return "";
   const params = new URLSearchParams();
   params.set(REPLAY_URL_PARAM, replayUrl);
   if (sectionIndex > 0) params.set(SECTION_PARAM, sectionIndex);
   if (groupIndex > 0) params.set(GROUP_PARAM, groupIndex);
   if (flipOpponent === true) params.set(FLIP_PARAM, "1");
+  if (choices) params.set(CHOICES_PARAM, choices);
   return "?" + params.toString();
 }
 
 if (typeof module !== "undefined")
-  module.exports = { readReplayUrl, readSectionIndex, readGroupIndex, readFlipOpponent, readDebug, buildShareUrl, trainingCourtLogId, resolveReplayUrl };
+  module.exports = { readReplayUrl, readSectionIndex, readGroupIndex, readFlipOpponent, readDebug, readChoices, buildShareUrl, trainingCourtLogId, resolveReplayUrl };

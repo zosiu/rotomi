@@ -46,6 +46,30 @@
         background: rgba(0,0,0,0.25);
         border-radius: 2px;
       }
+      /* The "needs a look" badges between the prize piles: details pop out on hover. */
+      .attn .attn-tip {
+        display: none;
+        position: absolute;
+        right: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+        margin-right: 18px;
+        width: 340px;
+        box-sizing: border-box;
+        padding: 0.6rem 0.8rem;
+        background: white;
+        color: #2d3748;
+        font-size: 0.8rem;
+        line-height: 1.4;
+        text-align: left;
+        border-radius: 6px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
+        z-index: 500;
+        pointer-events: none;
+      }
+      .attn:hover .attn-tip {
+        display: block;
+      }
       /* Debug: hovering a log move highlights the Pokémon it targets. */
       [data-iid][data-hl-on] > * {
         outline: 4px solid var(--hl, #ed8936);
@@ -89,10 +113,11 @@
             groupIndex: readGroupIndex(window.location.search),
             flipOpponent: readFlipOpponent(window.location.search),
             debug: readDebug(window.location.search),
+            choices: readChoices(window.location.search),
           },
         });
-        app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent }) {
-          history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent) || window.location.pathname);
+        app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent, choices }) {
+          history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent, choices) || window.location.pathname);
         });
 
         var touchStartX = 0;
