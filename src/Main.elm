@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, BenchState, emptyBench, applyGroupToBench, ActiveState, emptyActive, applyGroupToActive, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, StadiumState, applyGroupToStadium, InstanceId, InstanceState, emptyInstances, applyGroupToInstances, instanceIdForField, firstInstance, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, correctGroupPlayers, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, BenchState, emptyBench, applyGroupToBench, ActiveState, emptyActive, applyGroupToActive, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, InstanceId, InstanceState, emptyInstances, applyGroupToInstances, instanceIdForField, firstInstance, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, correctGroupPlayers, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -156,6 +156,11 @@ type alias CurrentPlay =
     }
 
 
+type PileKind
+    = DiscardPile
+    | PrizePile
+
+
 type CardPopup
     = FetchingCard String String
     | FetchingMove String String
@@ -163,7 +168,7 @@ type CardPopup
     | ShowingMove CardData String
     | ShowingDamageInfo DamageInfo
     | CardNotFound String
-    | ShowingDiscard String (Maybe CardPopup)
+    | ShowingPile PileKind String (Maybe CardPopup)
 
 
 type alias ViewContext =
@@ -248,7 +253,8 @@ type Msg
     | KeyDown String
     | CardClicked String String
     | DiscardClicked String
-    | DiscardCardClicked String String
+    | PrizesClicked String
+    | PileCardClicked String String
     | MoveClicked String String
     | DamageClicked DamageInfo
     | GotCardImage String (Result Http.Error String)
@@ -502,19 +508,27 @@ update msg model =
         DiscardClicked player ->
             case model of
                 Loaded url replay i g _ cache ctx ->
-                    ( Loaded url replay i g (Just (ShowingDiscard player Nothing)) cache ctx, Cmd.none )
+                    ( Loaded url replay i g (Just (ShowingPile DiscardPile player Nothing)) cache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
-        DiscardCardClicked id fallbackName ->
-            -- A card clicked inside the discard modal opens the big card on top
+        PrizesClicked player ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingPile PrizePile player Nothing)) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PileCardClicked id fallbackName ->
+            -- A card clicked inside a pile modal (discard / prizes) opens the big card on top
             -- of it; closing it returns to the modal.
             case model of
-                Loaded url replay i g (Just (ShowingDiscard player _)) cache ctx ->
+                Loaded url replay i g (Just (ShowingPile kind player _)) cache ctx ->
                     let
                         open inner cmd =
-                            ( Loaded url replay i g (Just (ShowingDiscard player (Just inner))) cache ctx, cmd )
+                            ( Loaded url replay i g (Just (ShowingPile kind player (Just inner))) cache ctx, cmd )
                     in
                     case Dict.get id cache of
                         Just cardData ->
@@ -567,8 +581,8 @@ update msg model =
                         -- A card popup opened from the discard modal lives inside it.
                         ( currentPopup, rewrap ) =
                             case outerPopup of
-                                Just (ShowingDiscard player inner) ->
-                                    ( inner, \x -> Just (ShowingDiscard player x) )
+                                Just (ShowingPile kind player inner) ->
+                                    ( inner, \x -> Just (ShowingPile kind player x) )
 
                                 _ ->
                                     ( outerPopup, identity )
@@ -643,9 +657,9 @@ update msg model =
 
         CloseCard ->
             case model of
-                Loaded url replay i g (Just (ShowingDiscard player (Just _))) cache ctx ->
-                    -- Close just the big card, back to the discard modal.
-                    ( Loaded url replay i g (Just (ShowingDiscard player Nothing)) cache ctx, Cmd.none )
+                Loaded url replay i g (Just (ShowingPile kind player (Just _))) cache ctx ->
+                    -- Close just the big card, back to the pile modal.
+                    ( Loaded url replay i g (Just (ShowingPile kind player Nothing)) cache ctx, Cmd.none )
 
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g Nothing cache ctx, Cmd.none )
@@ -765,6 +779,12 @@ fetchHandCards maybePlayers replay si gi cache =
                 discardRefs =
                     discard.red ++ discard.blue
 
+                prizes =
+                    computePrizeCards players replay si gi
+
+                prizeRefs =
+                    List.filterMap identity (prizes.red ++ prizes.blue)
+
                 -- Also fetch the played card + all known panel cards so images load without a click
                 playRefs =
                     getCurrentGroup replay si gi
@@ -792,7 +812,7 @@ fetchHandCards maybePlayers replay si gi cache =
 
                 -- Unique IDs not already in cache
                 knownIds =
-                    (handRefs ++ benchRefs ++ activeRefs ++ stadiumRef ++ attachmentRefs ++ discardRefs ++ playRefs)
+                    (handRefs ++ benchRefs ++ activeRefs ++ stadiumRef ++ attachmentRefs ++ discardRefs ++ prizeRefs ++ playRefs)
                         |> List.map .id
                         |> List.foldl
                             (\id acc ->
@@ -2725,6 +2745,82 @@ computeDiscard players replay sectionIndex groupIndex =
         |> List.foldl (\group d -> applyGroupToDiscard players.red d group) emptyDiscard
 
 
+-- PRIZE CARDS
+--
+-- Prize cards are face down, so we only learn what one was when it's taken: a
+-- "X took N Prize cards." line is followed by one "(id) Card was added to X's
+-- hand." line per card; an unnamed "A card was added…" (a hidden hand, i.e. the
+-- opponent) is recorded as Nothing: taken, but identity unknown.
+
+
+type alias PrizeCards =
+    { red : List (Maybe Action.CardRef)
+    , blue : List (Maybe Action.CardRef)
+    }
+
+
+emptyPrizeCards : PrizeCards
+emptyPrizeCards =
+    { red = [], blue = [] }
+
+
+applyGroupToPrizeCards : String -> PrizeCards -> Action.ActionGroup -> PrizeCards
+applyGroupToPrizeCards red state group =
+    case group.action of
+        Action.TookPrize { player } ->
+            let
+                taken =
+                    group.details
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.CardAddedToHand info ->
+                                        if info.player == player then
+                                            Just info.card
+
+                                        else
+                                            Nothing
+
+                                    _ ->
+                                        Nothing
+                            )
+            in
+            if player == red then
+                { state | red = state.red ++ taken }
+
+            else
+                { state | blue = state.blue ++ taken }
+
+        _ ->
+            state
+
+
+computePrizeCards : Replay.Players -> Replay.Replay -> Int -> Int -> PrizeCards
+computePrizeCards players replay sectionIndex groupIndex =
+    collectAndCorrectGroups players replay sectionIndex groupIndex
+        |> List.foldl (\group st -> applyGroupToPrizeCards players.red st group) emptyPrizeCards
+
+
+{-| Face-down prize cards the player still has. This is 0 until setup lays the
+prizes out, so the prize modal shows no slots at the start of the game. -}
+prizesRemaining : Replay.Players -> PileState -> String -> Int
+prizesRemaining players piles player =
+    if player == players.red then
+        piles.prizesRed
+
+    else
+        piles.prizesBlue
+
+
+prizeCardsFor : String -> PrizeCards -> Replay.Players -> List (Maybe Action.CardRef)
+prizeCardsFor player state players =
+    if player == players.red then
+        state.red
+
+    else
+        state.blue
+
+
 -- BENCH STATE
 
 
@@ -4616,8 +4712,8 @@ viewHandState players cache flipOpponent hand bench active maybeStadium instance
                 , style "justify-content" "space-between"
                 , style "flex-shrink" "0"
                 ]
-                [ viewPlayerPiles False players.blue piles.deckBlue piles.discardBlue piles.prizesBlue "#c53030"
-                , viewPlayerPiles True players.red piles.deckRed piles.discardRed piles.prizesRed "#2c5282"
+                [ viewPlayerPiles False True players.blue piles.deckBlue piles.discardBlue piles.prizesBlue "#c53030"
+                , viewPlayerPiles True True players.red piles.deckRed piles.discardRed piles.prizesRed "#2c5282"
                 ]
             ]
         ]
@@ -4655,10 +4751,10 @@ viewPileStack maybeClick label count bgColor textColor =
         ]
 
 
-viewPrizeStack : Int -> String -> Html Msg
-viewPrizeStack count color =
+viewPrizeStack : Maybe Msg -> Int -> String -> Html Msg
+viewPrizeStack maybeClick count color =
     div
-        [ style "width" cardW
+        ([ style "width" cardW
         , style "height" cardH
         , style "border-radius" "4px"
         , style "flex-shrink" "0"
@@ -4671,6 +4767,14 @@ viewPrizeStack count color =
         , style "font-weight" "700"
         , style "user-select" "none"
         ]
+            ++ (case maybeClick of
+                    Just msg ->
+                        [ onClick msg, style "cursor" "pointer" ]
+
+                    Nothing ->
+                        []
+               )
+        )
         [ text (String.fromInt count) ]
 
 
@@ -4744,8 +4848,8 @@ viewHandRow playerName upsideDown color alignItems cards imageFor =
         ]
 
 
-viewPlayerPiles : Bool -> String -> Int -> Int -> Int -> String -> Html Msg
-viewPlayerPiles prizesOnTop playerName deckCount discardCount prizeCount color =
+viewPlayerPiles : Bool -> Bool -> String -> Int -> Int -> Int -> String -> Html Msg
+viewPlayerPiles prizesOnTop prizesClickable playerName deckCount discardCount prizeCount color =
     let
         deckBin =
             div
@@ -4758,7 +4862,15 @@ viewPlayerPiles prizesOnTop playerName deckCount discardCount prizeCount color =
                 ]
 
         prize =
-            viewPrizeStack prizeCount color
+            viewPrizeStack
+                (if prizesClickable then
+                    Just (PrizesClicked playerName)
+
+                 else
+                    Nothing
+                )
+                prizeCount
+                color
 
         children =
             if prizesOnTop then
@@ -5928,26 +6040,37 @@ view model =
             ]
 
         , case model of
-            Loaded _ replay si gi (Just (ShowingDiscard player inner)) cache _ ->
+            Loaded _ replay si gi (Just (ShowingPile kind player inner)) cache _ ->
                 let
-                    cards =
+                    modal =
                         case replay.players of
-                            Just players ->
-                                let
-                                    discard =
-                                        computeDiscard players replay si gi
-                                in
-                                if player == players.red then
-                                    discard.red
-
-                                else
-                                    discard.blue
-
                             Nothing ->
-                                []
+                                text ""
+
+                            Just players ->
+                                case kind of
+                                    DiscardPile ->
+                                        let
+                                            discard =
+                                                computeDiscard players replay si gi
+                                        in
+                                        viewDiscardModal cache
+                                            player
+                                            (if player == players.red then
+                                                discard.red
+
+                                             else
+                                                discard.blue
+                                            )
+
+                                    PrizePile ->
+                                        viewPrizesModal cache
+                                            player
+                                            (prizeCardsFor player (computePrizeCards players replay si gi) players)
+                                            (prizesRemaining players (computePiles players replay si gi) player)
                 in
                 div []
-                    (viewDiscardModal cache player cards
+                    (modal
                         :: (case inner of
                                 Just innerPopup ->
                                     [ viewCardPopup innerPopup ]
@@ -6824,6 +6947,183 @@ viewSegment seg =
                 [ text name ]
 
 
+{-| Shared chrome for the discard / prize modals: dimmed backdrop (click to
+close) plus a white panel with a title and scrollable body. -}
+viewPileModalShell : String -> Html Msg -> Html Msg
+viewPileModalShell title body =
+    div
+        [ style "position" "fixed"
+        , style "inset" "0"
+        , style "z-index" "1000"
+        , style "display" "flex"
+        , style "align-items" "center"
+        , style "justify-content" "center"
+        ]
+        [ div
+            [ onClick CloseCard
+            , style "position" "absolute"
+            , style "inset" "0"
+            , style "background" "rgba(0,0,0,0.6)"
+            , style "cursor" "pointer"
+            ]
+            []
+        , div
+            [ style "position" "relative"
+            , style "background" "white"
+            , style "border-radius" "8px"
+            , style "padding" "1rem 1.25rem"
+            , style "width" "min(90vw, 760px)"
+            , style "max-height" "80vh"
+            , style "display" "flex"
+            , style "flex-direction" "column"
+            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+            ]
+            [ div
+                [ style "font-weight" "700"
+                , style "color" "#2d3748"
+                , style "margin-bottom" "0.75rem"
+                , style "flex-shrink" "0"
+                ]
+                [ text title ]
+            , body
+            ]
+        ]
+
+
+{-| One of the six prize positions, laid out as 2 columns x 3 rows (row-major,
+indices 0..5). SlotTaken k holds the k-th prize taken. -}
+type PrizeSlot
+    = SlotTaken Int
+    | SlotUnknown
+    | SlotEmpty
+
+
+{-| Positions are taken from the bottom row first, left to right. -}
+prizeTakeOrder : List Int
+prizeTakeOrder =
+    [ 4, 5, 2, 3, 0, 1 ]
+
+
+prizeSlots : Int -> Int -> List PrizeSlot
+prizeSlots takenCount remaining =
+    let
+        takeIndex position =
+            prizeTakeOrder
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, p ) -> p == position)
+                |> List.head
+                |> Maybe.map Tuple.first
+                |> Maybe.withDefault 0
+    in
+    List.map
+        (\position ->
+            let
+                k =
+                    takeIndex position
+            in
+            if k < takenCount then
+                SlotTaken k
+
+            else if k < takenCount + remaining then
+                SlotUnknown
+
+            else
+                SlotEmpty
+        )
+        (List.range 0 5)
+
+
+{-| A player's prize cards as a 2-column, 3-row grid. Prizes are taken from the
+bottom row first. A taken prize is face up when its identity is known (the
+recorder's own), an empty slot when it isn't (the opponent's); prizes still to
+be taken are face down. -}
+viewPrizesModal : Dict String CardData -> String -> List (Maybe Action.CardRef) -> Int -> Html Msg
+viewPrizesModal cache playerName taken remaining =
+    let
+        tileW =
+            "110px"
+
+        tileH =
+            "154px"
+
+        emptySlot =
+            div
+                [ style "width" tileW
+                , style "height" tileH
+                , style "border-radius" "5px"
+                , style "box-sizing" "border-box"
+                , style "border" "2px dashed #cbd5e0"
+                ]
+                []
+
+        viewTaken card =
+            div
+                [ style "width" tileW
+                , style "height" tileH
+                , style "cursor" "pointer"
+                , onClick (PileCardClicked card.id card.name)
+                ]
+                [ case cachedImageUrl cache card of
+                    Just u ->
+                        div
+                            [ style "width" "100%"
+                            , style "height" "100%"
+                            , style "border-radius" "5px"
+                            , style "background-image" ("url('" ++ u ++ "/low.webp')")
+                            , style "background-size" "cover"
+                            , style "background-position" "center"
+                            , style "background-color" "#e2e8f0"
+                            ]
+                            []
+
+                    Nothing ->
+                        viewNoImageCard
+                            [ style "width" "100%", style "height" "100%", style "border-radius" "5px", style "box-sizing" "border-box" ]
+                            card.name
+                ]
+
+        viewSlot slot =
+            case slot of
+                SlotTaken k ->
+                    case List.drop k taken |> List.head |> Maybe.andThen identity of
+                        Just card ->
+                            viewTaken card
+
+                        Nothing ->
+                            emptySlot
+
+                SlotUnknown ->
+                    viewUnknownCardBack tileW tileH False 1
+
+                SlotEmpty ->
+                    emptySlot
+    in
+    viewPileModalShell
+        (playerName
+            ++ "'s prize cards"
+            ++ (if List.isEmpty taken && remaining == 0 then
+                    ""
+
+                else
+                    " (" ++ String.fromInt remaining ++ " left)"
+               )
+        )
+        (if List.isEmpty taken && remaining == 0 then
+            div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text "No prize cards laid out yet." ]
+
+         else
+            div
+                [ style "display" "grid"
+                , style "grid-template-columns" ("repeat(2, " ++ tileW ++ ")")
+                , style "gap" "14px"
+                , style "justify-content" "center"
+                , style "overflow-y" "auto"
+                , style "padding" "8px"
+                ]
+                (List.map viewSlot (prizeSlots (List.length taken) remaining))
+        )
+
+
 {-| Which discard-pile section a card belongs in: 0 Pokémon, 1 Trainer, 2 Energy.
 Uses the cached API category; for a card that isn't cached yet it falls back to
 the name (Energy) and otherwise assumes Pokémon. -}
@@ -6903,7 +7203,7 @@ viewDiscardModal cache playerName cards =
                 , style "height" tileH
                 , style "flex-shrink" "0"
                 , style "cursor" "pointer"
-                , onClick (DiscardCardClicked card.id card.name)
+                , onClick (PileCardClicked card.id card.name)
                 ]
                 ([ case cachedImageUrl cache card of
                     Just u ->
@@ -6978,56 +7278,23 @@ viewDiscardModal cache playerName cards =
                             ]
                         )
     in
-    div
-        [ style "position" "fixed"
-        , style "inset" "0"
-        , style "z-index" "1000"
-        , style "display" "flex"
-        , style "align-items" "center"
-        , style "justify-content" "center"
-        ]
-        [ div
-            [ onClick CloseCard
-            , style "position" "absolute"
-            , style "inset" "0"
-            , style "background" "rgba(0,0,0,0.6)"
-            , style "cursor" "pointer"
-            ]
-            []
-        , div
-            [ style "position" "relative"
-            , style "background" "white"
-            , style "border-radius" "8px"
-            , style "padding" "1rem 1.25rem"
-            , style "width" "min(90vw, 760px)"
-            , style "max-height" "80vh"
-            , style "display" "flex"
-            , style "flex-direction" "column"
-            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
-            ]
-            [ div
-                [ style "font-weight" "700"
-                , style "color" "#2d3748"
-                , style "margin-bottom" "0.75rem"
-                , style "flex-shrink" "0"
-                ]
-                [ text (playerName ++ "'s discard pile (" ++ String.fromInt (List.length cards) ++ ")") ]
-            , if List.isEmpty cards then
-                div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text "No cards in the discard pile." ]
+    viewPileModalShell
+        (playerName ++ "'s discard pile (" ++ String.fromInt (List.length cards) ++ ")")
+        (if List.isEmpty cards then
+            div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text "No cards in the discard pile." ]
 
-              else
-                div
-                    [ style "display" "flex"
-                    , style "flex-direction" "column"
-                    , style "gap" "1rem"
-                    , style "overflow-y" "auto"
-                    , style "padding" "8px 8px 4px 4px"
-                    ]
-                    (List.filterMap viewSection
-                        [ ( "Pokémon", 0 ), ( "Trainer", 1 ), ( "Energy", 2 ) ]
-                    )
-            ]
-        ]
+         else
+            div
+                [ style "display" "flex"
+                , style "flex-direction" "column"
+                , style "gap" "1rem"
+                , style "overflow-y" "auto"
+                , style "padding" "8px 8px 4px 4px"
+                ]
+                (List.filterMap viewSection
+                    [ ( "Pokémon", 0 ), ( "Trainer", 1 ), ( "Energy", 2 ) ]
+                )
+        )
 
 
 viewCardPopup : CardPopup -> Html Msg
@@ -7093,7 +7360,7 @@ viewCardPopup popup =
                 viewDamageDetail info
 
             -- Rendered by viewDiscardModal instead (needs the discard contents).
-            ShowingDiscard _ _ ->
+            ShowingPile _ _ _ ->
                 text ""
         ]
 

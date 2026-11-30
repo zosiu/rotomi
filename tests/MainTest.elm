@@ -4,7 +4,7 @@ import Dict
 import Expect
 import Http
 import Action exposing (CardRef)
-import Main exposing (CardData, CardPopup(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, InstanceState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, discardKind, emptyDiscard, applyGroupToHand, applyGroupToPiles, applyGroupToBench, applyGroupToInstances, applyGroupToAttachments, applyGroupToConditions, correctGroupPlayers, emptyInstances, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, firstInstance, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Main exposing (CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, InstanceState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, applyGroupToBench, applyGroupToInstances, applyGroupToAttachments, applyGroupToConditions, correctGroupPlayers, emptyInstances, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, firstInstance, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
 import Replay exposing (ReplayLine(..), Section(..))
 import Test exposing (Test, describe, test)
 
@@ -1479,7 +1479,7 @@ suite =
                     in
                     update (DiscardClicked "A") (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx)
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" Nothing)) Dict.empty ctx)
             , test "clicking a cached card in the discard modal shows the big card inside the modal" <|
                 \_ ->
                     let
@@ -1492,10 +1492,10 @@ suite =
                         cache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160" ) ]
                     in
-                    update (DiscardCardClicked "sv04_160" "Foo") (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) cache ctx)
+                    update (PileCardClicked "sv04_160" "Foo") (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" Nothing)) cache ctx)
                         |> Tuple.first
                         |> Expect.equal
-                            (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (ShowingCard "sv04_160" (cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160"))))) cache ctx)
+                            (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (ShowingCard "sv04_160" (cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160"))))) cache ctx)
             , test "CloseCard on a card opened from the discard modal returns to the modal, then closes it" <|
                 \_ ->
                     let
@@ -1506,7 +1506,7 @@ suite =
                             { flipOpponent = True, debug = False }
 
                         open =
-                            Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (CardNotFound "x")))) Dict.empty ctx
+                            Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (CardNotFound "x")))) Dict.empty ctx
 
                         modalOnly =
                             update CloseCard open |> Tuple.first
@@ -1515,7 +1515,7 @@ suite =
                     , update CloseCard modalOnly |> Tuple.first
                     )
                         |> Expect.equal
-                            ( Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx
+                            ( Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" Nothing)) Dict.empty ctx
                             , Loaded "url" replay 0 0 Nothing Dict.empty ctx
                             )
             , test "Escape closes the open popup, one layer at a time" <|
@@ -1528,14 +1528,14 @@ suite =
                             { flipOpponent = True, debug = False }
 
                         stacked =
-                            Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (CardNotFound "x")))) Dict.empty ctx
+                            Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (CardNotFound "x")))) Dict.empty ctx
 
                         afterFirst =
                             update (KeyDown "Escape") stacked |> Tuple.first
                     in
                     ( afterFirst, update (KeyDown "Escape") afterFirst |> Tuple.first )
                         |> Expect.equal
-                            ( Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx
+                            ( Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" Nothing)) Dict.empty ctx
                             , Loaded "url" replay 0 0 Nothing Dict.empty ctx
                             )
             , test "Escape closes a plain card popup" <|
@@ -1562,10 +1562,99 @@ suite =
                         json =
                             "{\"id\":\"swsh1-1\",\"image\":\"https://assets.tcgdex.net/en/swsh/swsh1/1\"}"
                     in
-                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (FetchingCard "swsh1-1" "Foo")))) Dict.empty ctx)
+                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (FetchingCard "swsh1-1" "Foo")))) Dict.empty ctx)
                         |> Tuple.first
                         |> Expect.equal
-                            (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (ShowingCard "swsh1-1" (cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1"))))) (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) ctx)
+                            (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (ShowingCard "swsh1-1" (cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1"))))) (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) ctx)
+            ]
+        , describe "prize cards"
+            [ test "a prize taken by the recorder is recorded face up from the following hand lines" <|
+                \_ ->
+                    finalPrizes
+                        [ TopLine "A took 2 Prize cards."
+                        , TopLine "(aaa_1) Rosa's Encouragement was added to A's hand."
+                        , TopLine "(aaa_2) Munkidori was added to A's hand."
+                        ]
+                        |> Expect.equal { red = [ Just { id = "aaa_1", name = "Rosa's Encouragement" }, Just { id = "aaa_2", name = "Munkidori" } ], blue = [] }
+            , test "prizes taken accumulate across turns" <|
+                \_ ->
+                    finalPrizes
+                        [ TopLine "A took 1 Prize cards."
+                        , TopLine "(aaa_1) Boss's Orders was added to A's hand."
+                        , TopLine "A took 1 Prize cards."
+                        , TopLine "(aaa_2) Pikachu was added to A's hand."
+                        ]
+                        |> .red
+                        |> List.filterMap (Maybe.map .name)
+                        |> Expect.equal [ "Boss's Orders", "Pikachu" ]
+            , test "the opponent's hidden prize cards are recorded as taken with unknown identity" <|
+                \_ ->
+                    finalPrizes
+                        [ TopLine "B took 2 Prize cards."
+                        , TopLine "A card was added to B's hand."
+                        , TopLine "A card was added to B's hand."
+                        ]
+                        |> Expect.equal { red = [], blue = [ Nothing, Nothing ] }
+            , test "no prize slots remain before setup lays the prizes out" <|
+                \_ ->
+                    ( prizesRemaining { red = "A", blue = "B" } emptyPiles "A"
+                    , prizesRemaining { red = "A", blue = "B" } emptyPiles "B"
+                    )
+                        |> Expect.equal ( 0, 0 )
+            , test "six prize slots remain once setup places each player's active pokemon" <|
+                \_ ->
+                    let
+                        piles =
+                            Action.groupLines
+                                [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                                , TopLine "B played (bbb_1) Bar to the Active Spot."
+                                ]
+                                |> List.foldl (\g p -> applyGroupToPiles "A" True p g) emptyPiles
+                    in
+                    ( prizesRemaining { red = "A", blue = "B" } piles "A"
+                    , prizesRemaining { red = "A", blue = "B" } piles "B"
+                    )
+                        |> Expect.equal ( 6, 6 )
+            , test "remaining slots shrink as prizes are taken" <|
+                \_ ->
+                    let
+                        piles =
+                            Action.groupLines
+                                [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                                , TopLine "A took 2 Prize cards."
+                                , TopLine "(aaa_2) Pikachu was added to A's hand."
+                                , TopLine "(aaa_3) Boss's Orders was added to A's hand."
+                                ]
+                                |> List.foldl (\g p -> applyGroupToPiles "A" True p g) emptyPiles
+                    in
+                    prizesRemaining { red = "A", blue = "B" } piles "A" |> Expect.equal 4
+            , test "prize slots are taken from the bottom row first" <|
+                \_ ->
+                    -- positions 0..5 are row-major in 2 columns: [0 1] / [2 3] / [4 5]
+                    prizeSlots 3 3
+                        |> Expect.equal [ SlotUnknown, SlotUnknown, SlotTaken 2, SlotUnknown, SlotTaken 0, SlotTaken 1 ]
+            , test "prize slots with nothing taken are all face down" <|
+                \_ ->
+                    prizeSlots 0 6 |> Expect.equal (List.repeat 6 SlotUnknown)
+            , test "prize slots before setup are all empty" <|
+                \_ ->
+                    prizeSlots 0 0 |> Expect.equal (List.repeat 6 SlotEmpty)
+            , test "prize slots after the last prize is taken are all taken" <|
+                \_ ->
+                    prizeSlots 6 0
+                        |> Expect.equal [ SlotTaken 4, SlotTaken 5, SlotTaken 2, SlotTaken 3, SlotTaken 0, SlotTaken 1 ]
+            , test "PrizesClicked opens the prize modal for that player" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+                    in
+                    update (PrizesClicked "A") (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingPile PrizePile "A" Nothing)) Dict.empty ctx)
             ]
         , describe "discard sections"
             [ test "discardKind uses the cached category, ignoring the name" <|
@@ -1789,6 +1878,12 @@ finalAttachments lines =
                 ( newInstState, applyGroupToAttachments instState newInstState corrected atts )
             )
             ( emptyInstances, emptyAttachments )
+
+
+finalPrizes : List Replay.ReplayLine -> PrizeCards
+finalPrizes lines =
+    Action.groupLines lines
+        |> List.foldl (\group st -> applyGroupToPrizeCards "A" st group) emptyPrizeCards
 
 
 {-| Run replay lines through the same correction + group pipeline the app uses
