@@ -335,6 +335,7 @@ parseAction raw =
         |> orTry (tryUsedAttack raw)
         |> orTry (tryPlayedPokemon raw)
         |> orTry (tryPlayedStadium raw)
+        |> orTry (tryStadiumHalfAttached raw)
         |> orTry (tryPlayedTrainer raw)
         |> orTry (tryEvolved raw)
         |> orTry (tryDevolved raw)
@@ -740,6 +741,37 @@ tryEvolved raw =
 
                     _ ->
                         Nothing
+
+    else
+        Nothing
+
+
+{-| "PLAYER attached (id2) Name to (id1) Name." with no position: the other half
+of a two-part Stadium joining the half that is then played to the Stadium spot.
+Treated as that half being played to the Stadium spot. -}
+tryStadiumHalfAttached : String -> Maybe Action
+tryStadiumHalfAttached raw =
+    if String.contains " attached " raw && String.endsWith "." raw && not (String.contains " on the Bench." raw) && not (String.contains " in the Active Spot." raw) then
+        case String.split " attached " raw of
+            [ player, rest ] ->
+                case String.split " to " rest of
+                    [ itemPart, targetPart ] ->
+                        case ( parseCardRef itemPart, parseCardRef targetPart ) of
+                            ( Just item, Just target ) ->
+                                if item.name == target.name && item.id /= target.id then
+                                    Just (PlayedStadium { player = player, card = item })
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            _ ->
+                Nothing
 
     else
         Nothing

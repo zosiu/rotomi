@@ -47,14 +47,14 @@ function cardApiUrl(id) {
 // The app falls back to these known-good image URLs.
 
 const BASIC_ENERGY_FALLBACKS = {
-  "Grass Energy":     "https://assets.tcgdex.net/en/sv/sv02/278",
-  "Water Energy":     "https://assets.tcgdex.net/en/sv/sv02/279",
-  "Fire Energy":      "https://assets.tcgdex.net/en/sv/sv03/230",
-  "Lightning Energy": "https://assets.tcgdex.net/en/sv/sv01/257",
-  "Fighting Energy":  "https://assets.tcgdex.net/en/sv/sv01/258",
-  "Psychic Energy":   "https://assets.tcgdex.net/en/sv/sv03.5/207",
-  "Darkness Energy":  "https://assets.tcgdex.net/en/sv/sv06.5/098",
-  "Metal Energy":     "https://assets.tcgdex.net/en/sv/sv06.5/099",
+  "Grass Energy":     "https://static.dextcg.com/cards/uen23%2F1.png",
+  "Water Energy":     "https://static.dextcg.com/cards/uen23%2F3.png",
+  "Fire Energy":      "https://static.dextcg.com/cards/uen23%2F2.png",
+  "Lightning Energy": "https://static.dextcg.com/cards/uen23%2F4.png",
+  "Fighting Energy":  "https://static.dextcg.com/cards/uen23%2F6.png",
+  "Psychic Energy":   "https://static.dextcg.com/cards/uen23%2F5.png",
+  "Darkness Energy":  "https://static.dextcg.com/cards/uen23%2F7.png",
+  "Metal Energy":     "https://static.dextcg.com/cards/uen23%2F8.png",
 };
 
 function basicEnergyFallback(apiName) {

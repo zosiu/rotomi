@@ -157,6 +157,8 @@ type alias CurrentPlay =
     -- per-player card buckets (red = local recorder, blue = opponent)
     , red : PlayerCards
     , blue : PlayerCards
+    -- True for a prize-taking action (its "drawn" cards are prizes)
+    , tookPrize : Bool
     }
 
 
@@ -176,6 +178,8 @@ type CardPopup
     | -- A Pokémon with what is attached to or under it, as a gallery; the Int is
       -- the card being shown large.
       ShowingStack (List ( Action.CardRef, Int )) Int
+    | -- The halves of a Legendary Stadium, shown together as one picture.
+      ShowingHalves (List Action.CardRef)
 
 
 type alias ViewContext =
@@ -348,6 +352,7 @@ type Msg
     | KeyDown String
     | CardClicked String String
     | StackClicked (List ( Action.CardRef, Int )) Int
+    | HalvesClicked (List Action.CardRef)
     | StackSelected Int
     | GotSidecarChoices (Result Http.Error String)
     | ChoiceMade String Int
@@ -602,13 +607,16 @@ update msg model =
         CardClicked id fallbackName ->
             case model of
                 Loaded url replay i g _ cache ctx ->
-                    case Dict.get id cache of
+                    case Dict.get id cache |> Maybe.andThen (\d -> if basicEnergyCardData fallbackName == Nothing then Just d else basicEnergyCardData fallbackName) of
                         Just cardData ->
                             ( Loaded url replay i g (Just (ShowingCard id cardData)) cache ctx, Cmd.none )
 
                         Nothing ->
-                            case cardApiUrl id of
-                                Just apiUrl ->
+                            case ( basicEnergyCardData fallbackName, cardApiUrl id ) of
+                                ( Just energy, _ ) ->
+                                    ( Loaded url replay i g (Just (ShowingCard id energy)) cache ctx, Cmd.none )
+
+                                ( Nothing, Just apiUrl ) ->
                                     ( Loaded url replay i g (Just (FetchingCard id fallbackName)) cache ctx
                                     , Http.get
                                         { url = apiUrl
@@ -616,7 +624,7 @@ update msg model =
                                         }
                                     )
 
-                                Nothing ->
+                                ( Nothing, Nothing ) ->
                                     ( Loaded url replay i g (Just (CardNotFound id)) cache ctx, Cmd.none )
 
                 _ ->
@@ -627,6 +635,16 @@ update msg model =
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g (Just (ShowingStack cards index)) cache ctx
                     , fetchMissingCards cache (List.map Tuple.first cards)
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        HalvesClicked cards ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingHalves cards)) cache ctx
+                    , fetchMissingCards cache cards
                     )
 
                 _ ->
@@ -745,17 +763,20 @@ update msg model =
                         open inner cmd =
                             ( Loaded url replay i g (Just (ShowingPile kind player (Just inner))) cache ctx, cmd )
                     in
-                    case Dict.get id cache of
+                    case Dict.get id cache |> Maybe.andThen (\d -> if basicEnergyCardData fallbackName == Nothing then Just d else basicEnergyCardData fallbackName) of
                         Just cardData ->
                             open (ShowingCard id cardData) Cmd.none
 
                         Nothing ->
-                            case cardApiUrl id of
-                                Just apiUrl ->
+                            case ( basicEnergyCardData fallbackName, cardApiUrl id ) of
+                                ( Just energy, _ ) ->
+                                    open (ShowingCard id energy) Cmd.none
+
+                                ( Nothing, Just apiUrl ) ->
                                     open (FetchingCard id fallbackName)
                                         (Http.get { url = apiUrl, expect = Http.expectString (GotCardImage id) })
 
-                                Nothing ->
+                                ( Nothing, Nothing ) ->
                                     open (CardNotFound id) Cmd.none
 
                 _ ->
@@ -816,6 +837,21 @@ update msg model =
                                 _ ->
                                     False
 
+                        -- The API doesn't have the card (a Basic Energy from a set it
+                        -- lacks, say): a known energy still gets its fallback picture.
+                        notFound =
+                            case currentPopup of
+                                Just (FetchingCard fetchId name) ->
+                                    case ( fetchId == id, basicEnergyCardData name ) of
+                                        ( True, Just energy ) ->
+                                            ( Just (ShowingCard id energy), Dict.insert id energy cache )
+
+                                        _ ->
+                                            ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
+
+                                _ ->
+                                    ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
+
                         ( nextPopup, newCache ) =
                             case result of
                                 Ok body ->
@@ -860,10 +896,10 @@ update msg model =
                                             ( popup, Dict.insert id resolvedData cache )
 
                                         Nothing ->
-                                            ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
+                                            notFound
 
                                 Err _ ->
-                                    ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
+                                    notFound
                     in
                     ( Loaded url replay i g (rewrap nextPopup) newCache ctx, Cmd.none )
 
@@ -913,7 +949,8 @@ stackClicked cache preEvos attachments card =
         -- Identical cards (three Fire Energy) sit together as one thumbnail with a
         -- count, as in the discard pile.
         stack =
-            groupDiscard (energies ++ tools) ++ List.map (\c -> ( c, 1 )) (List.reverse preEvos ++ [ card ])
+            -- Energies and tools of the same name are the same card.
+            groupCardsBy .name (energies ++ tools) ++ List.map (\c -> ( c, 1 )) (List.reverse preEvos ++ [ card ])
     in
     StackClicked stack (List.length stack - 1)
 
@@ -1032,8 +1069,7 @@ fetchHandCards maybePlayers choices replay si gi cache =
 
                 stadiumRef =
                     computeStadium players groups
-                        |> Maybe.map .card
-                        |> Maybe.map List.singleton
+                        |> Maybe.map stadiumCards
                         |> Maybe.withDefault []
 
                 attachmentRefs =
@@ -1261,8 +1297,19 @@ zeroPadAfterPrefix prefix s =
                 s
 
 
-{-| Fallback image base URLs for Basic Energy cards that exist in TCGdex but
-have no image field in their API response.  The lookup strips an optional
+{-| The picture at a quality ("low" or "high") for a stored image base. TCGdex
+bases take a quality suffix; the full image URLs of the fallbacks do not. -}
+imageAt : String -> String -> String
+imageAt quality base =
+    if String.startsWith "https://assets.tcgdex.net/" base then
+        base ++ "/" ++ quality ++ ".webp"
+
+    else
+        base
+
+
+{-| Fallback images for Basic Energy cards that exist in TCGdex but have no
+image field in their API response (full image URLs, not TCGdex bases).  The lookup strips an optional
 "Basic " prefix so it works whether the API returns "Grass Energy" or
 "Basic Grass Energy".
 -}
@@ -1278,28 +1325,28 @@ basicEnergyImageUrl apiName =
     in
     case key of
         "Grass Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv02/278"
+            Just "https://static.dextcg.com/cards/uen23%2F1.png"
 
         "Water Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv02/279"
+            Just "https://static.dextcg.com/cards/uen23%2F3.png"
 
         "Fire Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv03/230"
+            Just "https://static.dextcg.com/cards/uen23%2F2.png"
 
         "Lightning Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv01/257"
+            Just "https://static.dextcg.com/cards/uen23%2F4.png"
 
         "Fighting Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv01/258"
+            Just "https://static.dextcg.com/cards/uen23%2F6.png"
 
         "Psychic Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv03.5/207"
+            Just "https://static.dextcg.com/cards/uen23%2F5.png"
 
         "Darkness Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv06.5/098"
+            Just "https://static.dextcg.com/cards/uen23%2F7.png"
 
         "Metal Energy" ->
-            Just "https://assets.tcgdex.net/en/sv/sv06.5/099"
+            Just "https://static.dextcg.com/cards/uen23%2F8.png"
 
         _ ->
             Nothing
@@ -1883,7 +1930,7 @@ cardCounts players known =
                     case known.stadiumCard of
                         Just st ->
                             if (st.player == players.red) == isRed then
-                                1
+                                List.length (stadiumCards st)
 
                             else
                                 0
@@ -1929,11 +1976,11 @@ enrichContext players isSetup groupChoices known =
     { players = players
     , instances = known.instances
     , attachmentCount =
-        \iid cardId ->
+        \iid cardName ->
             known.attachments
                 |> List.filter (\e -> e.instanceId == iid)
                 |> List.concatMap .items
-                |> List.filter (\c -> c.id == cardId)
+                |> List.filter (\c -> c.name == cardName)
                 |> List.length
     , isSetup = isSetup
     , handHas = \player cardId -> cardIsInHand red player cardId known.hand
@@ -2260,7 +2307,29 @@ activeStateOf players instances =
 type alias StadiumState =
     { player : String
     , card : Action.CardRef
+    , others : List Action.CardRef -- the other half of a Legendary Stadium
     }
+
+
+stadiumCards : StadiumState -> List Action.CardRef
+stadiumCards st =
+    st.card :: st.others
+
+
+{-| The halves of a Legendary Stadium in card-number order, so side by side they
+make the whole picture. -}
+stadiumCardsInOrder : StadiumState -> List Action.CardRef
+stadiumCardsInOrder st =
+    let
+        number card =
+            card.id
+                |> String.split "_"
+                |> List.reverse
+                |> List.head
+                |> Maybe.andThen String.toInt
+                |> Maybe.withDefault 0
+    in
+    List.sortBy number (stadiumCards st)
 
 
 applyGroupToStadium : Maybe StadiumState -> Action.ActionGroup -> Maybe StadiumState
@@ -2268,18 +2337,37 @@ applyGroupToStadium stadium group =
     List.foldl
         (\m st ->
             if m.to == Action.ZStadium then
-                List.head m.cards |> Maybe.map (\card -> { player = m.player, card = card }) |> orElseMaybe st
-
-            else if m.from == Action.ZStadium then
-                -- The Stadium in play leaves (discarded by an effect). A move for
-                -- the card a new Stadium just replaced must not clear the new one.
                 case ( st, List.head m.cards ) of
                     ( Just current, Just card ) ->
-                        if current.card.id == card.id then
-                            Nothing
+                        if card.name == current.card.name && card.id /= current.card.id && not (List.any (\c -> c.id == card.id) current.others) then
+                            -- The other half of a Legendary Stadium: it joins the first.
+                            Just { current | others = current.others ++ [ card ] }
 
                         else
-                            st
+                            Just { player = m.player, card = card, others = [] }
+
+                    ( Nothing, Just card ) ->
+                        Just { player = m.player, card = card, others = [] }
+
+                    _ ->
+                        st
+
+            else if m.from == Action.ZStadium then
+                -- A Stadium card in play leaves (discarded by an effect). A move for
+                -- a card a new Stadium just replaced must not clear the new one.
+                case ( st, List.head m.cards ) of
+                    ( Just current, Just card ) ->
+                        case List.filter (\c -> c.id /= card.id) (stadiumCards current) of
+                            [] ->
+                                Nothing
+
+                            first :: rest ->
+                                if List.length rest + 1 < List.length (stadiumCards current) then
+                                    Just { current | card = first, others = rest }
+
+                                else
+                                    -- Not one of this Stadium's cards.
+                                    st
 
                     _ ->
                         st
@@ -2389,12 +2477,27 @@ applyActionToAttachments action state =
             state
 
 
+{-| Energies and tools of the same name are the same card, whatever their ids. -}
+removeFirstByName : String -> List Action.CardRef -> List Action.CardRef
+removeFirstByName name list =
+    case list of
+        [] ->
+            []
+
+        c :: rest ->
+            if c.name == name then
+                rest
+
+            else
+                c :: removeFirstByName name rest
+
+
 removeAttachment : InstanceId -> String -> AttachmentState -> AttachmentState
-removeAttachment iid cardId state =
+removeAttachment iid cardName state =
     List.map
         (\e ->
             if e.instanceId == iid then
-                { e | items = removeFirstById cardId e.items }
+                { e | items = removeFirstByName cardName e.items }
 
             else
                 e
@@ -2420,7 +2523,7 @@ applyGroupToAttachments group state =
         (\effect st ->
             case effect of
                 Action.CardDetached iid card ->
-                    removeAttachment iid card.id st
+                    removeAttachment iid card.name st
 
                 _ ->
                     st
@@ -2752,44 +2855,8 @@ currentPlayFromGroup players group =
                         )
                         ds
 
-                extractDrawn ds =
-                    List.concatMap
-                        (\d ->
-                            case d.action of
-                                Action.DrewCount drewData ->
-                                    let
-                                        known =
-                                            detailCardList d
-                                    in
-                                    if List.isEmpty known then
-                                        List.repeat drewData.count Nothing
-
-                                    else
-                                        List.map Just known
-
-                                Action.Drew drewData ->
-                                    [ drewData.card ]
-
-                                Action.DrewCard drewCardData ->
-                                    case drewCardData.andPlayed of
-                                        Nothing ->
-                                            [ Just drewCardData.card ]
-
-                                        Just _ ->
-                                            []
-
-                                Action.MovedToHand movedData ->
-                                    case movedData.card of
-                                        Just c ->
-                                            [ Just c ]
-
-                                        Nothing ->
-                                            List.repeat (Maybe.withDefault 1 movedData.count) Nothing
-
-                                _ ->
-                                    []
-                        )
-                        ds
+                extractDrawn =
+                    drawnIn
 
                 extractBenched ds =
                     List.concatMap
@@ -2840,6 +2907,7 @@ currentPlayFromGroup players group =
                 , card = Just card
                 , red = makePlayerCards players.red
                 , blue = makePlayerCards players.blue
+                , tookPrize = False
                 }
 
         Action.TookPrize { player } ->
@@ -2863,10 +2931,10 @@ currentPlayFromGroup players group =
                 Nothing
 
             else if player == players.red then
-                Just { player = player, card = Nothing, red = playerCards, blue = emptyPlayerCards }
+                Just { player = player, card = Nothing, red = playerCards, blue = emptyPlayerCards, tookPrize = True }
 
             else
-                Just { player = player, card = Nothing, red = emptyPlayerCards, blue = playerCards }
+                Just { player = player, card = Nothing, red = emptyPlayerCards, blue = playerCards, tookPrize = True }
 
         Action.UsedAttack { attacker } ->
             let
@@ -2913,20 +2981,87 @@ currentPlayFromGroup players group =
                             correctedDetails
                         )
 
+                -- Cards drawn by an effect of the attack (Talon Hunt, Crispin...).
+                drawnFor p =
+                    drawnIn
+                        (List.filter
+                            (\d ->
+                                case d.action of
+                                    Action.DrewCount rec ->
+                                        rec.player == p
+
+                                    Action.Drew rec ->
+                                        rec.player == p
+
+                                    Action.DrewCard rec ->
+                                        rec.player == p
+
+                                    Action.MovedToHand rec ->
+                                        rec.player == p
+
+                                    _ ->
+                                        False
+                            )
+                            correctedDetails
+                        )
+
                 redCards =
-                    { discarded = discardedFor players.red, shuffled = [], drawn = [], benched = [] }
+                    { discarded = discardedFor players.red, shuffled = [], drawn = drawnFor players.red, benched = [] }
 
                 blueCards =
-                    { discarded = discardedFor players.blue, shuffled = [], drawn = [], benched = [] }
+                    { discarded = discardedFor players.blue, shuffled = [], drawn = drawnFor players.blue, benched = [] }
             in
-            if List.isEmpty redCards.discarded && List.isEmpty blueCards.discarded then
+            if List.all List.isEmpty [ redCards.discarded, blueCards.discarded, redCards.drawn, blueCards.drawn ] then
                 Nothing
 
             else
-                Just { player = attacker.player, card = Nothing, red = redCards, blue = blueCards }
+                Just { player = attacker.player, card = Nothing, red = redCards, blue = blueCards, tookPrize = False }
 
         _ ->
             Nothing
+
+
+{-| The cards drawn (or moved to the hand) by a group's detail lines; Nothing where
+the log doesn't say which. -}
+drawnIn : List Action.DetailAction -> List (Maybe Action.CardRef)
+drawnIn ds =
+    List.concatMap
+        (\d ->
+            case d.action of
+                Action.DrewCount drewData ->
+                    let
+                        known =
+                            detailCardList d
+                    in
+                    if List.isEmpty known then
+                        List.repeat drewData.count Nothing
+
+                    else
+                        List.map Just known
+
+                Action.Drew drewData ->
+                    [ drewData.card ]
+
+                Action.DrewCard drewCardData ->
+                    case drewCardData.andPlayed of
+                        Nothing ->
+                            [ Just drewCardData.card ]
+
+                        Just _ ->
+                            []
+
+                Action.MovedToHand movedData ->
+                    case movedData.card of
+                        Just c ->
+                            [ Just c ]
+
+                        Nothing ->
+                            List.repeat (Maybe.withDefault 1 movedData.count) Nothing
+
+                _ ->
+                    []
+        )
+        ds
 
 
 viewHandState : Replay.Players -> Dict String CardData -> Bool -> HandState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> PileState -> Maybe CurrentPlay -> Maybe Action.ActionGroup -> AttentionPlaces -> ( Int, Int ) -> Html Msg
@@ -3403,6 +3538,17 @@ re-use line). This is the single point of truth for card→image resolution.
 -}
 cachedImageUrl : Dict String CardData -> Action.CardRef -> Maybe String
 cachedImageUrl cache card =
+    -- Basic Energies always show the same picture, whatever the id says.
+    case basicEnergyImageUrl card.name of
+        Just url ->
+            Just url
+
+        Nothing ->
+            cachedImageUrlFor cache card
+
+
+cachedImageUrlFor : Dict String CardData -> Action.CardRef -> Maybe String
+cachedImageUrlFor cache card =
     case Dict.get card.id cache |> Maybe.andThen .imageUrl of
         Just url ->
             Just url
@@ -3421,6 +3567,21 @@ cachedImageUrl cache card =
                 |> List.head
 
 
+{-| A Basic Energy known by name, as card data with its fallback picture. -}
+basicEnergyCardData : String -> Maybe CardData
+basicEnergyCardData name =
+    basicEnergyImageUrl name
+        |> Maybe.map
+            (\u ->
+                { imageUrl = Just u
+                , attacks = []
+                , abilities = []
+                , category = Just "Energy"
+                , name = Just name
+                }
+            )
+
+
 handCardImage : Dict String CardData -> Maybe Action.CardRef -> Maybe String
 handCardImage cache maybeCard =
     case maybeCard of
@@ -3429,7 +3590,7 @@ handCardImage cache maybeCard =
 
         Just card ->
             cachedImageUrl cache card
-                |> Maybe.map (\u -> u ++ "/low.webp")
+                |> Maybe.map (imageAt "low")
 
 
 viewHandCard : Bool -> String -> (Maybe Action.CardRef -> Maybe String) -> Maybe Action.CardRef -> Html Msg
@@ -3632,7 +3793,7 @@ viewAttachmentCircle cache item =
     let
         maybeUrl =
             cachedImageUrl cache item
-                |> Maybe.map (\u -> u ++ "/high.webp")
+                |> Maybe.map (imageAt "high")
 
         isBasicEnergy =
             basicEnergyImageUrl item.name /= Nothing
@@ -3699,7 +3860,7 @@ viewAttachmentRect cache item =
     let
         maybeUrl =
             cachedImageUrl cache item
-                |> Maybe.map (\u -> u ++ "/high.webp")
+                |> Maybe.map (imageAt "high")
     in
     div
         [ style "width" "34px"
@@ -3747,7 +3908,7 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
     let
         maybeUrl =
             cachedImageUrl cache card
-                |> Maybe.map (\u -> u ++ "/high.webp")
+                |> Maybe.map (imageAt "high")
 
         -- Special conditions are shown as tokens (see statusTokens), never by
         -- turning the card; the only rotation is the opponent's viewing flip.
@@ -3818,23 +3979,9 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
         toolAttachments =
             List.filter (\a -> not (isEnergyAttachment cache a)) cardAttachments
 
+        -- The same grouping the stack gallery uses: by name.
         groupedEnergies =
-            List.foldl
-                (\item acc ->
-                    case acc of
-                        ( lastRef, count ) :: rest ->
-                            if lastRef.id == item.id then
-                                ( lastRef, count + 1 ) :: rest
-
-                            else
-                                ( item, 1 ) :: acc
-
-                        [] ->
-                            [ ( item, 1 ) ]
-                )
-                []
-                energyAttachments
-                |> List.reverse
+            groupCardsBy .name energyAttachments
 
         -- Cancels the outer overlay wrapper's rotation so a badge's own shape and
         -- any text/number inside it stays upright, while its position still moves
@@ -4065,16 +4212,44 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
 
         stadiumSlot maybeEntry =
             case maybeEntry of
-                Just ( card, upsideDown, shadowColor ) ->
+                Just ( cards, upsideDown, shadowColor ) ->
+                    let
+                        pair =
+                            List.length cards > 1
+
+                        -- Halves touch, and the border goes round the whole.
+                        cardBox card =
+                            div
+                                ([ style "width" cardW
+                                 , style "height" cardH
+                                 , style "flex-shrink" "0"
+                                 , style "overflow" "hidden"
+                                 ]
+                                    ++ (if pair then
+                                            -- Clicks go to the pair, not to one half.
+                                            [ style "pointer-events" "none" ]
+
+                                        else
+                                            []
+                                       )
+                                )
+                                [ viewBenchCard upsideDown cache [] [] 0 [] card ]
+                    in
                     div
-                        [ style "width" cardW
-                        , style "height" cardH
-                        , style "border-radius" "4px"
-                        , style "flex-shrink" "0"
-                        , style "box-shadow" ("0 0 0 4px " ++ shadowColor)
-                        , style "overflow" "hidden"
-                        ]
-                        [ viewBenchCard upsideDown cache [] [] 0 [] card ]
+                        ([ style "display" "flex"
+                         , style "flex-shrink" "0"
+                         , style "border-radius" "4px"
+                         , style "box-shadow" ("0 0 0 4px " ++ shadowColor)
+                         , style "overflow" "hidden"
+                         ]
+                            ++ (if pair then
+                                    [ style "cursor" "pointer", onClick (HalvesClicked cards) ]
+
+                                else
+                                    []
+                               )
+                        )
+                        (List.map cardBox cards)
 
                 Nothing ->
                     div
@@ -4131,7 +4306,7 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
                             else
                                 "rgba(197, 48, 48, 0.45)"
                     in
-                    Just ( s.card, upsideDown, borderColor )
+                    Just ( stadiumCardsInOrder s, upsideDown, borderColor )
 
                 Nothing ->
                     Nothing
@@ -4254,7 +4429,7 @@ viewKnownCardThumb upsideDown cache card =
     let
         maybeUrl =
             cachedImageUrl cache card
-                |> Maybe.map (\u -> u ++ "/low.webp")
+                |> Maybe.map (imageAt "low")
 
         baseStyles =
             [ style "width" cardW
@@ -4427,9 +4602,7 @@ viewPlayerPlayInfo cache upsideDown isTookPrize color playerCards maybePlayedCar
 
 isTookPrizePlay : CurrentPlay -> Bool
 isTookPrizePlay play =
-    play.card == Nothing
-        && List.isEmpty play.red.discarded
-        && List.isEmpty play.blue.discarded
+    play.tookPrize
 
 
 viewCurrentPlay : Replay.Players -> Dict String CardData -> CurrentPlay -> Html Msg
@@ -5973,7 +6146,7 @@ viewPrizesModal cache playerName taken remaining =
                             [ style "width" "100%"
                             , style "height" "100%"
                             , style "border-radius" "5px"
-                            , style "background-image" ("url('" ++ u ++ "/low.webp')")
+                            , style "background-image" ("url('" ++ imageAt "low" u ++ "')")
                             , style "background-size" "cover"
                             , style "background-position" "center"
                             , style "background-color" "#e2e8f0"
@@ -6060,15 +6233,15 @@ discardKind cache card =
             byName
 
 
-{-| Group a discard pile by card id, keeping first-appearance order. -}
-groupDiscard : List Action.CardRef -> List ( Action.CardRef, Int )
-groupDiscard cards =
+{-| Group cards by a key, keeping first-appearance order. -}
+groupCardsBy : (Action.CardRef -> String) -> List Action.CardRef -> List ( Action.CardRef, Int )
+groupCardsBy key cards =
     List.foldl
         (\card acc ->
-            if List.any (\( c, _ ) -> c.id == card.id) acc then
+            if List.any (\( c, _ ) -> key c == key card) acc then
                 List.map
                     (\( c, n ) ->
-                        if c.id == card.id then
+                        if key c == key card then
                             ( c, n + 1 )
 
                         else
@@ -6081,6 +6254,20 @@ groupDiscard cards =
         )
         []
         cards
+
+
+{-| Group a discard pile: by card id, except Basic Energies, which are the same
+card whatever their id. -}
+groupDiscard : List Action.CardRef -> List ( Action.CardRef, Int )
+groupDiscard =
+    groupCardsBy
+        (\c ->
+            if basicEnergyImageUrl c.name /= Nothing then
+                c.name
+
+            else
+                c.id
+        )
 
 
 viewDiscardModal : Dict String CardData -> String -> List Action.CardRef -> Html Msg
@@ -6113,7 +6300,7 @@ viewDiscardModal cache playerName cards =
                     Just u ->
                         div
                             (tileStyles
-                                ++ [ style "background-image" ("url('" ++ u ++ "/low.webp')")
+                                ++ [ style "background-image" ("url('" ++ imageAt "low" u ++ "')")
                                    , style "background-size" "cover"
                                    , style "background-position" "center"
                                    , style "background-color" "#e2e8f0"
@@ -6230,7 +6417,7 @@ viewStackGallery cache cards index =
             case selected |> Maybe.andThen (cachedImageUrl cache) of
                 Just url ->
                     img
-                        [ src (url ++ "/high.webp")
+                        [ src (imageAt "high" url)
                         , style "max-height" "62vh"
                         , style "max-width" "90vw"
                         , style "border-radius" "8px"
@@ -6315,7 +6502,7 @@ viewStackGallery cache cards index =
                     , style "background-image"
                         (case cachedImageUrl cache card of
                             Just url ->
-                                "url('" ++ url ++ "/high.webp')"
+                                "url('" ++ imageAt "high" url ++ "')"
 
                             Nothing ->
                                 "none"
@@ -6416,7 +6603,7 @@ viewCardPopup cache popup =
                 case cardData.imageUrl of
                     Just imageUrl ->
                         img
-                            [ src (imageUrl ++ "/high.webp")
+                            [ src (imageAt "high" imageUrl)
                             , style "max-height" "80vh"
                             , style "max-width" "90vw"
                             , style "border-radius" "8px"
@@ -6440,6 +6627,27 @@ viewCardPopup cache popup =
 
             ShowingStack cards index ->
                 viewStackGallery cache cards index
+
+            ShowingHalves cards ->
+                div [ style "display" "flex", style "gap" "0" ]
+                    (List.map
+                        (\card ->
+                            case cachedImageUrl cache card of
+                                Just u ->
+                                    img
+                                        [ src (imageAt "high" u)
+                                        , style "max-height" "80vh"
+                                        , style "max-width" "45vw"
+                                        , style "display" "block"
+                                        , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+                                        ]
+                                        []
+
+                                Nothing ->
+                                    text ""
+                        )
+                        cards
+                    )
         ]
 
 

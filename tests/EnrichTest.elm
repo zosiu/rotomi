@@ -759,6 +759,24 @@ suite =
                         |> shape
                         |> Expect.equal [ ( ZStadium, ZDiscard, 1 ) ]
             ]
+        , describe "Legendary Stadiums (two halves)"
+            [ test "placing: the attached half and the played half both go hand -> stadium" <|
+                \_ ->
+                    (movesOf quiet [ TopLine "A attached (me6_95) Legendary Pyroduct to (me6_94) Legendary Pyroduct." ]
+                        ++ movesOf quiet [ TopLine "A played (me6_94) Legendary Pyroduct to the Stadium spot." ]
+                    )
+                        |> shape
+                        |> Expect.equal [ ( ZHand, ZStadium, 1 ), ( ZHand, ZStadium, 1 ) ]
+            , test "replacing: both halves leave the stadium zone for the discard" <|
+                \_ ->
+                    movesOf { quiet | stadiumName = Just "Legendary Pyroduct" }
+                        [ TopLine "B played (x_1) Risky Ruins to the Stadium spot."
+                        , DetailLine "A discarded (me6_94) Legendary Pyroduct."
+                        , DetailLine "(me6_95) Legendary Pyroduct was discarded from A's (me6_94) Legendary Pyroduct."
+                        ]
+                        |> shape
+                        |> Expect.equal [ ( ZHand, ZStadium, 1 ), ( ZStadium, ZDiscard, 1 ), ( ZStadium, ZDiscard, 1 ) ]
+            ]
         , describe "returning cards from the board to the hand"
             [ test "Scoop Up Cyclone returns a Pokémon and its attachments from the board, not the discard pile" <|
                 \_ ->
@@ -1114,6 +1132,19 @@ suite =
                                 )
                             )
                         |> Expect.equal (Just ( [ ( ZActive, ZBench ) ], 1 ))
+            ]
+        , describe "Volt Cyclone"
+            [ test "the energy it moves to the Bench comes off the Active attacker" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A played (sv6_196) Iron Thorns ex to the Active Spot."
+                        , TopLine "A attached (mee_12) Basic Lightning Energy to (sv6_196) Iron Thorns ex in the Active Spot."
+                        , TopLine "A's (sv6_196) Iron Thorns ex used Volt Cyclone on B's (bbb_1) Baz for 140 damage."
+                        , DetailLine "A attached (mee_12) Basic Lightning Energy to (aaa_1) Foo on the Bench."
+                        ]
+                        |> Maybe.map (\g -> List.map (\m -> ( m.from, m.to )) g.moves)
+                        |> Expect.equal (Just [ ( ZActive, ZBench ) ])
             ]
         , describe "discards from the opponent's hand"
             [ test "Xerosic's Machinations discards the opponent's cards, not the player's" <|

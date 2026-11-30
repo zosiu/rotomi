@@ -4,6 +4,7 @@ module Enrich exposing
     , groupSection
     , preEvolutionsIn
     , isDeckAttachAbilityGroup
+    , normalizePairedStadiums
     , stadiumAfter
     , deckTopAfter
     , isDiscardShuffleGroup
@@ -51,7 +52,7 @@ which tracks the hand and discard pile as it goes. -}
 type alias Context =
     { players : Replay.Players
     , instances : InstanceState
-    , attachmentCount : InstanceId -> String -> Int
+    , attachmentCount : InstanceId -> String -> Int -- by card name
     , isSetup : Bool
     , handHas : String -> String -> Bool
     , handSize : String -> Int
@@ -149,7 +150,9 @@ problemsOf ctx group lineStates =
                 "nothing"
 
             else
-                String.join ", " (List.map .name cards)
+                -- With the card id: two cards of the same name are not always the
+                -- same card, and the mismatch can be exactly that.
+                String.join ", " (List.map (\c -> c.name ++ " (" ++ c.id ++ ")") cards)
 
         problem line message =
             { line = line, message = message }
@@ -400,6 +403,7 @@ enrichGroup ctx raw =
     let
         corrected =
             raw
+                |> normalizePairedStadiums
                 |> correctStadiumActivation ctx
                 |> correctDevolutionOwners
                 |> correctGroupPlayers ctx
@@ -726,6 +730,17 @@ choicePointsOf ctx guessed group post lineStates =
     let
         soleHolders =
             soleHoldersOf ctx group
+
+        newestCopy =
+            has CardKnowledge.AttachesToNewestCopy group
+
+        isAttach action =
+            case action of
+                Attached _ ->
+                    True
+
+                _ ->
+                    False
     in
     pairs
         |> List.indexedMap
@@ -737,6 +752,7 @@ choicePointsOf ctx guessed group post lineStates =
                 roleInfos (defenderOwnerOf group.action) (countersWhereOf group) (listedInGroup group) listed finalAction
                     |> List.map (notOnItsHolder soleHolders line finalAction)
                     |> List.filter (\info -> not (line > 0 && isOwnDiscard group.action finalAction info))
+                    |> List.filter (\_ -> not (newestCopy && isAttach finalAction))
                     |> List.filterMap (choicePoint ctx line now post guessAction finalAction)
             )
         |> List.concat
@@ -848,7 +864,7 @@ choicePoint ctx line now post guessAction finalAction info =
         holdsAny iid =
             List.any
                 (\c ->
-                    List.any (\a -> a.id == c.id) (ctx.attachedCards iid)
+                    List.any (\a -> a.name == c.name) (ctx.attachedCards iid)
                         || List.any (\p -> p.id == c.id) (Instances.preEvolutions state iid)
                 )
                 info.mustHold
@@ -998,6 +1014,7 @@ choicePoint ctx line now post guessAction finalAction info =
 {-| Split a section's lines into action groups, then stitch back together the
 lines the log scatters across top-level entries but that describe one event:
 
+  - the two halves of a Legendary Stadium are one placement
   - a prize taken ("X took N Prize cards.") is followed by one top-level "added to hand" line per card
   - a knock out is followed by top-level discard lines for the cards that were
     attached to (or under) the knocked out Pokémon
@@ -1036,6 +1053,16 @@ absorb prev g =
         ( UsedAttack _, TookDamage _ ) ->
             if has CardKnowledge.ExtraDamageToBench prev then
                 Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
+
+            else
+                Nothing
+
+        -- The two halves of a Legendary Stadium: "attached (half 2) to (half 1)"
+        -- is followed by "played (half 1) to the Stadium spot", and whatever that
+        -- replaces is discarded after. One event.
+        ( PlayedStadium a, PlayedStadium b ) ->
+            if CardKnowledge.isPairedStadium a.card.name && a.card.name == b.card.name && a.player == b.player && List.isEmpty prev.details then
+                Just { prev | details = { raw = g.raw, action = g.action, bullets = [] } :: g.details }
 
             else
                 Nothing
@@ -1556,7 +1583,7 @@ classifyReturned ctx player cards =
 
         holder card =
             instancesOf ctx.instances player
-                |> List.filter (\iid -> ctx.attachmentCount iid card.id > 0)
+                |> List.filter (\iid -> ctx.attachmentCount iid card.name > 0)
                 |> List.head
 
         one card =
@@ -1745,7 +1772,8 @@ actionMovesBase ctx flags isTop bullets action =
                    )
 
         PlayedStadium { player, card } ->
-            if isTop then
+            -- Not the top line: the second half of a Legendary Stadium.
+            if isTop || CardKnowledge.isPairedStadium card.name then
                 [ mkMove player [ card ] 1 ZHand ZStadium False ]
 
             else
@@ -2014,6 +2042,8 @@ type alias Env =
     , countersAt : Where
     , line : Int
     , soleHolders : Dict Int InstanceId
+    , -- Energy attached in this group goes to the newest copy of the Pokémon.
+      newestCopy : Bool
     }
 
 
@@ -2045,7 +2075,7 @@ resolveWith ctx post group =
             ctx.instances
 
         topEnv =
-            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group }
+            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group, newestCopy = has CardKnowledge.AttachesToNewestCopy group }
 
         topAction =
             resolveAction topEnv True 0 group.action
@@ -2237,7 +2267,7 @@ removeOne card list =
             Nothing
 
         x :: rest ->
-            if x.id == card.id then
+            if x.name == card.name then
                 Just rest
 
             else
@@ -2480,7 +2510,18 @@ resolveAction env isTop n action =
                         Nothing ->
                             ordered
             in
-            Attached { info | target = set (List.head allowed) info.target }
+            Attached
+                { info
+                    | target =
+                        set
+                            (if env.newestCopy then
+                                List.maximum allowed
+
+                             else
+                                List.head allowed
+                            )
+                            info.target
+                }
 
         CardDiscardedFrom { card, pokemon } ->
             -- The knocked out Pokémon if this is part of its knock out, otherwise the
@@ -2492,7 +2533,7 @@ resolveAction env isTop n action =
 
                 holder =
                     candidates
-                        |> List.filter (\iid -> env.holds iid card.id)
+                        |> List.filter (\iid -> env.holds iid card.name)
                         |> List.head
                         |> orElse (List.head candidates)
             in
@@ -2651,17 +2692,17 @@ detachCards ctx pokemon cards state =
                 one card ( taken, effects ) =
                     let
                         holder =
-                            if available taken preferred card.id > 0 then
+                            if available taken preferred card.name > 0 then
                                 Just preferred
 
                             else
                                 playerInstances
-                                    |> List.filter (\iid -> available taken iid card.id > 0)
+                                    |> List.filter (\iid -> available taken iid card.name > 0)
                                     |> List.head
                     in
                     case holder of
                         Just iid ->
-                            ( Dict.insert ( iid, card.id ) ((Dict.get ( iid, card.id ) taken |> Maybe.withDefault 0) + 1) taken
+                            ( Dict.insert ( iid, card.name ) ((Dict.get ( iid, card.name ) taken |> Maybe.withDefault 0) + 1) taken
                             , CardDetached iid card :: effects
                             )
 
@@ -2728,12 +2769,12 @@ attachedShuffle ctx preferred player cards =
                     (List.filterMap identity [ preferred ]
                         ++ List.filter (\i -> Just i /= preferred) (instancesOf ctx.instances player)
                     )
-                        |> List.filter (\iid -> ctx.attachmentCount iid card.id - (Dict.get ( iid, card.id ) taken |> Maybe.withDefault 0) > 0)
+                        |> List.filter (\iid -> ctx.attachmentCount iid card.name - (Dict.get ( iid, card.name ) taken |> Maybe.withDefault 0) > 0)
                         |> List.head
             in
             case holder of
                 Just iid ->
-                    ( Dict.insert ( iid, card.id ) ((Dict.get ( iid, card.id ) taken |> Maybe.withDefault 0) + 1) taken
+                    ( Dict.insert ( iid, card.name ) ((Dict.get ( iid, card.name ) taken |> Maybe.withDefault 0) + 1) taken
                     , found ++ [ ( iid, card ) ]
                     )
 
@@ -2758,7 +2799,7 @@ attachHolders : Context -> Bool -> Dict ( Int, String ) Int -> String -> CardRef
 attachHolders ctx fromActive taken player item receiving =
     let
         left iid =
-            ctx.attachmentCount iid item.id - (Dict.get ( iid, item.id ) taken |> Maybe.withDefault 0)
+            ctx.attachmentCount iid item.name - (Dict.get ( iid, item.name ) taken |> Maybe.withDefault 0)
 
         holders =
             instancesOf ctx.instances player
@@ -2817,7 +2858,7 @@ attachSourceRun ctx choices group =
                             taken2 =
                                 case source of
                                     Just iid ->
-                                        Dict.insert ( iid, item.id ) ((Dict.get ( iid, item.id ) taken |> Maybe.withDefault 0) + 1) taken
+                                        Dict.insert ( iid, item.name ) ((Dict.get ( iid, item.name ) taken |> Maybe.withDefault 0) + 1) taken
 
                                     Nothing ->
                                         taken
@@ -3193,6 +3234,30 @@ correctDevolutionOwners group =
                     ( owners, acc ++ [ detail ] )
     in
     { group | details = List.foldl step ( Dict.empty, [] ) group.details |> Tuple.second }
+
+
+{-| The two halves of a Legendary Stadium are discarded as a pair, but the log
+words the second half as discarded from a Pokémon. It is discarded from the
+Stadium spot. -}
+normalizePairedStadiums : Action.ActionGroup -> Action.ActionGroup
+normalizePairedStadiums group =
+    let
+        fix action =
+            case action of
+                CardDiscardedFrom { card, pokemon } ->
+                    if CardKnowledge.isPairedStadium card.name && card.name == pokemon.card.name then
+                        DiscardedCard { player = pokemon.player, card = card }
+
+                    else
+                        action
+
+                _ ->
+                    action
+    in
+    { group
+        | action = fix group.action
+        , details = List.map (\d -> { d | action = fix d.action }) group.details
+    }
 
 
 {-| Using the Stadium in play ("played Artazon.") is done by the player who used

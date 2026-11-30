@@ -189,7 +189,7 @@ breakdownForRed red gs =
             case gs.stadium of
                 Just s ->
                     if s.player == red then
-                        1
+                        1 + List.length s.others
 
                     else
                         0
@@ -249,7 +249,7 @@ breakdownForBlue red blue gs =
             case gs.stadium of
                 Just s ->
                     if s.player /= red then
-                        1
+                        1 + List.length s.others
 
                     else
                         0
@@ -502,7 +502,7 @@ checkGroups red blue choices groups =
                 -- Enrich corrects the owner of discard lines itself; this only
                 -- reports where it had to.
                 ( _, newWarnings ) =
-                    detectAndCorrectGroup red blue indexed gs
+                    detectAndCorrectGroup red blue { indexed | group = Enrich.normalizePairedStadiums indexed.group } gs
 
                 newGs =
                     stepGroup { red = red, blue = blue } indexed.isSetup (Main.groupChoicesFor choices indexed.sectionIndex indexed.groupIndex) indexed.group gs

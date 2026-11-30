@@ -3,6 +3,7 @@ module CardKnowledge exposing
     , Entry
     , Rule(..)
     , entries
+    , isPairedStadium
     , rulesOf
     )
 
@@ -62,6 +63,9 @@ type Rule
       ReturnsFromBoardToHand
     | -- The Pokémon it evolves into come from the deck (not the hand).
       EvolvesFromDeck
+    | -- Energy it attaches goes to the copy of the Pokémon played most recently
+      -- (it can only be used as the Pokémon is played from the hand).
+      AttachesToNewestCopy
     | -- Energy it attaches is moved from the player's Active Pokémon (the attacker
       -- that triggered it).
       AttachesFromActive
@@ -81,6 +85,15 @@ type alias Entry =
     , rule : Rule
     , note : String
     }
+
+
+{-| Legendary Stadiums come as two different halves (each its own card id, same
+name) that are placed and leave play together. The log shows the placing as
+"attached (half 2) to (half 1)" then "played (half 1) to the Stadium spot", and
+the leaving as a discard of each half. -}
+isPairedStadium : String -> Bool
+isPairedStadium name =
+    List.member name [ "Legendary Pyroduct", "Legendary Summit", "Legendary Trench" ]
 
 
 {-| Every card we have special knowledge about. Keep alphabetical by name. -}
@@ -131,6 +144,11 @@ entries =
       , rule = AttachesFromBoard
       , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon."
       }
+    , { name = "Iron Thorns ex"
+      , appearsAs = UsedMove { pokemon = "Iron Thorns ex", move = "Volt Cyclone" }
+      , rule = AttachesFromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
     , { name = "Marnie's Grimmsnarl ex"
       , appearsAs = UsedMove { pokemon = "Marnie's Grimmsnarl ex", move = "Shadow Bullet" }
       , rule = ExtraDamageToBench
@@ -140,6 +158,16 @@ entries =
       , appearsAs = UsedMove { pokemon = "Mega Lucario ex", move = "Aura Jab" }
       , rule = AttachesFromDiscard
       , note = "Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like."
+      }
+    , { name = "Mega Rayquaza ex"
+      , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
+      , rule = AttachesFromDeck
+      , note = "Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck."
+      }
+    , { name = "Mega Rayquaza ex (target)"
+      , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
+      , rule = AttachesToNewestCopy
+      , note = "It only works as the Pokémon is played, so the energy goes to the copy just played."
       }
     , { name = "Meowth ex"
       , appearsAs = UsedMove { pokemon = "Meowth ex", move = "Tuck Tail" }
