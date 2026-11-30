@@ -66,6 +66,9 @@ type Rule
     | -- Energy it attaches goes to the copy of the Pokémon played most recently
       -- (it can only be used as the Pokémon is played from the hand).
       AttachesToNewestCopy
+    | -- Everything it attaches goes to one Pokémon: only the first attach needs
+      -- working out, the rest follow it.
+      AttachesToOnePokemon
     | -- Energy it attaches is moved from the player's Active Pokémon (the attacker
       -- that triggered it).
       AttachesFromActive
@@ -74,6 +77,17 @@ type Rule
       AttachesFromBoard
     | -- The cards it discards come off the top of the deck (not the hand).
       DiscardsFromDeck
+    | -- Both players shuffle their hands away and draw again, but the log credits
+      -- every line to one player: the draw that shows its cards is the recorder's,
+      -- the one that doesn't is the opponent's.
+      BothPlayersDraw
+    | -- It shuffles chosen Pokémon of the opponent's Bench into the opponent's deck
+      -- with everything attached to them or under them, though the log lists only
+      -- the Pokémon and credits the line to the player using it.
+      ShufflesOpponentBench
+    | -- The card it discards is a cost paid from the hand, even when the hand is
+      -- hidden and the log doesn't say so.
+      DiscardsFromHand
     | -- The cards it discards are the OPPONENT's hand, although the log credits
       -- the line to the player who played it.
       DiscardsFromOpponentHand
@@ -114,6 +128,11 @@ entries =
       , rule = CountersOnBench
       , note = "Put 6 damage counters on your opponent's Benched Pokémon in any way you like."
       }
+    , { name = "Earthen Vessel"
+      , appearsAs = PlayedTrainer "Earthen Vessel"
+      , rule = DiscardsFromHand
+      , note = "You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck."
+      }
     , { name = "Energy Recycler"
       , appearsAs = PlayedTrainer "Energy Recycler"
       , rule = ShufflesFromDiscard
@@ -129,6 +148,11 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards."
       }
+    , { name = "Gardevoir ex"
+      , appearsAs = UsedMove { pokemon = "Gardevoir ex", move = "Psychic Embrace" }
+      , rule = AttachesFromDiscard
+      , note = "As often as you like during your turn, you may attach a Basic Psychic Energy card from your discard pile to 1 of your Psychic Pokémon. If you attached Energy to a Pokémon in this way, put 2 damage counters on that Pokémon."
+      }
     , { name = "Grand Tree"
       , appearsAs = PlayedTrainer "Grand Tree"
       , rule = EvolvesFromDeck
@@ -138,6 +162,11 @@ entries =
       , appearsAs = Activated "Handheld Fan"
       , rule = AttachesFromActive
       , note = "If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent's Benched Pokémon."
+      }
+    , { name = "Iono"
+      , appearsAs = PlayedTrainer "Iono"
+      , rule = BothPlayersDraw
+      , note = "Each player shuffles their hand and puts it on the bottom of their deck. If they put any cards there, they draw a card for each of their remaining Prize cards."
       }
     , { name = "Iron Leaves ex"
       , appearsAs = UsedMove { pokemon = "Iron Leaves ex", move = "Rapid Vernier" }
@@ -194,10 +223,30 @@ entries =
       , rule = ReturnsFromBoardToHand
       , note = "Put 1 of your Pokémon and all attached cards into your hand."
       }
+    , { name = "Slowking"
+      , appearsAs = UsedMove { pokemon = "Slowking", move = "Seek Inspiration" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your deck, and if that card is a Pokémon that doesn't have a Rule Box, choose 1 of its attacks and use it as this attack."
+      }
+    , { name = "Smoochum"
+      , appearsAs = UsedMove { pokemon = "Smoochum", move = "Delightful Kiss" }
+      , rule = AttachesFromDeck
+      , note = "Search your deck for up to 2 Basic Psychic Energy cards and attach them to 1 of your Benched Pokémon. Then, shuffle your deck."
+      }
+    , { name = "Smoochum (target)"
+      , appearsAs = UsedMove { pokemon = "Smoochum", move = "Delightful Kiss" }
+      , rule = AttachesToOnePokemon
+      , note = "Both Energy cards go to the same Benched Pokémon."
+      }
     , { name = "Super Rod"
       , appearsAs = PlayedTrainer "Super Rod"
       , rule = ShufflesFromDiscard
       , note = "Put up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck."
+      }
+    , { name = "Sylveon ex"
+      , appearsAs = UsedMove { pokemon = "Sylveon ex", move = "Angelite" }
+      , rule = ShufflesOpponentBench
+      , note = "Choose 2 of your opponent's Benched Pokémon. Shuffle those Pokémon and all attached cards into your opponent's deck. If 1 of your Pokémon used Angelite during your last turn, this attack can't be used."
       }
     , { name = "Team Rocket's Spidops"
       , appearsAs = UsedMove { pokemon = "Team Rocket's Spidops", move = "Charging Up" }

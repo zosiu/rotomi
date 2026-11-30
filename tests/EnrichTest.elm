@@ -1133,6 +1133,130 @@ suite =
                             )
                         |> Expect.equal (Just ( [ ( ZActive, ZBench ) ], 1 ))
             ]
+        , describe "Iono"
+            [ test "the draw that shows its cards is the recorder's, the one that doesn't is the opponent's" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "B played (sv4-5_80) Iono."
+                        , DetailLine "B shuffled their hand."
+                        , DetailLine "B drew 3 cards."
+                        , BulletLine "(aaa_1) Foo, (aaa_2) Bar, (aaa_3) Baz"
+                        , DetailLine "B drew a card."
+                        ]
+                        |> Maybe.map (\g -> List.filterMap (\m -> if m.to == ZHand then Just ( m.player, m.count ) else Nothing) g.moves)
+                        |> Expect.equal (Just [ ( "A", 3 ), ( "B", 1 ) ])
+            , test "an unknown card going into the recorder's hand is flagged" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (sss_1) Foo."
+                        , DetailLine "A drew 2 cards."
+                        ]
+                        |> Maybe.map (\g -> List.length g.problems)
+                        |> Expect.equal (Just 1)
+            ]
+        , describe "choices within one group"
+            [ test "two identical copies: the first attach needs no choice, the second does (they differ now)" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A's (bbb_1) Bar used Turbo."
+                        , DetailLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                        , DetailLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                        ]
+                        |> Maybe.map (\g -> List.map .line g.choicePoints)
+                        |> Expect.equal (Just [ 2 ])
+            ]
+        , describe "knocking out an Active copy"
+            [ test "the Active Dreepy knocked out leaves play even with a benched twin" <|
+                \_ ->
+                    let
+                        board =
+                            boardAfter
+                                [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                                , TopLine "A played (ddd_1) Dreepy to the Bench."
+                                , TopLine "A played (ddd_1) Dreepy to the Bench."
+                                , TopLine "B played (bbb_1) Boss's Orders."
+                                , DetailLine "A's (ddd_1) Dreepy was switched with A's (aaa_1) Foo to become the Active Pokémon."
+                                , TopLine "A's (ddd_1) Dreepy is now in the Active Spot."
+                                , TopLine "B's (bbb_2) Bar used Hit on A's (ddd_1) Dreepy for 160 damage."
+                                , TopLine "A's (ddd_1) Dreepy was Knocked Out!"
+                                ]
+                    in
+                    ( activeName board, List.length (benchSlots board "A") )
+                        |> Expect.equal ( Nothing, 2 )
+            ]
+        , describe "Delightful Kiss"
+            [ test "both energy go to the same Pokémon: one choice, the second attach follows the first" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A attached (mee_2) Basic Water Energy to (aaa_1) Foo on the Bench."
+                        , TopLine "A's (sv8_75_ph) Smoochum used Delightful Kiss."
+                        , DetailLine "A attached (mee_1) Basic Psychic Energy to (aaa_1) Foo on the Bench."
+                        , DetailLine "A attached (mee_1) Basic Psychic Energy to (aaa_1) Foo on the Bench."
+                        ]
+                        |> Maybe.map
+                            (\g ->
+                                ( List.map .line g.choicePoints
+                                , List.filterMap
+                                    (\d ->
+                                        case d.action of
+                                            Attached { target } ->
+                                                target.instance
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    g.details
+                                    |> List.length
+                                )
+                            )
+                        |> Expect.equal (Just ( [ 1 ], 2 ))
+            ]
+        , describe "Angelite"
+            [ test "the Pokémon shuffled off the opponent's Bench take their attached cards with them" <|
+                \_ ->
+                    enrichAll
+                        [ TopLine "B played (aaa_1) Foo to the Bench."
+                        , TopLine "B played (aaa_1) Foo to the Bench."
+                        , TopLine "B attached (mee_1) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                        , TopLine "A's (sv8_86) Sylveon ex used Angelite."
+                        , DetailLine "A shuffled 2 cards into their deck."
+                        , BulletLine "(aaa_1) Foo, (aaa_1) Foo"
+                        ]
+                        |> List.reverse
+                        |> List.head
+                        |> Maybe.map (\g -> List.map (\m -> ( m.player, m.from, m.to )) g.moves)
+                        |> Expect.equal
+                            (Just
+                                [ ( "B", ZBench, ZDeck )
+                                , ( "B", ZBench, ZDeck )
+                                , ( "B", ZBench, ZDeck )
+                                ]
+                            )
+            ]
+        , describe "Seek Inspiration"
+            [ test "the card moved to the discard pile comes off the deck" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A's (sv7_58) Slowking used Seek Inspiration."
+                        , DetailLine "A moved A's (sv6-5_47) Kyurem to the discard pile."
+                        ]
+                        |> shape
+                        |> Expect.equal [ ( ZDeck, ZDiscard, 1 ) ]
+            ]
+        , describe "Earthen Vessel"
+            [ test "the card it discards is paid from the hand, even when the hand is hidden" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A played (sv8-5_106) Earthen Vessel."
+                        , DetailLine "A discarded (sve_5) Basic Psychic Energy."
+                        ]
+                        |> shape
+                        |> Expect.equal [ ( ZHand, ZDiscard, 1 ), ( ZHand, ZDiscard, 1 ) ]
+            ]
         , describe "Volt Cyclone"
             [ test "the energy it moves to the Bench comes off the Active attacker" <|
                 \_ ->

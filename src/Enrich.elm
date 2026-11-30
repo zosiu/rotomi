@@ -404,6 +404,8 @@ enrichGroup ctx raw =
         corrected =
             raw
                 |> normalizePairedStadiums
+                |> normalizeBothPlayersDraw ctx
+                |> normalizeOpponentShuffle ctx
                 |> correctStadiumActivation ctx
                 |> correctDevolutionOwners
                 |> correctGroupPlayers ctx
@@ -421,7 +423,7 @@ enrichGroup ctx raw =
             else
                 let
                     ( g, ( p, ls ) ) =
-                        resolveTargets ctx (applyChoices ctx.groupChoices corrected)
+                        resolveTargets ctx (applyChoices ctx corrected)
                 in
                 ( g, p, ls )
 
@@ -439,8 +441,36 @@ enrichGroup ctx raw =
         , targets = pokemonTargets ctx group
         , -- Where an energy came from is asked before where it went.
           choicePoints = attachSourceChoices ctx group ++ choicePointsOf ctx (Tuple.first guessed) group postState lineStates
-        , problems = problemsOf ctx group lineStates
+        , problems = problemsOf ctx group lineStates ++ unknownCardsInHand ctx moves
     }
+
+
+{-| The recorder sees their own cards, so a card of theirs going into their hand
+without a name means the log or our reading of it is wrong (usually a line credited
+to the wrong player). -}
+unknownCardsInHand : Context -> List Move -> List Action.Problem
+unknownCardsInHand ctx moves =
+    let
+        unknownCount =
+            moves
+                |> List.filter (\m -> m.to == ZHand && m.player == ctx.players.red && List.isEmpty m.cards)
+                |> List.map .count
+                |> List.sum
+    in
+    -- Not in the Setup: a mulligan's redraw is logged without its cards, and that
+    -- clears up as the game goes on.
+    if unknownCount > 0 && not ctx.isSetup then
+        [ { line = 0
+          , message =
+                String.fromInt unknownCount
+                    ++ " unknown card(s) went into "
+                    ++ ctx.players.red
+                    ++ "'s hand, but their own cards are always shown: a line is probably credited to the wrong player."
+          }
+        ]
+
+    else
+        []
 
 
 -- CHOICES: WHICH COPY OF A SAME-NAME POKÉMON A LINE MEANS
@@ -691,13 +721,22 @@ setRoleInstance role iid action =
 
 {-| Write the user's choices into the group's lines, so resolution keeps them
 (an instance that is already set is never overwritten). Keys are (line, role). -}
-applyChoices : Dict ( Int, Int ) Int -> ActionGroup -> ActionGroup
-applyChoices choices group =
+applyChoices : Context -> ActionGroup -> ActionGroup
+applyChoices ctx group =
     let
+        choices =
+            ctx.groupChoices
+
+        -- A saved choice for a Pokémon that is no longer in play (the log was read
+        -- differently when it was made) means nothing now: the guess stands.
+        inPlay iid =
+            List.member iid (Instances.instancesOf ctx.instances ctx.players.red)
+                || List.member iid (Instances.instancesOf ctx.instances ctx.players.blue)
+
         applyAt line action =
             Dict.foldl
                 (\( l, role ) iid acc ->
-                    if l == line then
+                    if l == line && inPlay iid then
                         setRoleInstance role iid acc
 
                     else
@@ -734,6 +773,28 @@ choicePointsOf ctx guessed group post lineStates =
         newestCopy =
             has CardKnowledge.AttachesToNewestCopy group
 
+        onePokemon =
+            has CardKnowledge.AttachesToOnePokemon group
+
+        -- An attach to a Pokémon that an earlier line of the group was attached to.
+        laterAttachToSame line action =
+            case action of
+                Attached { target } ->
+                    pairs
+                        |> List.take line
+                        |> List.any
+                            (\( _, earlier, _ ) ->
+                                case earlier of
+                                    Attached e ->
+                                        e.target.player == target.player && e.target.card.id == target.card.id
+
+                                    _ ->
+                                        False
+                            )
+
+                _ ->
+                    False
+
         isAttach action =
             case action of
                 Attached _ ->
@@ -741,6 +802,29 @@ choicePointsOf ctx guessed group post lineStates =
 
                 _ ->
                     False
+    in
+    let
+        -- Cards attached by earlier lines of this same group: a Pokémon that has
+        -- just been given one is no longer the same as its identical twin.
+        earlierAttachments line iid =
+            pairs
+                |> List.take line
+                |> List.filterMap
+                    (\( _, finalAction, _ ) ->
+                        case finalAction of
+                            Attached { item, target } ->
+                                if target.instance == Just iid then
+                                    Just item
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        ctxAfterEarlierLines line =
+            { ctx | attachedCards = \iid -> ctx.attachedCards iid ++ earlierAttachments line iid }
     in
     pairs
         |> List.indexedMap
@@ -753,7 +837,8 @@ choicePointsOf ctx guessed group post lineStates =
                     |> List.map (notOnItsHolder soleHolders line finalAction)
                     |> List.filter (\info -> not (line > 0 && isOwnDiscard group.action finalAction info))
                     |> List.filter (\_ -> not (newestCopy && isAttach finalAction))
-                    |> List.filterMap (choicePoint ctx line now post guessAction finalAction)
+                    |> List.filter (\_ -> not (onePokemon && laterAttachToSame line finalAction))
+                    |> List.filterMap (choicePoint (ctxAfterEarlierLines line) line now post guessAction finalAction)
             )
         |> List.concat
 
@@ -963,8 +1048,8 @@ choicePoint ctx line now post guessAction finalAction info =
                 -- option: it makes no difference which is meant.
                 signature iid =
                     ( iid == Maybe.withDefault -1 activeId
-                    , ( List.map .id (Instances.preEvolutions state iid)
-                      , List.sort (List.map .id (ctx.attachedCards iid))
+                    , ( List.map .name (Instances.preEvolutions state iid)
+                      , List.sort (List.map .name (ctx.attachedCards iid))
                       , ctx.damageOf iid
                       )
                     )
@@ -1042,6 +1127,85 @@ groupSection lines =
             )
             []
         |> List.reverse
+        |> gatherLatePrizeCards
+
+
+{-| A prize taken ("took 3 Prize cards") is sometimes followed, after other
+events (a knock out, say), by its remaining "added to hand" lines. Each such line
+goes back into the group that took the prize. -}
+gatherLatePrizeCards : List ActionGroup -> List ActionGroup
+gatherLatePrizeCards groups =
+    let
+        addedCount g =
+            g.details
+                |> List.filter
+                    (\d ->
+                        case d.action of
+                            CardAddedToHand _ ->
+                                True
+
+                            _ ->
+                                False
+                    )
+                |> List.length
+
+        -- ( prize group index, player, how many lines it still waits for )
+        ( _, moved ) =
+            List.foldl
+                (\( i, g ) ( open, assigned ) ->
+                    case g.action of
+                        TookPrize { player, count } ->
+                            ( if count - addedCount g > 0 then
+                                open ++ [ ( i, player, count - addedCount g ) ]
+
+                              else
+                                open
+                            , assigned
+                            )
+
+                        CardAddedToHand { player } ->
+                            if List.isEmpty g.details then
+                                case List.filter (\( _, p, n ) -> p == player && n > 0) open of
+                                    ( target, _, _ ) :: _ ->
+                                        ( List.map
+                                            (\( j, p, n ) ->
+                                                if j == target then
+                                                    ( j, p, n - 1 )
+
+                                                else
+                                                    ( j, p, n )
+                                            )
+                                            open
+                                        , assigned ++ [ ( i, target ) ]
+                                        )
+
+                                    [] ->
+                                        ( open, assigned )
+
+                            else
+                                ( open, assigned )
+
+                        _ ->
+                            ( open, assigned )
+                )
+                ( [], [] )
+                (List.indexedMap Tuple.pair groups)
+
+        movedIndexes =
+            List.map Tuple.first moved
+
+        asDetail g =
+            { raw = g.raw, action = g.action, bullets = [] }
+
+        lateLinesFor target =
+            moved
+                |> List.filter (\( _, t ) -> t == target)
+                |> List.filterMap (\( i, _ ) -> groups |> List.drop i |> List.head |> Maybe.map asDetail)
+    in
+    groups
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( i, _ ) -> not (List.member i movedIndexes))
+        |> List.map (\( i, g ) -> { g | details = g.details ++ lateLinesFor i })
 
 
 {-| If `g` belongs inside `prev`, `prev` with `g` added as a detail. -}
@@ -1063,6 +1227,15 @@ absorb prev g =
         ( PlayedStadium a, PlayedStadium b ) ->
             if CardKnowledge.isPairedStadium a.card.name && a.card.name == b.card.name && a.player == b.player && List.isEmpty prev.details then
                 Just { prev | details = { raw = g.raw, action = g.action, bullets = [] } :: g.details }
+
+            else
+                Nothing
+
+        -- Some logs put the first "added to hand" line before the "took N Prize cards"
+        -- line it belongs to.
+        ( CardAddedToHand a, TookPrize b ) ->
+            if a.player == b.player && List.isEmpty prev.details then
+                Just { g | details = { raw = prev.raw, action = prev.action, bullets = [] } :: g.details }
 
             else
                 Nothing
@@ -1298,6 +1471,8 @@ type alias Flags =
     , discardAttach : Bool
     , opponentDiscard : Maybe String
     , deckDiscard : Bool
+    , handDiscard : Bool
+    , benchShuffle : Bool
     , boardAttach : Bool
     , activeAttach : Bool
     , line : Int
@@ -1357,6 +1532,8 @@ movesForGroup ctx group =
             , deckEvolve = isDeckEvolveGroup group
             , boardReturn = isBoardReturnGroup group
             , deckDiscard = isDeckDiscardGroup group
+            , handDiscard = has CardKnowledge.DiscardsFromHand group
+            , benchShuffle = has CardKnowledge.ShufflesOpponentBench group
             , opponentDiscard =
                 if isOpponentHandDiscardGroup group then
                     topPlayer group |> Maybe.map (otherPlayerName ctx)
@@ -1838,6 +2015,14 @@ actionMovesBase ctx flags isTop bullets action =
             if isTop then
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
+            else if flags.deckDiscard then
+                -- Discarded off the top of the deck (Seek Inspiration).
+                [ mkMove player [ card ] 1 ZDeck ZDiscard False ]
+
+            else if flags.handDiscard then
+                -- A cost paid from the hand (Earthen Vessel).
+                [ mkMove player [ card ] 1 ZHand ZDiscard False ]
+
             else if flags.isStadium || ctx.stadiumName == Just card.name then
                 -- A displaced stadium, or the Stadium in play being discarded by an
                 -- effect: it leaves the stadium zone, not the hand.
@@ -1873,7 +2058,10 @@ actionMovesBase ctx flags isTop bullets action =
                         Nothing ->
                             Maybe.withDefault 1 count
             in
-            if flags.ability then
+            if flags.benchShuffle && not isTop then
+                benchShuffleMoves ctx player cards
+
+            else if flags.ability then
                 -- The Pokémon using the ability leaves the BENCH; whatever else is
                 -- listed (its buried pre-evolutions) was never on the bench.
                 case flags.abilityCardId of
@@ -2044,6 +2232,8 @@ type alias Env =
     , soleHolders : Dict Int InstanceId
     , -- Energy attached in this group goes to the newest copy of the Pokémon.
       newestCopy : Bool
+    , -- Every attach in this group goes to the same Pokémon.
+      onePokemon : Bool
     }
 
 
@@ -2075,7 +2265,7 @@ resolveWith ctx post group =
             ctx.instances
 
         topEnv =
-            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group, newestCopy = has CardKnowledge.AttachesToNewestCopy group }
+            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group, newestCopy = has CardKnowledge.AttachesToNewestCopy group, onePokemon = has CardKnowledge.AttachesToOnePokemon group }
 
         topAction =
             resolveAction topEnv True 0 group.action
@@ -2112,8 +2302,38 @@ resolveWith ctx post group =
                         n =
                             key |> Maybe.andThen (\k -> Dict.get k counts) |> Maybe.withDefault 0
 
+                        -- With a group that gives everything to one Pokémon, a later attach
+                        -- to the same card goes where the first one went.
+                        linked =
+                            case ( topEnv.onePokemon, detail.action ) of
+                                ( True, Attached info ) ->
+                                    if info.target.instance == Nothing then
+                                        acc
+                                            |> List.filterMap
+                                                (\d ->
+                                                    case d.action of
+                                                        Attached earlier ->
+                                                            if earlier.target.player == info.target.player && earlier.target.card.id == info.target.card.id then
+                                                                earlier.target.instance
+
+                                                            else
+                                                                Nothing
+
+                                                        _ ->
+                                                            Nothing
+                                                )
+                                            |> List.head
+                                            |> Maybe.map (\iid -> { detail | action = Attached { info | target = (\t -> { t | instance = Just iid }) info.target } })
+                                            |> Maybe.withDefault detail
+
+                                    else
+                                        detail
+
+                                _ ->
+                                    detail
+
                         resolved =
-                            { detail | action = resolveAction { topEnv | now = now, knockedOut = knockedOut, retreated = retreated, lineListed = listedCards detail, line = List.length acc + 1 } False n detail.action }
+                            { linked | action = resolveAction { topEnv | now = now, knockedOut = knockedOut, retreated = retreated, lineListed = listedCards detail, line = List.length acc + 1 } False n linked.action }
 
                         nextNow =
                             List.foldl
@@ -2637,6 +2857,7 @@ effectsForGroup ctx group =
     List.concatMap effectsOf (group.action :: List.map .action group.details)
         ++ detachments ctx group
         ++ shuffleDetachments ctx group
+        ++ benchShuffleDetachments ctx group
         ++ boardAttachDetachments ctx group
         ++ returnEffects ctx group
 
@@ -3234,6 +3455,130 @@ correctDevolutionOwners group =
                     ( owners, acc ++ [ detail ] )
     in
     { group | details = List.foldl step ( Dict.empty, [] ) group.details |> Tuple.second }
+
+
+{-| Iono: both players draw, but the log credits the draws to one player. A draw
+that shows its cards is the recorder's; one that doesn't is the opponent's. -}
+normalizeBothPlayersDraw : Context -> Action.ActionGroup -> Action.ActionGroup
+normalizeBothPlayersDraw ctx group =
+    if not (has CardKnowledge.BothPlayersDraw group) then
+        group
+
+    else
+        let
+            fix detail =
+                case detail.action of
+                    DrewCount _ ->
+                        reattribute
+                            (if List.isEmpty detail.bullets then
+                                ctx.players.blue
+
+                             else
+                                ctx.players.red
+                            )
+                            detail
+
+                    Drew { card } ->
+                        reattribute
+                            (if card == Nothing && List.isEmpty detail.bullets then
+                                ctx.players.blue
+
+                             else
+                                ctx.players.red
+                            )
+                            detail
+
+                    _ ->
+                        detail
+        in
+        { group | details = List.map fix group.details }
+
+
+{-| Angelite: the cards shuffled into the deck are the opponent's, but the log
+credits the line to the attacker. -}
+normalizeOpponentShuffle : Context -> Action.ActionGroup -> Action.ActionGroup
+normalizeOpponentShuffle ctx group =
+    case ( has CardKnowledge.ShufflesOpponentBench group, group.action ) of
+        ( True, UsedAttack { attacker } ) ->
+            let
+                owner =
+                    if attacker.player == ctx.players.red then
+                        ctx.players.blue
+
+                    else
+                        ctx.players.red
+
+                fix detail =
+                    case detail.action of
+                        ShuffledInto info ->
+                            { detail
+                                | action = ShuffledInto { info | player = owner }
+                                , raw = String.replace (info.player ++ " ") (owner ++ " ") detail.raw
+                            }
+
+                        _ ->
+                            detail
+            in
+            { group | details = List.map fix group.details }
+
+        _ ->
+            group
+
+
+{-| The Pokémon an Angelite-style shuffle takes off the Bench: for each Pokémon
+listed, the first benched copy not already taken. -}
+benchShuffleTargets : Context -> String -> List CardRef -> List ( InstanceId, CardRef )
+benchShuffleTargets ctx owner listed =
+    List.foldl
+        (\card ( taken, found ) ->
+            case List.filter (\iid -> not (List.member iid taken)) (benchOf ctx.instances owner card.id) of
+                iid :: _ ->
+                    ( iid :: taken, found ++ [ ( iid, card ) ] )
+
+                [] ->
+                    ( taken, found )
+        )
+        ( [], [] )
+        listed
+        |> Tuple.second
+
+
+{-| The moves of such a shuffle: each Pokémon, and every card attached to it or
+under it, goes from the Bench into the deck. -}
+benchShuffleMoves : Context -> String -> List CardRef -> List Move
+benchShuffleMoves ctx owner listed =
+    benchShuffleTargets ctx owner listed
+        |> List.concatMap
+            (\( iid, card ) ->
+                let
+                    pokemon =
+                        mkMove owner [ card ] 1 ZBench ZDeck True
+                in
+                { pokemon
+                    | target = Just { player = owner, instance = iid, card = card, label = "", copies = copiesInPlay ctx owner card.id, line = 0 }
+                }
+                    :: List.map (\a -> mkMove owner [ a ] 1 ZBench ZDeck True) (ctx.attachedCards iid)
+                    ++ List.map (\c -> mkMove owner [ c ] 1 ZBuried ZDeck True) (Instances.preEvolutions ctx.instances iid)
+            )
+
+
+benchShuffleDetachments : Context -> ActionGroup -> List Effect
+benchShuffleDetachments ctx group =
+    if has CardKnowledge.ShufflesOpponentBench group then
+        group.details
+            |> List.concatMap
+                (\d ->
+                    case d.action of
+                        ShuffledInto { player } ->
+                            benchShuffleTargets ctx player (listedCards d)
+                                |> List.concatMap (\( iid, _ ) -> List.map (CardDetached iid) (ctx.attachedCards iid))
+
+                        _ ->
+                            []
+                )
+
+    else
+        []
 
 
 {-| The two halves of a Legendary Stadium are discarded as a pair, but the log

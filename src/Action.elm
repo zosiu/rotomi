@@ -379,6 +379,7 @@ parseAction raw =
         |> orTry (tryMovedDamageCounters raw)
         |> orTry (tryMovedToHand raw)
         |> orTry (tryMovedToDiscard raw)
+        |> orTry (tryMovedCardToDiscard raw)
         |> orTry (tryCoinFlipResult raw)
         |> orTry (tryChoseOption raw)
         |> orTry (tryTimeout raw)
@@ -1841,6 +1842,29 @@ tryMovedToDeck raw =
 
                             Nothing ->
                                 Nothing
+
+                    _ ->
+                        Nothing
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| "PLAYER moved PLAYER's (id) Name to the discard pile." -- a named card. -}
+tryMovedCardToDiscard : String -> Maybe Action
+tryMovedCardToDiscard raw =
+    if String.contains " moved " raw && String.endsWith " to the discard pile." raw then
+        case String.split " moved " raw of
+            [ _, rest ] ->
+                case String.split "'s " rest of
+                    [ ownerName, afterApos ] ->
+                        afterApos
+                            |> String.dropRight (String.length " to the discard pile.")
+                            |> parseCardRef
+                            |> Maybe.map (\card -> DiscardedCard { player = ownerName, card = card })
 
                     _ ->
                         Nothing

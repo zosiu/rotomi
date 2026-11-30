@@ -1510,51 +1510,42 @@ cardIsInHand red player cardId hand =
         playerHand
 
 
-removeById : String -> String -> String -> HandState -> HandState
-removeById red player cardId hand =
+{-| Take a card out of a hand: the known card with that id if there is one, else
+a known card of the same name (an energy or trainer is the same card whatever its
+id), else one of the hidden cards. -}
+removeCard : String -> String -> Action.CardRef -> HandState -> HandState
+removeCard red player card hand =
     let
-        remove list =
+        removeFirst matches list =
             case list of
                 [] ->
-                    []
+                    Nothing
 
                 x :: rest ->
-                    case x of
-                        Just c ->
-                            if c.id == cardId then
-                                rest
-                            else
-                                x :: remove rest
+                    if matches x then
+                        Just rest
 
-                        Nothing ->
-                            x :: remove rest
+                    else
+                        removeFirst matches rest |> Maybe.map (\r -> x :: r)
 
-        removeFallback list =
-            -- If no known card matched, remove the first unknown slot
-            case list of
-                [] ->
-                    []
+        isId slot =
+            Maybe.map .id slot == Just card.id
 
-                x :: rest ->
-                    case x of
-                        Nothing ->
-                            rest
+        isName slot =
+            Maybe.map .name slot == Just card.name
 
-                        Just _ ->
-                            x :: removeFallback rest
+        isHidden slot =
+            slot == Nothing
 
         attempt list =
-            let
-                reduced =
-                    remove list
-            in
-            if List.length reduced < List.length list then
-                reduced
-            else
-                removeFallback list
+            removeFirst isId list
+                |> orElseMaybe (removeFirst isName list)
+                |> orElseMaybe (removeFirst isHidden list)
+                |> Maybe.withDefault list
     in
     if player == red then
         { hand | red = attempt hand.red }
+
     else
         { hand | blue = attempt hand.blue }
 
@@ -1651,6 +1642,7 @@ removeKnownFromHandSide toRemove handSide =
         toRemove
 
 
+
 {-| Hand tracker: applies only the explicit moves in the group (see Enrich). -}
 applyGroupToHand : String -> HandState -> Action.ActionGroup -> HandState
 applyGroupToHand red hand group =
@@ -1666,7 +1658,7 @@ applyMoveToHand red m hand =
                     removeN red m.player m.count hand
 
                 else
-                    List.foldl (\c h -> removeById red m.player c.id h) hand m.cards
+                    List.foldl (\c h -> removeCard red m.player c h) hand m.cards
 
             else
                 hand
