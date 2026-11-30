@@ -22994,6 +22994,42 @@ var $author$project$Main$viewPrizesModal = F4(
 	});
 var $author$project$Main$FlipOpponentToggled = {$: 24};
 var $author$project$Main$ResetChoices = {$: 15};
+var $elm$html$Html$Attributes$title = $elm$html$Html$Attributes$stringProperty('title');
+var $author$project$Main$shareButton = function (model) {
+	if (model.$ === 3) {
+		return A2(
+			$elm$html$Html$button,
+			_List_fromArray(
+				[
+					A2($elm$html$Html$Attributes$attribute, 'data-share', ''),
+					$elm$html$Html$Attributes$title('Copy a link to this exact step'),
+					A2($elm$html$Html$Attributes$style, 'cursor', 'pointer'),
+					A2($elm$html$Html$Attributes$style, 'padding', '0.1rem 0.6rem'),
+					A2($elm$html$Html$Attributes$style, 'border-radius', '4px'),
+					A2($elm$html$Html$Attributes$style, 'border', '1px solid #a0aec0'),
+					A2($elm$html$Html$Attributes$style, 'background', 'white'),
+					A2($elm$html$Html$Attributes$style, 'font-size', '0.72rem'),
+					A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
+					A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap'),
+					A2($elm$html$Html$Attributes$style, 'flex-shrink', '0')
+				]),
+			_List_fromArray(
+				[
+					A2(
+					$elm$html$Html$span,
+					_List_fromArray(
+						[
+							$elm$html$Html$Attributes$class('share-label')
+						]),
+					_List_fromArray(
+						[
+							$elm$html$Html$text('🔗 Share')
+						]))
+				]));
+	} else {
+		return $elm$html$Html$text('');
+	}
+};
 var $elm$core$Dict$sizeHelp = F2(
 	function (n, dict) {
 		sizeHelp:
@@ -23035,9 +23071,8 @@ var $author$project$Main$viewSettings = function (model) {
 					[
 						A2($elm$html$Html$Attributes$style, 'display', 'flex'),
 						A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
-						A2($elm$html$Html$Attributes$style, 'gap', '0.5rem'),
-						A2($elm$html$Html$Attributes$style, 'cursor', 'pointer'),
-						$elm$html$Html$Events$onClick($author$project$Main$FlipOpponentToggled)
+						A2($elm$html$Html$Attributes$style, 'justify-content', 'space-between'),
+						A2($elm$html$Html$Attributes$style, 'gap', '0.5rem')
 					]),
 				_List_fromArray(
 					[
@@ -23045,16 +23080,11 @@ var $author$project$Main$viewSettings = function (model) {
 						$elm$html$Html$div,
 						_List_fromArray(
 							[
-								A2($elm$html$Html$Attributes$style, 'width', '32px'),
-								A2($elm$html$Html$Attributes$style, 'height', '18px'),
-								A2($elm$html$Html$Attributes$style, 'border-radius', '9px'),
-								A2(
-								$elm$html$Html$Attributes$style,
-								'background',
-								flip ? '#4a5568' : '#cbd5e0'),
-								A2($elm$html$Html$Attributes$style, 'position', 'relative'),
-								A2($elm$html$Html$Attributes$style, 'flex-shrink', '0'),
-								A2($elm$html$Html$Attributes$style, 'transition', 'background 0.15s')
+								A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+								A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
+								A2($elm$html$Html$Attributes$style, 'gap', '0.5rem'),
+								A2($elm$html$Html$Attributes$style, 'cursor', 'pointer'),
+								$elm$html$Html$Events$onClick($author$project$Main$FlipOpponentToggled)
 							]),
 						_List_fromArray(
 							[
@@ -23062,33 +23092,52 @@ var $author$project$Main$viewSettings = function (model) {
 								$elm$html$Html$div,
 								_List_fromArray(
 									[
-										A2($elm$html$Html$Attributes$style, 'width', '12px'),
-										A2($elm$html$Html$Attributes$style, 'height', '12px'),
-										A2($elm$html$Html$Attributes$style, 'border-radius', '50%'),
-										A2($elm$html$Html$Attributes$style, 'background', 'white'),
-										A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
-										A2($elm$html$Html$Attributes$style, 'top', '3px'),
+										A2($elm$html$Html$Attributes$style, 'width', '32px'),
+										A2($elm$html$Html$Attributes$style, 'height', '18px'),
+										A2($elm$html$Html$Attributes$style, 'border-radius', '9px'),
 										A2(
 										$elm$html$Html$Attributes$style,
-										'left',
-										flip ? '17px' : '3px'),
-										A2($elm$html$Html$Attributes$style, 'transition', 'left 0.15s')
+										'background',
+										flip ? '#4a5568' : '#cbd5e0'),
+										A2($elm$html$Html$Attributes$style, 'position', 'relative'),
+										A2($elm$html$Html$Attributes$style, 'flex-shrink', '0'),
+										A2($elm$html$Html$Attributes$style, 'transition', 'background 0.15s')
 									]),
-								_List_Nil)
+								_List_fromArray(
+									[
+										A2(
+										$elm$html$Html$div,
+										_List_fromArray(
+											[
+												A2($elm$html$Html$Attributes$style, 'width', '12px'),
+												A2($elm$html$Html$Attributes$style, 'height', '12px'),
+												A2($elm$html$Html$Attributes$style, 'border-radius', '50%'),
+												A2($elm$html$Html$Attributes$style, 'background', 'white'),
+												A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
+												A2($elm$html$Html$Attributes$style, 'top', '3px'),
+												A2(
+												$elm$html$Html$Attributes$style,
+												'left',
+												flip ? '17px' : '3px'),
+												A2($elm$html$Html$Attributes$style, 'transition', 'left 0.15s')
+											]),
+										_List_Nil)
+									])),
+								A2(
+								$elm$html$Html$span,
+								_List_fromArray(
+									[
+										A2($elm$html$Html$Attributes$style, 'font-size', '0.75rem'),
+										A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
+										A2($elm$html$Html$Attributes$style, 'user-select', 'none'),
+										A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
+									]),
+								_List_fromArray(
+									[
+										$elm$html$Html$text('Flip opponent\'s cards')
+									]))
 							])),
-						A2(
-						$elm$html$Html$span,
-						_List_fromArray(
-							[
-								A2($elm$html$Html$Attributes$style, 'font-size', '0.75rem'),
-								A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
-								A2($elm$html$Html$Attributes$style, 'user-select', 'none'),
-								A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
-							]),
-						_List_fromArray(
-							[
-								$elm$html$Html$text('Flip opponent\'s cards')
-							]))
+						$author$project$Main$shareButton(model)
 					])),
 				debug ? A2(
 				$elm$html$Html$div,
