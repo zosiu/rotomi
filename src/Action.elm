@@ -7,6 +7,9 @@ module Action exposing
     , DamageModifier(..)
     , Effect(..)
     , Move
+    , ChoiceCandidate
+    , ChoicePoint
+    , Problem
     , PokemonRef
     , PokemonTarget
     , Position(..)
@@ -72,6 +75,44 @@ type alias ActionGroup =
     , moves : List Move
     , effects : List Effect
     , targets : List PokemonTarget
+    , choicePoints : List ChoicePoint
+    , problems : List Problem
+    }
+
+
+{-| Something about a line that doesn't add up: the log and our picture of the
+board disagree (no Pokémon of that name in play, a knock out whose discard list
+doesn't match what the Pokémon holds). `line` is 0 for the group's top line, then
+the 1-based detail line. Where to start looking when counts go wrong. -}
+type alias Problem =
+    { line : Int
+    , message : String
+    }
+
+
+{-| A line that names a Pokémon of which the player has several copies in play,
+so the log does not say which one is meant. Enrich picks one (`guess`); the user
+can choose another (`decided`). `line` is 0 for the group's top line, then the
+1-based detail line; `role` says which Pokémon on that line (0 first, 1 second,
+as in "moved counters from X to Y"). -}
+type alias ChoicePoint =
+    { line : Int
+    , role : Int
+    , player : String
+    , card : CardRef
+    , candidates : List ChoiceCandidate
+    , guess : Int
+    , chosen : Int
+    , decided : Bool
+    , -- The question asked: "Which Drakloak?", "Moved from which Pokémon?"
+      label : String
+    }
+
+
+type alias ChoiceCandidate =
+    { instance : Int
+    , slot : String
+    , attached : Int
     }
 
 
@@ -152,6 +193,9 @@ type Action
     | Attached { player : String, item : CardRef, target : PokemonRef, position : Position }
     -- Evolution
     | Evolved { player : String, from : CardRef, to : CardRef, position : Position, instance : Maybe Int }
+    | -- "A devolved B's (id) Grimmsnarl to (id) Morgrem on the Bench." `player` is who
+      -- did it, `owner` whose Pokémon it is.
+      Devolved { player : String, owner : String, from : CardRef, to : CardRef, position : Position, instance : Maybe Int }
     -- Attacking
     | UsedAttack
         { attacker : PokemonRef
@@ -231,6 +275,8 @@ groupHelp lines acc =
                  , moves = []
                  , effects = []
                  , targets = []
+                 , choicePoints = []
+                 , problems = []
                  }
                     :: acc
                 )
@@ -291,6 +337,7 @@ parseAction raw =
         |> orTry (tryPlayedStadium raw)
         |> orTry (tryPlayedTrainer raw)
         |> orTry (tryEvolved raw)
+        |> orTry (tryDevolved raw)
         |> orTry (tryAttached raw)
         |> orTry (tryRetreated raw)
         |> orTry (trySwitched raw)
@@ -600,6 +647,44 @@ tryPlayedTrainer raw =
             [ player, rest ] ->
                 parseCardRef rest
                     |> Maybe.map (\card -> PlayedTrainer { player = player, card = card })
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+tryDevolved : String -> Maybe Action
+tryDevolved raw =
+    -- "PLAYER devolved OWNER's (id) From to (id) To on the Bench."
+    if String.contains " devolved " raw then
+        let
+            position =
+                if String.contains " in the Active Spot." raw then
+                    ActiveSpot
+
+                else
+                    BenchSpot
+        in
+        case String.split " devolved " raw of
+            [ player, rest ] ->
+                case String.split "'s (" rest of
+                    [ owner, afterOwner ] ->
+                        case String.split " to " ("(" ++ afterOwner) of
+                            [ fromPart, toPart ] ->
+                                case ( parseCardRef fromPart, parseCardRef toPart ) of
+                                    ( Just from, Just to ) ->
+                                        Just (Devolved { player = player, owner = owner, from = from, to = to, position = position, instance = Nothing })
+
+                                    _ ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
 
             _ ->
                 Nothing

@@ -43,6 +43,7 @@ type alias FileInput =
     { name : String
     , content : String
     , replayUrl : String
+    , choices : String
     }
 
 
@@ -69,7 +70,9 @@ type alias GameState =
     , attachments : AttachmentState
     , preEvo : Set String
     , deckTop : Dict String String
-    , unresolved : List String
+    , damage : Main.DamageState
+    , problems : List Action.Problem
+    , choicePoints : List Action.ChoicePoint
     , discard : DiscardState
     }
 
@@ -85,13 +88,15 @@ initialState =
     , attachments = emptyAttachments
     , preEvo = Set.empty
     , deckTop = Dict.empty
-    , unresolved = []
+    , damage = Dict.empty
+    , problems = []
+    , choicePoints = []
     , discard = emptyDiscard
     }
 
 
-stepGroup : Replay.Players -> Bool -> Action.ActionGroup -> GameState -> GameState
-stepGroup players isSetup rawGroup gs =
+stepGroup : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Action.ActionGroup -> GameState -> GameState
+stepGroup players isSetup groupChoices rawGroup gs =
     let
         red =
             players.red
@@ -102,7 +107,8 @@ stepGroup players isSetup rawGroup gs =
             Enrich.enrichGroup
                 (enrichContext players
                     isSetup
-                    { instances = gs.instances, hand = gs.hand, discard = gs.discard, preEvo = gs.preEvo, attachments = gs.attachments, stadium = Maybe.map (.card >> .name) gs.stadium, deckTop = gs.deckTop }
+                    groupChoices
+                    { instances = gs.instances, hand = gs.hand, discard = gs.discard, preEvo = gs.preEvo, attachments = gs.attachments, stadium = Maybe.map (.card >> .name) gs.stadium, deckTop = gs.deckTop, damage = gs.damage, piles = gs.piles, stadiumCard = gs.stadium, totals = { red = 60, blue = 60 } }
                 )
                 rawGroup
 
@@ -118,7 +124,9 @@ stepGroup players isSetup rawGroup gs =
     , attachments = applyGroupToAttachments group gs.attachments
     , preEvo = List.foldl Set.insert gs.preEvo (Enrich.preEvolutionsIn group)
     , deckTop = Enrich.deckTopAfter gs.deckTop group
-    , unresolved = Enrich.unresolvedTargets group
+    , damage = Main.applyGroupToDamage group gs.damage
+    , problems = group.problems
+    , choicePoints = group.choicePoints
     , discard = applyGroupToDiscard red gs.discard group
     }
 
@@ -293,14 +301,6 @@ type alias FailInfo =
     }
 
 
-type alias AmbiguousKO =
-    { sectionIndex : Int
-    , groupIndex : Int
-    , player : String
-    , cardName : String
-    }
-
-
 {-| Cards whose ID appears more than once across bench + active for a player.
 Returns (representative CardRef, count) pairs, sorted by count descending.
 -}
@@ -369,39 +369,6 @@ foldUntilError f acc list =
 
                 Ok newAcc ->
                     foldUntilError f newAcc rest
-
-
-detectAmbiguousKO : String -> IndexedGroup -> GameState -> Maybe AmbiguousKO
-detectAmbiguousKO red indexed gs =
-    case indexed.group.action of
-        Action.KnockedOut { pokemon } ->
-            let
-                ( maybeActive, benchList ) =
-                    if pokemon.player == red then
-                        ( gs.active.red, gs.bench.red )
-
-                    else
-                        ( gs.active.blue, gs.bench.blue )
-
-                inActive =
-                    maybeActive |> Maybe.map .id |> (==) (Just pokemon.card.id)
-
-                inBench =
-                    List.any (\c -> c.id == pokemon.card.id) benchList
-            in
-            if inActive && inBench then
-                Just
-                    { sectionIndex = indexed.sectionIndex
-                    , groupIndex = indexed.groupIndex
-                    , player = pokemon.player
-                    , cardName = pokemon.card.name
-                    }
-
-            else
-                Nothing
-
-        _ ->
-            Nothing
 
 
 isPokemonOnField : String -> String -> String -> GameState -> Bool
@@ -527,21 +494,18 @@ detectAndCorrectGroup red blue indexed gs =
     ( { group | action = newTopAction, details = newDetails }, allWarns )
 
 
-checkGroups : String -> String -> List IndexedGroup -> Result FailInfo ( GameState, List AmbiguousKO, List String )
-checkGroups red blue groups =
+checkGroups : String -> String -> Dict String Int -> List IndexedGroup -> Result FailInfo ( GameState, List String )
+checkGroups red blue choices groups =
     foldUntilError
-        (\indexed ( gs, kos, warns ) ->
+        (\indexed ( gs, warns ) ->
             let
-                ambig =
-                    detectAmbiguousKO red indexed gs
-
                 -- Enrich corrects the owner of discard lines itself; this only
                 -- reports where it had to.
                 ( _, newWarnings ) =
                     detectAndCorrectGroup red blue indexed gs
 
                 newGs =
-                    stepGroup { red = red, blue = blue } indexed.isSetup indexed.group gs
+                    stepGroup { red = red, blue = blue } indexed.isSetup (Main.groupChoicesFor choices indexed.sectionIndex indexed.groupIndex) indexed.group gs
 
                 redBD =
                     breakdownForRed red newGs
@@ -570,19 +534,43 @@ checkGroups red blue groups =
                         []
 
                 targetWarnings =
-                    newGs.unresolved
+                    newGs.problems
                         |> List.map
-                            (\line ->
-                                "  ⚠  no valid target (section "
+                            (\p ->
+                                "  ⚠  "
+                                    ++ p.message
+                                    ++ " (section "
                                     ++ String.fromInt indexed.sectionIndex
                                     ++ ", group "
                                     ++ String.fromInt indexed.groupIndex
+                                    ++ ", line "
+                                    ++ String.fromInt p.line
+                                    ++ ")"
+                            )
+
+                choiceWarnings =
+                    newGs.choicePoints
+                        |> List.filter (not << .decided)
+                        |> List.map
+                            (\cp ->
+                                "  ℹ  guessed which "
+                                    ++ cp.card.name
+                                    ++ " (section "
+                                    ++ String.fromInt indexed.sectionIndex
+                                    ++ ", group "
+                                    ++ String.fromInt indexed.groupIndex
+                                    ++ ", line "
+                                    ++ String.fromInt cp.line
+                                    ++ ", role "
+                                    ++ String.fromInt cp.role
                                     ++ "): "
-                                    ++ line
+                                    ++ String.join " / " (List.map (\c -> c.slot ++ " #" ++ String.fromInt c.instance) cp.candidates)
+                                    ++ ", assumed "
+                                    ++ (cp.candidates |> List.filter (\c -> c.instance == cp.guess) |> List.head |> Maybe.map .slot |> Maybe.withDefault "?")
                             )
 
                 allWarns =
-                    warns ++ newWarnings ++ discardWarning ++ targetWarnings
+                    warns ++ newWarnings ++ discardWarning ++ targetWarnings ++ choiceWarnings
             in
             if redBD.total /= 60 || blueBD.total /= 60 || discardMismatch then
                 Err
@@ -598,13 +586,9 @@ checkGroups red blue groups =
                     }
 
             else
-                Ok
-                    ( newGs
-                    , kos ++ (ambig |> Maybe.map List.singleton |> Maybe.withDefault [])
-                    , allWarns
-                    )
+                Ok ( newGs, allWarns )
         )
-        ( initialState, [], [] )
+        ( initialState, [] )
         groups
 
 
@@ -661,28 +645,6 @@ formatBlueUnknowns flag =
         ""
 
 
-formatAmbiguousKOs : List AmbiguousKO -> String
-formatAmbiguousKOs kos =
-    if List.isEmpty kos then
-        ""
-
-    else
-        kos
-            |> List.map
-                (\ko ->
-                    "  ⚠  Ambiguous KO: "
-                        ++ ko.player
-                        ++ "'s "
-                        ++ ko.cardName
-                        ++ " (section "
-                        ++ String.fromInt ko.sectionIndex
-                        ++ ", group "
-                        ++ String.fromInt ko.groupIndex
-                        ++ ") — assumed active was knocked out (also on bench)"
-                )
-            |> String.join "\n"
-
-
 formatDuplicates :
     String
     -> String
@@ -730,25 +692,25 @@ checkFile flags =
                     allGroupsIndexed replay
 
                 result =
-                    checkGroups players.red players.blue groups
+                    checkGroups players.red players.blue (Main.decodeChoices flags.choices) groups
             in
             case result of
-                Ok ( _, ambigKOs, warns ) ->
+                Ok ( _, allWarns ) ->
                     let
-                        ambigStr =
-                            formatAmbiguousKOs ambigKOs
+                        ( guessLines, otherWarns ) =
+                            List.partition (String.startsWith "  ℹ  guessed") allWarns
 
-                        warnsStr =
-                            if List.isEmpty warns then
-                                ""
+                        warns =
+                            otherWarns
+                                ++ (if List.isEmpty guessLines then
+                                        []
 
-                            else
-                                String.join "\n" warns
+                                    else
+                                        [ "  ℹ  " ++ String.fromInt (List.length guessLines) ++ " same-name target(s) were guessed (decide them in the app, then save with scripts/save-choices.js)" ]
+                                   )
 
                         extras =
-                            [ ambigStr, warnsStr ]
-                                |> List.filter (not << String.isEmpty)
-                                |> String.join "\n"
+                            String.join "\n" warns
                     in
                     { output =
                         "✓  "
@@ -774,12 +736,19 @@ checkFile flags =
                                     ++ "&group="
                                     ++ String.fromInt fail.groupIndex
 
+                        ( failGuesses, failOther ) =
+                            List.partition (String.startsWith "  ℹ  guessed") fail.warnings
+
+                        -- The guesses nearest the failure are the likely suspects.
+                        shownWarnings =
+                            failOther ++ failGuesses
+
                         warnsStr =
-                            if List.isEmpty fail.warnings then
+                            if List.isEmpty shownWarnings then
                                 ""
 
                             else
-                                String.join "\n" fail.warnings
+                                String.join "\n" shownWarnings
                     in
                     { output =
                         String.join "\n"

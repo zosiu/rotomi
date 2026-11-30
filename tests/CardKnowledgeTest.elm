@@ -8,7 +8,7 @@ import Test exposing (Test, describe, test)
 
 group : Action.Action -> Action.ActionGroup
 group action =
-    { raw = "", action = action, details = [], moves = [], effects = [], targets = [] }
+    { raw = "", action = action, details = [], moves = [], effects = [], targets = [], choicePoints = [], problems = [] }
 
 
 suite : Test
@@ -63,6 +63,21 @@ suite =
                     )
                     |> CardKnowledge.rulesOf
                     |> Expect.equal []
+        , test "a move a Tool grants matches whichever Pokémon uses it" <|
+            \_ ->
+                let
+                    use pokemon =
+                        group
+                            (Action.UsedAttack
+                                { attacker = { player = "A", card = { id = "x", name = pokemon }, instance = Nothing }
+                                , move = "Evolution"
+                                , target = Nothing
+                                , modifier = Nothing
+                                }
+                            )
+                            |> CardKnowledge.rulesOf
+                in
+                ( use "Munkidori", use "Pidgeot ex" ) |> Expect.equal ( [ EvolvesFromDeck ], [ EvolvesFromDeck ] )
         , test "an unknown card has no rules" <|
             \_ ->
                 group (Action.PlayedTrainer { player = "A", card = { id = "z", name = "Poké Ball" } })

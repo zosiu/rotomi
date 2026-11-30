@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { readReplayUrl, readSectionIndex, readGroupIndex, buildShareUrl, trainingCourtLogId } = require("../url-params.js");
+const { readReplayUrl, readSectionIndex, readGroupIndex, readChoices, buildShareUrl, trainingCourtLogId } = require("../url-params.js");
 
 test("readReplayUrl: returns URL from replay_url param", () => {
   assert.equal(
@@ -112,4 +112,15 @@ test("trainingCourtLogId: returns null for non-trainingcourt URL", () => {
 
 test("trainingCourtLogId: returns null for empty string", () => {
   assert.equal(trainingCourtLogId(""), null);
+});
+
+test("readChoices: returns the choices text, or empty when absent", () => {
+  assert.equal(readChoices("?choices=5.10.1.0%3A7%2C6.2.0.0%3A3"), "5.10.1.0:7,6.2.0.0:3");
+  assert.equal(readChoices(""), "");
+});
+
+test("buildShareUrl: choices survive a round trip and are left out when empty", () => {
+  const url = buildShareUrl("https://example.com/r.txt", 5, 10, false, "5.10.1.0:7,6.2.0.0:3");
+  assert.equal(readChoices(url), "5.10.1.0:7,6.2.0.0:3");
+  assert.equal(buildShareUrl("https://example.com/r.txt", 5, 10, false, "").includes("choices"), false);
 });

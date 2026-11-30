@@ -54,10 +54,18 @@ try {
 
 const name = path.basename(filePath);
 
+// Choices saved next to the fixture (which same-name Pokémon each ambiguous line
+// means): replay_fixtures/<name>.choices, one "choices=..." line or the bare value.
+let choices = "";
+const sidecar = filePath.replace(/\.txt$/, ".choices");
+if (sidecar !== filePath && fs.existsSync(sidecar)) {
+  choices = fs.readFileSync(sidecar, "utf8").trim().replace(/^choices=/, "");
+}
+
 // --- Run Elm worker ---
 
 const app = Elm.CardCountCheck.init({
-  flags: { name, content, replayUrl },
+  flags: { name, content, replayUrl, choices },
 });
 
 app.ports.done.subscribe(({ output, ok }) => {

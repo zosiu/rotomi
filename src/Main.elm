@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, stackClicked, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichEverything, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -7,6 +7,7 @@ import Dict exposing (Dict)
 import Set exposing (Set)
 import Enrich
 import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances, preEvolutions)
+import Instances
 import Html exposing (Html, button, div, img, input, p, span, text)
 import Html.Attributes exposing (id, placeholder, src, style, type_, value)
 import Html.Events exposing (onClick, onInput)
@@ -18,13 +19,13 @@ import Replay
 import Url
 
 
-port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Bool } -> Cmd msg
+port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Bool, choices : String } -> Cmd msg
 
 
 port onSwipe : (String -> msg) -> Sub msg
 
 
-init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool } -> ( Model, Cmd Msg )
+init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String } -> ( Model, Cmd Msg )
 init flags =
     let
         url =
@@ -36,7 +37,7 @@ init flags =
     else
         let
             ctx =
-                { flipOpponent = flags.flipOpponent, debug = flags.debug }
+                { flipOpponent = flags.flipOpponent, debug = flags.debug, choices = decodeChoices flags.choices }
         in
         case trainingCourtLogId url of
             Just uuid ->
@@ -50,7 +51,7 @@ init flags =
                 )
 
 
-main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool } Model Msg
+main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String } Model Msg
 main =
     Browser.element
         { init = init
@@ -180,6 +181,8 @@ type CardPopup
 type alias ViewContext =
     { flipOpponent : Bool
     , debug : Bool
+    , -- Which same-name Pokémon the user says a line means, keyed "section.group.line.role".
+      choices : Dict String Int
     }
 
 
@@ -226,6 +229,92 @@ currentFlipOpponent model =
             False
 
 
+currentChoices : Model -> Dict String Int
+currentChoices model =
+    case model of
+        Loading _ _ _ ctx ->
+            ctx.choices
+
+        Retrying _ _ _ ctx ->
+            ctx.choices
+
+        Loaded _ _ _ _ _ _ ctx ->
+            ctx.choices
+
+        _ ->
+            Dict.empty
+
+
+-- CHOICES: which same-name Pokémon a line means
+--
+-- Keyed "section.group.line.role" (line 0 is the group's top line, then the
+-- details; role is which Pokémon on that line). Stored in the page URL as
+-- "choices=6.4.1.0:5,..." (key:instance) and, for the fixtures, in a
+-- replay_fixtures/<name>.choices file next to the log.
+
+
+choiceKey : Int -> Int -> Int -> Int -> String
+choiceKey section group line role =
+    String.join "." (List.map String.fromInt [ section, group, line, role ])
+
+
+encodeChoices : Dict String Int -> String
+encodeChoices choices =
+    Dict.toList choices
+        |> List.sortBy Tuple.first
+        |> List.map (\( k, v ) -> k ++ ":" ++ String.fromInt v)
+        |> String.join ","
+
+
+decodeChoices : String -> Dict String Int
+decodeChoices raw =
+    raw
+        |> String.split ","
+        |> List.filterMap
+            (\entry ->
+                case String.split ":" (String.trim entry) of
+                    [ key, value ] ->
+                        if List.length (String.split "." key) == 4 && List.all (\part -> String.toInt part /= Nothing) (String.split "." key) then
+                            String.toInt value |> Maybe.map (\v -> ( key, v ))
+
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
+            )
+        |> Dict.fromList
+
+
+{-| The choices that apply to one group, keyed (line, role) for Enrich. -}
+groupChoicesFor : Dict String Int -> Int -> Int -> Dict ( Int, Int ) Int
+groupChoicesFor choices section group =
+    let
+        prefix =
+            String.fromInt section ++ "." ++ String.fromInt group ++ "."
+    in
+    Dict.foldl
+        (\key iid acc ->
+            if String.startsWith prefix key then
+                case String.split "." (String.dropLeft (String.length prefix) key) of
+                    [ line, role ] ->
+                        case ( String.toInt line, String.toInt role ) of
+                            ( Just l, Just r ) ->
+                                Dict.insert ( l, r ) iid acc
+
+                            _ ->
+                                acc
+
+                    _ ->
+                        acc
+
+            else
+                acc
+        )
+        Dict.empty
+        choices
+
+
 currentDebug : Model -> Bool
 currentDebug model =
     case model of
@@ -260,6 +349,10 @@ type Msg
     | CardClicked String String
     | StackClicked (List ( Action.CardRef, Int )) Int
     | StackSelected Int
+    | GotSidecarChoices (Result Http.Error String)
+    | ChoiceMade String Int
+    | ResetChoices
+    | GoToGroup Int Int
     | StackStep Int
     | DiscardClicked String
     | PrizesClicked String
@@ -295,7 +388,7 @@ update msg model =
             else
                 let
                     ctx =
-                        { flipOpponent = flip, debug = debug }
+                        { flipOpponent = flip, debug = debug, choices = currentChoices model }
                 in
                 case trainingCourtLogId url of
                     Just uuid ->
@@ -352,9 +445,9 @@ update msg model =
                 Loaded url replay _ _ _ cache ctx ->
                     ( Loaded url replay 0 0 Nothing cache ctx
                     , Cmd.batch
-                        [ pushUrl { url = url, index = 0, groupIndex = 0, flipOpponent = ctx.flipOpponent }
+                        [ pushUrl { url = url, index = 0, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                         , scrollToTop
-                        , fetchHandCards replay.players replay 0 0 cache
+                        , fetchHandCards replay.players ctx.choices replay 0 0 cache
                         ]
                     )
 
@@ -367,9 +460,9 @@ update msg model =
                     if g > 0 then
                         ( Loaded url replay i (g - 1) Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i, groupIndex = g - 1, flipOpponent = ctx.flipOpponent }
+                            [ pushUrl { url = url, index = i, groupIndex = g - 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players replay i (g - 1) cache
+                            , fetchHandCards replay.players ctx.choices replay i (g - 1) cache
                             ]
                         )
 
@@ -389,9 +482,9 @@ update msg model =
                         in
                         ( Loaded url replay newI newG Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = newI, groupIndex = newG, flipOpponent = ctx.flipOpponent }
+                            [ pushUrl { url = url, index = newI, groupIndex = newG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players replay newI newG cache
+                            , fetchHandCards replay.players ctx.choices replay newI newG cache
                             ]
                         )
 
@@ -417,18 +510,18 @@ update msg model =
                     if g < totalGroups - 1 then
                         ( Loaded url replay i (g + 1) Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i, groupIndex = g + 1, flipOpponent = ctx.flipOpponent }
+                            [ pushUrl { url = url, index = i, groupIndex = g + 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players replay i (g + 1) cache
+                            , fetchHandCards replay.players ctx.choices replay i (g + 1) cache
                             ]
                         )
 
                     else if i < totalSections - 1 then
                         ( Loaded url replay (i + 1) 0 Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i + 1, groupIndex = 0, flipOpponent = ctx.flipOpponent }
+                            [ pushUrl { url = url, index = i + 1, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players replay (i + 1) 0 cache
+                            , fetchHandCards replay.players ctx.choices replay (i + 1) 0 cache
                             ]
                         )
 
@@ -456,9 +549,9 @@ update msg model =
                     in
                     ( Loaded url replay lastI lastG Nothing cache ctx
                     , Cmd.batch
-                        [ pushUrl { url = url, index = lastI, groupIndex = lastG, flipOpponent = ctx.flipOpponent }
+                        [ pushUrl { url = url, index = lastI, groupIndex = lastG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                         , scrollToTop
-                        , fetchHandCards replay.players replay lastI lastG cache
+                        , fetchHandCards replay.players ctx.choices replay lastI lastG cache
                         ]
                     )
 
@@ -534,6 +627,78 @@ update msg model =
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g (Just (ShowingStack cards index)) cache ctx
                     , fetchMissingCards cache (List.map Tuple.first cards)
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotSidecarChoices result ->
+            case ( model, result ) of
+                ( Loaded url replay i g popup cache ctx, Ok body ) ->
+                    let
+                        saved =
+                            decodeChoices (String.trim body |> String.replace "choices=" "")
+                    in
+                    if Dict.isEmpty saved then
+                        ( model, Cmd.none )
+
+                    else
+                        -- Ones already chosen (from the URL) win over the saved ones.
+                        ( Loaded url replay i g popup cache { ctx | choices = Dict.union ctx.choices saved }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ChoiceMade key iid ->
+            case model of
+                Loaded url replay i g popup cache ctx ->
+                    let
+                        choices =
+                            -- Choosing the one already chosen takes the choice back
+                            -- (the guess applies again).
+                            if Dict.get key ctx.choices == Just iid then
+                                Dict.remove key ctx.choices
+
+                            else
+                                Dict.insert key iid ctx.choices
+                    in
+                    ( Loaded url replay i g popup cache { ctx | choices = choices }
+                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices choices }
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ResetChoices ->
+            case model of
+                Loaded url replay i g popup cache ctx ->
+                    ( Loaded url replay i g popup cache { ctx | choices = Dict.empty }
+                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = "" }
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GoToGroup section group ->
+            case model of
+                Loaded url replay _ _ _ cache ctx ->
+                    let
+                        i =
+                            clampIndex replay.sections section
+
+                        g =
+                            replay.sections
+                                |> List.drop i
+                                |> List.head
+                                |> Maybe.map (\sec -> clampIndex (List.range 1 (sectionGroupCount sec)) group)
+                                |> Maybe.withDefault 0
+                    in
+                    ( Loaded url replay i g Nothing cache ctx
+                    , Cmd.batch
+                        [ pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                        , scrollToTop
+                        , fetchHandCards replay.players ctx.choices replay i g cache
+                        ]
                     )
 
                 _ ->
@@ -725,7 +890,7 @@ update msg model =
                             not ctx.flipOpponent
                     in
                     ( Loaded url replay i g popup cache { ctx | flipOpponent = newFlip }
-                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = newFlip }
+                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = newFlip, choices = encodeChoices ctx.choices }
                     )
 
                 _ ->
@@ -809,17 +974,32 @@ loadReplay url requestedIndex requestedGroupIndex ctx content =
     else
         ( Loaded url replay index groupIndex Nothing Dict.empty ctx
         , Cmd.batch
-            [ pushUrl { url = url, index = index, groupIndex = groupIndex, flipOpponent = ctx.flipOpponent }
-            , fetchHandCards replay.players replay index groupIndex Dict.empty
+            [ pushUrl { url = url, index = index, groupIndex = groupIndex, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+            , fetchHandCards replay.players ctx.choices replay index groupIndex Dict.empty
+            , fetchSidecarChoices url
             ]
         )
+
+
+{-| Choices saved next to a fixture (`foo.txt` has `foo.choices`) are the
+defaults for that replay; choices in the URL win over them. -}
+fetchSidecarChoices : String -> Cmd Msg
+fetchSidecarChoices url =
+    if String.endsWith ".txt" url then
+        Http.get
+            { url = String.dropRight 4 url ++ ".choices"
+            , expect = Http.expectString GotSidecarChoices
+            }
+
+    else
+        Cmd.none
 
 
 {-| Issue HTTP fetches for any known hand cards that are not yet in the cache.
 Safe to call on every navigation — already-cached cards are skipped.
 -}
-fetchHandCards : Maybe Replay.Players -> Replay.Replay -> Int -> Int -> Dict String CardData -> Cmd Msg
-fetchHandCards maybePlayers replay si gi cache =
+fetchHandCards : Maybe Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> Dict String CardData -> Cmd Msg
+fetchHandCards maybePlayers choices replay si gi cache =
     case maybePlayers of
         Nothing ->
             Cmd.none
@@ -827,7 +1007,7 @@ fetchHandCards maybePlayers replay si gi cache =
         Just players ->
             let
                 groups =
-                    collectAndCorrectGroups players replay si gi
+                    collectAndCorrectGroups players choices replay si gi
 
                 hand =
                     computeHand players groups
@@ -1456,8 +1636,8 @@ applyMoveToHand red m hand =
 
 
 {-| Every group up to (sectionIndex, groupIndex), each flagged with whether it is
-in the Setup section. -}
-collectAllGroups : Replay.Replay -> Int -> Int -> List ( Bool, Action.ActionGroup )
+in the Setup section and with where it sits in the log. -}
+collectAllGroups : Replay.Replay -> Int -> Int -> List { isSetup : Bool, section : Int, group : Int, raw : Action.ActionGroup }
 collectAllGroups replay sectionIndex groupIndex =
     replay.sections
         |> List.indexedMap
@@ -1484,19 +1664,38 @@ collectAllGroups replay sectionIndex groupIndex =
                         else
                             []
                 in
-                List.map (\g -> ( isSetup, g )) wanted
+                List.indexedMap (\gi g -> { isSetup = isSetup, section = si, group = gi, raw = g }) wanted
             )
         |> List.concat
 
 
-collectAndCorrectGroups : Replay.Players -> Replay.Replay -> Int -> Int -> List Action.ActionGroup
-collectAndCorrectGroups players replay sectionIndex groupIndex =
-    collectAllGroups replay sectionIndex groupIndex
+{-| Every group of the replay, enriched, with where it sits. A prefix of this is
+what enriching only up to that point would give, so views can enrich once and
+take the part they need. -}
+enrichEverything : Replay.Players -> Dict String Int -> Replay.Replay -> List { section : Int, group : Int, enriched : Action.ActionGroup }
+enrichEverything players choices replay =
+    collectAllGroups replay (List.length replay.sections) 0
         |> List.foldl
-            (\( isSetup, group ) ( known, acc ) ->
+            (\entry ( known, acc ) ->
                 let
                     ( enriched, nextKnown ) =
-                        enrichStep players isSetup known group
+                        enrichStep players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
+                in
+                ( nextKnown, { section = entry.section, group = entry.group, enriched = enriched } :: acc )
+            )
+            ( emptyKnown, [] )
+        |> Tuple.second
+        |> List.reverse
+
+
+collectAndCorrectGroups : Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> List Action.ActionGroup
+collectAndCorrectGroups players choices replay sectionIndex groupIndex =
+    collectAllGroups replay sectionIndex groupIndex
+        |> List.foldl
+            (\entry ( known, acc ) ->
+                let
+                    ( enriched, nextKnown ) =
+                        enrichStep players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
                 in
                 ( nextKnown, enriched :: acc )
             )
@@ -1505,8 +1704,6 @@ collectAndCorrectGroups players replay sectionIndex groupIndex =
         |> List.reverse
 
 
-{-| What has been worked out about the game so far, which Enrich needs in order to
-resolve the next group. -}
 type alias Known =
     { instances : InstanceState
     , hand : HandState
@@ -1515,6 +1712,11 @@ type alias Known =
     , attachments : AttachmentState
     , stadium : Maybe String
     , deckTop : Dict String String
+    , damage : DamageState
+    , piles : PileState
+    , stadiumCard : Maybe StadiumState
+    , -- Each player's card total after the previous group, to report only changes.
+      totals : { red : Int, blue : Int }
     }
 
 
@@ -1527,33 +1729,185 @@ emptyKnown =
     , attachments = emptyAttachments
     , stadium = Nothing
     , deckTop = Dict.empty
+    , damage = Dict.empty
+    , piles = emptyPiles
+    , stadiumCard = Nothing
+    , totals = { red = 60, blue = 60 }
     }
 
 
-{-| Enrich one raw group against what is known so far, and learn from the result. -}
-enrichStep : Replay.Players -> Bool -> Known -> Action.ActionGroup -> ( Action.ActionGroup, Known )
-enrichStep players isSetup known raw =
+{-| Enrich one raw group against what is known so far, and learn from the result.
+A group after which a player's cards no longer add up to 60 (and not as before)
+carries that as a problem, so the mismatch is shown where it first appears. -}
+enrichStep : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Known -> Action.ActionGroup -> ( Action.ActionGroup, Known )
+enrichStep players isSetup groupChoices known raw =
     let
         enriched =
-            Enrich.enrichGroup (enrichContext players isSetup known) raw
+            Enrich.enrichGroup (enrichContext players isSetup groupChoices known) raw
 
         instances =
             applyGroupToInstances enriched known.instances
+
+        learned =
+            { instances = instances
+            , hand = applyGroupToHand players.red known.hand enriched
+            , discard = applyGroupToDiscard players.red known.discard enriched
+            , preEvo = List.foldl Set.insert known.preEvo (Enrich.preEvolutionsIn enriched)
+            , attachments = applyGroupToAttachments enriched known.attachments
+            , stadium = Enrich.stadiumAfter known.stadium enriched
+            , deckTop = Enrich.deckTopAfter known.deckTop enriched
+            , damage = applyGroupToDamage enriched known.damage
+            , piles = applyGroupToPiles players.red known.piles enriched
+            , stadiumCard = applyGroupToStadium known.stadiumCard enriched
+            , totals = known.totals
+            }
+
+        counts =
+            cardCounts players learned
+
+        mismatch name before now breakdown =
+            if now /= 60 && now /= before then
+                [ { line = 0
+                  , message =
+                        "Card count: "
+                            ++ name
+                            ++ " has "
+                            ++ String.fromInt now
+                            ++ " cards instead of 60 ("
+                            ++ breakdownText breakdown
+                            ++ ")."
+                  }
+                ]
+
+            else
+                []
+
+        countProblems =
+            mismatch players.red known.totals.red counts.red.total counts.red
+                ++ mismatch players.blue known.totals.blue counts.blue.total counts.blue
     in
-    ( enriched
-    , { instances = instances
-      , hand = applyGroupToHand players.red known.hand enriched
-      , discard = applyGroupToDiscard players.red known.discard enriched
-      , preEvo = List.foldl Set.insert known.preEvo (Enrich.preEvolutionsIn enriched)
-      , attachments = applyGroupToAttachments enriched known.attachments
-      , stadium = Enrich.stadiumAfter known.stadium enriched
-      , deckTop = Enrich.deckTopAfter known.deckTop enriched
-      }
+    ( { enriched | problems = enriched.problems ++ countProblems }
+    , { learned | totals = { red = counts.red.total, blue = counts.blue.total } }
     )
 
 
-enrichContext : Replay.Players -> Bool -> Known -> Enrich.Context
-enrichContext players isSetup known =
+type alias CardBreakdown =
+    { deck : Int
+    , prizes : Int
+    , hand : Int
+    , active : Int
+    , bench : Int
+    , attached : Int
+    , discard : Int
+    , stadium : Int
+    , buried : Int
+    , total : Int
+    }
+
+
+breakdownText : CardBreakdown -> String
+breakdownText b =
+    String.join ", "
+        [ "deck " ++ String.fromInt b.deck
+        , "prizes " ++ String.fromInt b.prizes
+        , "hand " ++ String.fromInt b.hand
+        , "active " ++ String.fromInt b.active
+        , "bench " ++ String.fromInt b.bench
+        , "attached " ++ String.fromInt b.attached
+        , "discard " ++ String.fromInt b.discard
+        , "stadium " ++ String.fromInt b.stadium
+        , "buried " ++ String.fromInt b.buried
+        ]
+
+
+{-| Where each player's 60 cards are, as far as we know. Every player's deck must
+come to exactly 60; when it doesn't, a card was created or lost somewhere. -}
+cardCounts : Replay.Players -> Known -> { red : CardBreakdown, blue : CardBreakdown }
+cardCounts players known =
+    let
+        side player isRed =
+            let
+                deck =
+                    if isRed then
+                        known.piles.deckRed
+
+                    else
+                        known.piles.deckBlue
+
+                prizes =
+                    if isRed then
+                        known.piles.prizesRed
+
+                    else
+                        known.piles.prizesBlue
+
+                discard =
+                    if isRed then
+                        known.piles.discardRed
+
+                    else
+                        known.piles.discardBlue
+
+                buried =
+                    if isRed then
+                        known.piles.buriedRed
+
+                    else
+                        known.piles.buriedBlue
+
+                hand =
+                    List.length
+                        (if isRed then
+                            known.hand.red
+
+                         else
+                            known.hand.blue
+                        )
+
+                active =
+                    if activeSlot known.instances player == Nothing then
+                        0
+
+                    else
+                        1
+
+                bench =
+                    List.length (benchSlots known.instances player)
+
+                attached =
+                    Instances.instancesOf known.instances player
+                        |> List.map (\iid -> List.length (lookupAttachments known.attachments iid))
+                        |> List.sum
+
+                stadium =
+                    case known.stadiumCard of
+                        Just st ->
+                            if (st.player == players.red) == isRed then
+                                1
+
+                            else
+                                0
+
+                        Nothing ->
+                            0
+            in
+            { deck = deck
+            , prizes = prizes
+            , hand = hand
+            , active = active
+            , bench = bench
+            , attached = attached
+            , discard = discard
+            , stadium = stadium
+            , buried = buried
+            , total = deck + prizes + hand + active + bench + attached + discard + stadium + buried
+            }
+    in
+    { red = side players.red True, blue = side players.blue False }
+
+
+enrichContext : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Known -> Enrich.Context
+enrichContext players isSetup groupChoices known =
     let
         red =
             players.red
@@ -1595,6 +1949,13 @@ enrichContext players isSetup known =
     , isPreEvo = \cardId -> Set.member cardId known.preEvo
     , stadiumName = known.stadium
     , deckTop = \player -> Dict.get player known.deckTop
+    , groupChoices = groupChoices
+    , attachedCards =
+        \iid ->
+            known.attachments
+                |> List.filter (\e -> e.instanceId == iid)
+                |> List.concatMap .items
+    , damageOf = \iid -> Dict.get iid known.damage |> Maybe.withDefault 0
     }
 
 
@@ -2568,8 +2929,8 @@ currentPlayFromGroup players group =
             Nothing
 
 
-viewHandState : Replay.Players -> Dict String CardData -> Bool -> HandState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> PileState -> Maybe CurrentPlay -> Html Msg
-viewHandState players cache flipOpponent hand maybeStadium instances attachments damageState conditions piles maybePlay =
+viewHandState : Replay.Players -> Dict String CardData -> Bool -> HandState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> PileState -> Maybe CurrentPlay -> Maybe Action.ActionGroup -> AttentionPlaces -> ( Int, Int ) -> Html Msg
+viewHandState players cache flipOpponent hand maybeStadium instances attachments damageState conditions piles maybePlay maybeGroup places here =
     let
         -- When True, drawn cards are hidden from the hand panel and shown only
         -- in the played panel below. Disabled for now.
@@ -2638,10 +2999,232 @@ viewHandState players cache flipOpponent hand maybeStadium instances attachments
                 , style "flex-shrink" "0"
                 ]
                 [ viewPlayerPiles False True players.blue piles.deckBlue piles.discardBlue piles.prizesBlue "#c53030"
+                , viewAttention maybeGroup places here
                 , viewPlayerPiles True True players.red piles.deckRed piles.discardRed piles.prizesRed "#2c5282"
                 ]
             ]
         ]
+
+
+{-| What needs a look in the current group, in the space between the two prize
+piles: decisions still on the guess (amber) and lines that don't add up with
+our picture of the board (red). Hover for the details; the log on the right has
+the choosers and the notes. Nothing is shown when the group is fine. -}
+type alias AttentionPlaces =
+    { pending : List ( Int, Int )
+    , problems : List ( Int, Int )
+    , pendingCount : Int
+    , problemCount : Int
+    }
+
+
+{-| Where in the whole replay there are decisions still on the guess, and lines
+that don't add up: one entry per such thing, in order, with the group it is in. -}
+attentionPlaces : List { section : Int, group : Int, enriched : Action.ActionGroup } -> AttentionPlaces
+attentionPlaces everything =
+    let
+        -- One entry per ambiguity / inconsistency (a group with two appears twice),
+        -- so the count and the position shown agree.
+        each f =
+            everything
+                |> List.concatMap (\e -> List.map (\_ -> ( e.section, e.group )) (f e.enriched))
+
+        pendingPlaces =
+            each (\g -> List.filter (not << .decided) g.choicePoints)
+
+        problemPlaces =
+            each .problems
+    in
+    { pending = pendingPlaces
+    , problems = problemPlaces
+    , pendingCount = List.length pendingPlaces
+    , problemCount = List.length problemPlaces
+    }
+
+
+viewAttention : Maybe Action.ActionGroup -> AttentionPlaces -> ( Int, Int ) -> Html Msg
+viewAttention maybeGroup places here =
+    let
+        undecided =
+            maybeGroup
+                |> Maybe.map (\g -> List.filter (not << .decided) g.choicePoints)
+                |> Maybe.withDefault []
+
+        problems =
+            maybeGroup |> Maybe.map .problems |> Maybe.withDefault []
+
+        guessSlot cp =
+            cp.candidates |> List.filter (\c -> c.instance == cp.guess) |> List.head |> Maybe.map .slot |> Maybe.withDefault "?"
+    in
+    div
+        [ style "flex" "1"
+        , -- Centered in the piles column, like the prize cards above and below.
+          style "align-self" "stretch"
+        , style "display" "flex"
+        , style "flex-direction" "column"
+        , style "align-items" "center"
+        , style "justify-content" "center"
+        , style "gap" "1rem"
+        , style "min-height" "0"
+        , style "padding" "0.9rem 0"
+        ]
+        (List.filterMap identity
+            [ attentionChip "#dd6b20"
+                "?"
+                ( "ambiguity", "ambiguities" )
+                places.pendingCount
+                places.pending
+                here
+                (List.length undecided)
+                (List.map (\cp -> cp.label ++ " Assumed " ++ guessSlot cp ++ ". Choose in the log on the right.") undecided)
+            , attentionChip "#c53030"
+                "⚠"
+                ( "inconsistency", "inconsistencies" )
+                places.problemCount
+                places.problems
+                here
+                (List.length problems)
+                (List.map .message problems)
+            ]
+        )
+
+
+{-| One kind of thing that needs a look, as a compact column: a round count of
+them in the whole replay, how far along you are, and buttons to the previous and
+next group that has one. A small badge says how many are in the group you are on.
+Hover shows what they are (in the popover from the .attn rules in index.html).
+Nothing when there are none anywhere. -}
+attentionChip : String -> String -> ( String, String ) -> Int -> List ( Int, Int ) -> ( Int, Int ) -> Int -> List String -> Maybe (Html Msg)
+attentionChip color symbol ( singular, plural ) count places here hereCount details =
+    if List.isEmpty places then
+        Nothing
+
+    else
+        let
+            before =
+                List.filter (\p -> compare p here == LT) places |> List.reverse |> List.head
+
+            after =
+                List.filter (\p -> compare p here == GT) places |> List.head
+
+            step arrow target =
+                let
+                    common =
+                        [ style "width" "26px"
+                        , style "height" "26px"
+                        , style "padding" "0"
+                        , style "border" "none"
+                        , style "border-radius" "50%"
+                        , style "background" "transparent"
+                        , style "font-size" "1.2rem"
+                        , style "font-weight" "700"
+                        , style "line-height" "1"
+                        , style "display" "flex"
+                        , style "align-items" "center"
+                        , style "justify-content" "center"
+                        , style "appearance" "none"
+                        , style "-webkit-appearance" "none"
+                        ]
+                in
+                case target of
+                    Just ( section, group ) ->
+                        Html.button
+                            (common ++ [ onClick (GoToGroup section group), style "cursor" "pointer", style "color" color ])
+                            [ text arrow ]
+
+                    Nothing ->
+                        Html.button
+                            (common ++ [ Html.Attributes.disabled True, style "color" "#cbd5e0" ])
+                            [ text arrow ]
+
+            popover =
+                div
+                    [ Html.Attributes.class "attn-tip"
+                    , style "border-left" ("4px solid " ++ color)
+                    ]
+                    (div [ style "font-weight" "700", style "margin-bottom" "0.4rem", style "color" color ]
+                        [ text
+                            (String.fromInt count
+                                ++ " "
+                                ++ (if count == 1 then
+                                        singular
+
+                                    else
+                                        plural
+                                   )
+                                ++ " in all"
+                                ++ (if hereCount > 0 then
+                                        ", " ++ String.fromInt hereCount ++ " in this step:"
+
+                                    else
+                                        ", none in this step"
+                                   )
+                            )
+                        ]
+                        :: List.map (\line -> div [ style "margin-bottom" "0.4rem" ] [ text line ]) details
+                    )
+        in
+        Just
+            (div
+                [ Html.Attributes.class "attn"
+                , style "position" "relative"
+                , style "display" "flex"
+                , style "flex-direction" "column"
+                , style "align-items" "center"
+                , style "gap" "0.1rem"
+                , style "cursor" "help"
+                ]
+                [ -- ‹ (count) ›
+                  div
+                    [ style "display" "flex"
+                    , style "align-items" "center"
+                    , style "gap" "0.15rem"
+                    ]
+                    [ step "‹" before
+                    , div
+                        [ style "position" "relative"
+                        , style "width" "44px"
+                        , style "height" "44px"
+                        , style "border-radius" "50%"
+                        , style "background" color
+                        , style "color" "white"
+                        , style "display" "flex"
+                        , style "align-items" "center"
+                        , style "justify-content" "center"
+                        , style "font-size" "1rem"
+                        , style "font-weight" "800"
+                        ]
+                        [ text (symbol ++ String.fromInt count)
+                        , if hereCount > 0 then
+                            -- Some of them are in the group you are on.
+                            div
+                                [ style "position" "absolute"
+                                , style "top" "-5px"
+                                , style "right" "-5px"
+                                , style "min-width" "18px"
+                                , style "height" "18px"
+                                , style "padding" "0 3px"
+                                , style "box-sizing" "border-box"
+                                , style "border-radius" "9px"
+                                , style "background" "white"
+                                , style "color" color
+                                , style "border" ("2px solid " ++ color)
+                                , style "font-size" "0.65rem"
+                                , style "font-weight" "800"
+                                , style "display" "flex"
+                                , style "align-items" "center"
+                                , style "justify-content" "center"
+                                ]
+                                [ text (String.fromInt hereCount) ]
+
+                          else
+                            text ""
+                        ]
+                    , step "›" after
+                    ]
+                , popover
+                ]
+            )
 
 
 viewPileStack : Maybe Msg -> String -> Int -> String -> String -> Html Msg
@@ -3955,8 +4538,13 @@ view model =
                         case replay.players of
                             Just players ->
                                 let
+                                    everything =
+                                        enrichEverything players ctx.choices replay
+
                                     groups =
-                                        collectAndCorrectGroups players replay sectionIndex groupIndex
+                                        everything
+                                            |> List.filter (\e -> compare ( e.section, e.group ) ( sectionIndex, groupIndex ) /= GT)
+                                            |> List.map .enriched
 
                                     hand =
                                         computeHand players groups
@@ -3983,7 +4571,7 @@ view model =
                                         currentGroupFrom replay sectionIndex groupIndex groups
                                             |> Maybe.andThen (currentPlayFromGroup players)
                                 in
-                                viewHandState players cache ctx.flipOpponent hand stadium instances attachments damageState conditions piles maybePlay
+                                viewHandState players cache ctx.flipOpponent hand stadium instances attachments damageState conditions piles maybePlay (currentGroupFrom replay sectionIndex groupIndex groups) (attentionPlaces everything) ( sectionIndex, groupIndex )
 
                             Nothing ->
                                 text ""
@@ -4005,7 +4593,7 @@ view model =
             ]
 
         , case model of
-            Loaded _ replay si gi (Just (ShowingPile kind player inner)) cache _ ->
+            Loaded _ replay si gi (Just (ShowingPile kind player inner)) cache ctxForModal ->
                 let
                     modal =
                         case replay.players of
@@ -4015,7 +4603,7 @@ view model =
                             Just players ->
                                 let
                                     groups =
-                                        collectAndCorrectGroups players replay si gi
+                                        collectAndCorrectGroups players ctxForModal.choices replay si gi
                                 in
                                 case kind of
                                     DiscardPile ->
@@ -4118,10 +4706,19 @@ viewSettings model =
                 [ style "font-size" "0.75rem"
                 , style "color" "#4a5568"
                 , style "user-select" "none"
+                , style "white-space" "nowrap"
                 ]
                 [ text "Flip opponent's cards" ]
-            , if debug then
-                span
+            ]
+        , -- Debug tools get a row of their own so nothing wraps in the narrow sidebar.
+          if debug then
+            div
+                [ style "display" "flex"
+                , style "align-items" "center"
+                , style "gap" "0.5rem"
+                , style "white-space" "nowrap"
+                ]
+                [ span
                     [ style "padding" "0.1rem 0.4rem"
                     , style "border-radius" "4px"
                     , style "background" "rgba(237, 137, 54, 0.15)"
@@ -4133,10 +4730,24 @@ viewSettings model =
                     , style "user-select" "none"
                     ]
                     [ text "DEBUG" ]
+                , -- Forget every choice made (the URL's and the saved ones loaded
+                  -- with the fixture), back to Enrich's guesses.
+                  Html.button
+                    [ onClick ResetChoices
+                    , style "cursor" "pointer"
+                    , style "padding" "0.1rem 0.5rem"
+                    , style "border-radius" "4px"
+                    , style "border" "1px solid #a0aec0"
+                    , style "background" "white"
+                    , style "font-size" "0.7rem"
+                    , style "color" "#4a5568"
+                    , style "white-space" "nowrap"
+                    ]
+                    [ text ("Reset choices (" ++ String.fromInt (Dict.size (currentChoices model)) ++ ")") ]
+                ]
 
-              else
-                text ""
-            ]
+          else
+            text ""
         ]
 
 
@@ -4315,7 +4926,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
 
                 Just ps ->
                     List.foldl
-                        (\section ( state, acc ) ->
+                        (\( sectionNumber, section ) ( state, acc ) ->
                             let
                                 rawGroups =
                                     Enrich.groupSection (sectionLines section)
@@ -4333,7 +4944,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                                         (\group ( st, gacc ) ->
                                             let
                                                 ( enriched, nextState ) =
-                                                    enrichStep ps isSetup st group
+                                                    enrichStep ps isSetup (groupChoicesFor ctx.choices sectionNumber (List.length gacc)) st group
                                             in
                                             -- Keep the raw group next to the enriched one so the
                                             -- view can mark lines that were corrected.
@@ -4345,7 +4956,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                             ( newState, ( section, List.reverse revGroups ) :: acc )
                         )
                         ( emptyKnown, [] )
-                        replay.sections
+                        (List.indexedMap Tuple.pair replay.sections)
                         |> Tuple.second
                         |> List.reverse
 
@@ -4385,17 +4996,18 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                                              else
                                                 []
                                             )
-                                            (viewActionGroup ctx players cache group enriched)
+                                            (viewActionGroup ctx ( sectionIndex, groupIndex - i ) players cache group enriched)
                                     )
 
         -- Past sections: most recent first, each preceded by a divider
         pastContent =
             pastSectionsWithPre
                 |> List.reverse
+                |> List.indexedMap Tuple.pair
                 |> List.concatMap
-                    (\( section, groupsWithPre ) ->
+                    (\( k, ( section, groupsWithPre ) ) ->
                         viewSectionDivider players section
-                            :: viewPastSectionGroups ctx cache players section groupsWithPre
+                            :: viewPastSectionGroups ctx (sectionIndex - 1 - k) cache players section groupsWithPre
                     )
 
         totalGroupsInCurrent =
@@ -4504,8 +5116,8 @@ viewResultContent players result =
         ]
 
 
-viewPastSectionGroups : ViewContext -> Dict String CardData -> Maybe Replay.Players -> Replay.Section -> List ( Action.ActionGroup, Action.ActionGroup ) -> List (Html Msg)
-viewPastSectionGroups ctx cache players section groupsWithPre =
+viewPastSectionGroups : ViewContext -> Int -> Dict String CardData -> Maybe Replay.Players -> Replay.Section -> List ( Action.ActionGroup, Action.ActionGroup ) -> List (Html Msg)
+viewPastSectionGroups ctx sectionNumber cache players section groupsWithPre =
     let
         greyed children =
             div [ style "opacity" "0.4" ] children
@@ -4517,7 +5129,7 @@ viewPastSectionGroups ctx cache players section groupsWithPre =
         _ ->
             groupsWithPre
                 |> List.reverse
-                |> List.map (\( group, enriched ) -> greyed (viewActionGroup ctx players cache group enriched))
+                |> List.indexedMap (\j ( group, enriched ) -> greyed (viewActionGroup ctx ( sectionNumber, List.length groupsWithPre - 1 - j ) players cache group enriched))
 
 
 viewSectionDivider : Maybe Replay.Players -> Replay.Section -> Html Msg
@@ -4638,9 +5250,9 @@ navArrow visible msg symbol =
         [ text symbol ]
 
 
-viewActionGroup : ViewContext -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
-viewActionGroup ctx players cache group correctedGroup =
-    viewActionGroupBody ctx players cache group correctedGroup
+viewActionGroup : ViewContext -> ( Int, Int ) -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
+viewActionGroup ctx position players cache group correctedGroup =
+    viewActionGroupBody ctx position players cache group correctedGroup
         ++ (if ctx.debug && not (List.isEmpty correctedGroup.moves && List.all (\t -> t.label == "") correctedGroup.targets) then
                 [ viewMovesDebug players correctedGroup.moves correctedGroup.targets ]
 
@@ -4778,8 +5390,8 @@ viewMovesDebug players moves targets =
 
 {-| `group` is the raw group from the log, `correctedGroup` the enriched one (the
 one to display); they differ only where Enrich corrected a line. -}
-viewActionGroupBody : ViewContext -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
-viewActionGroupBody ctx players cache group correctedGroup =
+viewActionGroupBody : ViewContext -> ( Int, Int ) -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
+viewActionGroupBody ctx ( sectionNumber, groupNumber ) players cache group correctedGroup =
     let
         topHighlight =
             case group.action of
@@ -4824,7 +5436,7 @@ viewActionGroupBody ctx players cache group correctedGroup =
             List.map2 (\orig corr -> orig.raw /= corr.raw) group.details correctedGroup.details
 
         -- Hovering a log line highlights the Pokémon it concerns on the board.
-        hoverLine line html =
+        hoverOnly line html =
             case List.filter (\t -> t.line == line) correctedGroup.targets of
                 [] ->
                     html
@@ -4835,6 +5447,20 @@ viewActionGroupBody ctx players cache group correctedGroup =
                         , Html.Attributes.attribute "data-hl-color" (hlColorOf players first.player)
                         ]
                         [ html ]
+
+        -- A line naming one of several same-name Pokémon gets a chooser under it,
+        -- and a line that doesn't add up with our picture of the board says so.
+        hoverLine line html =
+            let
+                notes =
+                    List.map (viewChoice players sectionNumber groupNumber) (List.filter (\cp -> cp.line == line) correctedGroup.choicePoints)
+                        ++ List.map viewProblem (List.filter (\p -> p.line == line) correctedGroup.problems)
+            in
+            if List.isEmpty notes then
+                hoverOnly line html
+
+            else
+                div [] (hoverOnly line html :: notes)
 
         topLine content =
             hoverLine 0 (viewLine players topHighlight (Replay.TopLine content))
@@ -4920,6 +5546,121 @@ viewActionGroupBody ctx players cache group correctedGroup =
 
         _ ->
             topLine group.raw :: normalDetails
+
+
+{-| A line the log and our picture of the board disagree about. -}
+viewProblem : Action.Problem -> Html Msg
+viewProblem problem =
+    div
+        [ style "margin" "0.1rem 0 0.3rem 1.25rem"
+        , style "padding" "0.25rem 0.5rem"
+        , style "font-size" "0.75rem"
+        , style "line-height" "1.4"
+        , style "color" "#9b2c2c"
+        , style "background" "#fff5f5"
+        , style "border-left" "4px solid #e53e3e"
+        , style "border-radius" "0 6px 6px 0"
+        ]
+        [ text ("⚠ " ++ problem.message) ]
+
+
+{-| "Which Drakloak?" with one button per copy in play. The one in effect is
+filled; while nobody has chosen it is Enrich's guess and says so. Hovering a
+button shows that Pokémon on the board. Clicking the chosen one takes the
+choice back. -}
+viewChoice : Maybe Replay.Players -> Int -> Int -> Action.ChoicePoint -> Html Msg
+viewChoice players sectionNumber groupNumber cp =
+    let
+        color =
+            hlColorOf players cp.player
+
+        key =
+            choiceKey sectionNumber groupNumber cp.line cp.role
+
+        button c =
+            let
+                isChosen =
+                    c.instance == cp.chosen
+
+                label =
+                    c.slot
+                        ++ (if isChosen && not cp.decided then
+                                " (guess)"
+
+                            else
+                                ""
+                           )
+            in
+            Html.button
+                [ onClick (ChoiceMade key c.instance)
+                , Html.Attributes.attribute "data-hl" (String.fromInt c.instance)
+                , Html.Attributes.attribute "data-hl-color" color
+                , style "cursor" "pointer"
+                , style "font-size" "0.72rem"
+                , style "padding" "0.1rem 0.5rem"
+                , style "border-radius" "999px"
+                , style "border" ("1.5px solid " ++ color)
+                , style "background"
+                    (if isChosen then
+                        color
+
+                     else
+                        "transparent"
+                    )
+                , style "color"
+                    (if isChosen then
+                        "white"
+
+                     else
+                        color
+                    )
+                , style "font-weight"
+                    (if isChosen && cp.decided then
+                        "700"
+
+                     else
+                        "500"
+                    )
+                ]
+                [ text label ]
+    in
+    div
+        ([ style "display" "flex"
+         , style "flex-wrap" "wrap"
+         , style "align-items" "center"
+         , style "gap" "0.3rem"
+         , style "margin" "0.1rem 0 0.3rem 1.25rem"
+         ]
+            ++ (if cp.decided then
+                    [ style "padding" "0.1rem 0" ]
+
+                else
+                    -- Still a guess: stand out so it isn't missed.
+                    [ style "padding" "0.3rem 0.5rem"
+                    , style "background" "#fffaf0"
+                    , style "border-left" "4px solid #ed8936"
+                    , style "border-radius" "0 6px 6px 0"
+                    , style "box-shadow" "0 0 0 1px rgba(237, 137, 54, 0.35)"
+                    ]
+               )
+        )
+        (span
+            (if cp.decided then
+                [ style "font-size" "0.72rem", style "color" "#718096" ]
+
+             else
+                [ style "font-size" "0.78rem", style "font-weight" "700", style "color" "#c05621" ]
+            )
+            [ text
+                (if cp.decided then
+                    "✓ " ++ cp.label
+
+                 else
+                    "⚠ " ++ cp.label ++ " (guessing, please choose)"
+                )
+            ]
+            :: List.map button cp.candidates
+        )
 
 
 viewDamageChip : Int -> DamageInfo -> Html Msg

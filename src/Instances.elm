@@ -11,6 +11,7 @@ module Instances exposing
     , benchOf
     , benchPromotion
     , benchSlots
+    , cardOf
     , emptyInstances
     , firstInstance
     , instancesOf
@@ -105,6 +106,12 @@ activeOf state player cardId =
                 else
                     Nothing
             )
+
+
+{-| The card an instance currently is. -}
+cardOf : InstanceState -> InstanceId -> Maybe Action.CardRef
+cardOf state iid =
+    Dict.get iid state.cards
 
 
 slotOf : InstanceState -> InstanceId -> Maybe Slot
@@ -262,6 +269,18 @@ applyActionToInstances action state =
                     { state
                         | cards = Dict.insert iid to state.cards
                         , evolvedFrom = Dict.insert iid (from :: preEvolutions state iid) state.evolvedFrom
+                    }
+
+                Nothing ->
+                    state
+
+        -- The top card comes off: the Pokémon is now the card below it.
+        Action.Devolved { to, instance } ->
+            case instance of
+                Just iid ->
+                    { state
+                        | cards = Dict.insert iid to state.cards
+                        , evolvedFrom = Dict.insert iid (List.drop 1 (preEvolutions state iid)) state.evolvedFrom
                     }
 
                 Nothing ->

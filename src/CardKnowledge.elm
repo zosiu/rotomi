@@ -35,6 +35,9 @@ type Appearance
       -- ^ "A's (sv5_114) Metang used Metal Maker."  An attack or ability is
       -- identified by the Pokémon AND the move: different Pokémon can share a
       -- move name and do different things.
+    | UsedMoveByAny String
+      -- ^ A move granted by a card (a Pokémon Tool) so any Pokémon can use it:
+      -- "A's (id) Munkidori used Evolution." Identified by the move alone.
     | Activated String
       -- ^ "(id) Boomerang Energy was activated."
 
@@ -43,6 +46,13 @@ type Appearance
 type Rule
     = -- Cards it shuffles into the deck come from the discard pile (not the hand).
       ShufflesFromDiscard
+    | -- The attack also does damage to one of the opponent's Benched Pokémon: the
+      -- "X took N damage" line right after it is that, and goes on the Bench.
+      ExtraDamageToBench
+    | -- Damage counters it places go on the opponent's Active Pokémon.
+      CountersOnActive
+    | -- Damage counters it places go on the opponent's Benched Pokémon.
+      CountersOnBench
     | -- Energy it attaches comes from the deck (not the hand).
       AttachesFromDeck
     | -- Energy it attaches comes from the discard pile (not the hand).
@@ -52,9 +62,14 @@ type Rule
       ReturnsFromBoardToHand
     | -- The Pokémon it evolves into come from the deck (not the hand).
       EvolvesFromDeck
+    | -- Energy it attaches is moved from the player's Active Pokémon (the attacker
+      -- that triggered it).
+      AttachesFromActive
     | -- Energy it attaches is moved from another of the player's Pokémon (the
       -- log only shows the attach, not where the energy came from).
       AttachesFromBoard
+    | -- The cards it discards come off the top of the deck (not the hand).
+      DiscardsFromDeck
     | -- The cards it discards are the OPPONENT's hand, although the log credits
       -- the line to the player who played it.
       DiscardsFromOpponentHand
@@ -71,10 +86,20 @@ type alias Entry =
 {-| Every card we have special knowledge about. Keep alphabetical by name. -}
 entries : List Entry
 entries =
-    [ { name = "Boomerang Energy"
+    [ { name = "Alakazam"
+      , appearsAs = UsedMove { pokemon = "Alakazam", move = "Powerful Hand" }
+      , rule = CountersOnActive
+      , note = "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand."
+      }
+    , { name = "Boomerang Energy"
       , appearsAs = Activated "Boomerang Energy"
       , rule = AttachesFromDiscard
       , note = "Discarded by an attack's cost, it attaches itself again from the discard pile."
+      }
+    , { name = "Dragapult ex"
+      , appearsAs = UsedMove { pokemon = "Dragapult ex", move = "Phantom Dive" }
+      , rule = CountersOnBench
+      , note = "Put 6 damage counters on your opponent's Benched Pokémon in any way you like."
       }
     , { name = "Energy Recycler"
       , appearsAs = PlayedTrainer "Energy Recycler"
@@ -86,20 +111,50 @@ entries =
       , rule = AttachesFromBoard
       , note = "Move a basic Energy from 1 of your Benched Pokémon to your Active Pokémon."
       }
+    , { name = "Explorer's Guidance"
+      , appearsAs = PlayedTrainer "Explorer's Guidance"
+      , rule = DiscardsFromDeck
+      , note = "Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards."
+      }
     , { name = "Grand Tree"
       , appearsAs = PlayedTrainer "Grand Tree"
       , rule = EvolvesFromDeck
       , note = "Once per turn, each player may search their deck for a Stage 1 (then a Stage 2) Pokémon and evolve a Basic Pokémon with it."
+      }
+    , { name = "Handheld Fan"
+      , appearsAs = Activated "Handheld Fan"
+      , rule = AttachesFromActive
+      , note = "If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent's Benched Pokémon."
+      }
+    , { name = "Iron Leaves ex"
+      , appearsAs = UsedMove { pokemon = "Iron Leaves ex", move = "Rapid Vernier" }
+      , rule = AttachesFromBoard
+      , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon."
+      }
+    , { name = "Marnie's Grimmsnarl ex"
+      , appearsAs = UsedMove { pokemon = "Marnie's Grimmsnarl ex", move = "Shadow Bullet" }
+      , rule = ExtraDamageToBench
+      , note = "This attack also does 30 damage to 1 of your opponent's Benched Pokémon."
       }
     , { name = "Mega Lucario ex"
       , appearsAs = UsedMove { pokemon = "Mega Lucario ex", move = "Aura Jab" }
       , rule = AttachesFromDiscard
       , note = "Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like."
       }
+    , { name = "Meowth ex"
+      , appearsAs = UsedMove { pokemon = "Meowth ex", move = "Tuck Tail" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put this Pokémon and all attached cards into your hand."
+      }
     , { name = "Metal Maker"
       , appearsAs = UsedMove { pokemon = "Metang", move = "Metal Maker" }
       , rule = AttachesFromDeck
       , note = "Look at the top 4 cards of your deck and attach any number of Metal Energy to your Pokémon."
+      }
+    , { name = "N's PP Up"
+      , appearsAs = PlayedTrainer "N's PP Up"
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic Energy card from your discard pile to 1 of your Benched N's Pokémon."
       }
     , { name = "Penny"
       , appearsAs = PlayedTrainer "Penny"
@@ -120,6 +175,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Team Rocket's Spidops", move = "Charging Up" }
       , rule = AttachesFromDiscard
       , note = "Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon."
+      }
+    , { name = "Technical Machine: Evolution"
+      , appearsAs = UsedMoveByAny "Evolution"
+      , rule = EvolvesFromDeck
+      , note = "The Pokémon this is attached to can use the attack Evolution: choose up to 2 of your Benched Pokémon and search your deck for a card that evolves from each, putting it onto it to evolve it."
       }
     , { name = "Wondrous Patch"
       , appearsAs = PlayedTrainer "Wondrous Patch"
@@ -150,6 +210,9 @@ matches appearance action =
 
         ( UsedMove used, UsedAttack { attacker, move } ) ->
             attacker.card.name == used.pokemon && move == used.move
+
+        ( UsedMoveByAny name, UsedAttack { move } ) ->
+            move == name
 
         ( Activated name, CardActivated { card } ) ->
             card.name == name

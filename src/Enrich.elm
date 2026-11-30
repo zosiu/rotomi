@@ -5,7 +5,6 @@ module Enrich exposing
     , preEvolutionsIn
     , isDeckAttachAbilityGroup
     , stadiumAfter
-    , unresolvedTargets
     , deckTopAfter
     , isDiscardShuffleGroup
     , isPokemonAbilityGroup
@@ -61,6 +60,9 @@ type alias Context =
     , isPreEvo : String -> Bool
     , stadiumName : Maybe String
     , deckTop : String -> Maybe String
+    , groupChoices : Dict ( Int, Int ) Int
+    , attachedCards : InstanceId -> List CardRef
+    , damageOf : InstanceId -> Int
     }
 
 
@@ -126,75 +128,190 @@ copiesInPlay ctx player cardId =
         + List.length (benchOf ctx.instances player cardId)
 
 
-{-| Log lines of an enriched group that name a Pokémon we could not find in play:
-the action needed a target (an attach, a hit, a knock out, an evolution...) and
-no Pokémon of that name was on the board. Either the log or our picture of the
-board is wrong by that point, so this is where to start looking. -}
-unresolvedTargets : ActionGroup -> List String
-unresolvedTargets group =
-    let
-        missing ref =
-            ref.instance == Nothing
+{-| Where the log and our picture of the board disagree, line by line:
 
-        lineProblem action =
+  - a line needs a Pokémon (an attach, a hit, a knock out, an evolution...) and
+    none of that name is in play;
+  - a knock out lists discards that are not what the Pokémon holds: it discards
+    everything attached to it and under it, so the list should be exactly that;
+  - a discard from a Pokémon of cards it is not recorded as holding.
+
+`lineStates` is the board before each line. A knock out the user has chosen
+the target of is taken as settled. -}
+problemsOf : Context -> ActionGroup -> List InstanceState -> List Action.Problem
+problemsOf ctx group lineStates =
+    let
+        lines =
+            ( 0, group.action, [] ) :: List.indexedMap (\i d -> ( i + 1, d.action, listedCards d )) group.details
+
+        names cards =
+            if List.isEmpty cards then
+                "nothing"
+
+            else
+                String.join ", " (List.map .name cards)
+
+        problem line message =
+            { line = line, message = message }
+
+        missing line card ref =
+            if ref.instance == Nothing then
+                [ problem line ("No " ++ card.name ++ " of " ++ ref.player ++ "'s is in play to apply this to.") ]
+
+            else
+                []
+
+        holdings state iid =
+            ( ctx.attachedCards iid, Instances.preEvolutions state iid )
+
+        koMismatch line state pokemon =
+            case pokemon.instance of
+                Just iid ->
+                    let
+                        ( attached, under ) =
+                            holdings state iid
+
+                        listed =
+                            listedInGroup group
+                    in
+                    if Dict.member ( line, 0 ) ctx.groupChoices || (subsetOf attached listed && subsetOf listed (attached ++ under)) then
+                        []
+
+                    else
+                        [ problem line
+                            ("The discards listed with this knock out don't match what we think this "
+                                ++ pokemon.card.name
+                                ++ " holds. Listed: "
+                                ++ names listed
+                                ++ ". Attached: "
+                                ++ names attached
+                                ++ ". Underneath: "
+                                ++ names under
+                                ++ "."
+                            )
+                        ]
+
+                Nothing ->
+                    []
+
+        discardMismatch line state pokemon listed =
+            case ( pokemon.instance, group.action ) of
+                ( _, KnockedOut _ ) ->
+                    []
+
+                ( _, Retreated _ ) ->
+                    []
+
+                ( Just iid, _ ) ->
+                    let
+                        ( attached, under ) =
+                            holdings state iid
+                    in
+                    if List.isEmpty listed || subsetOf listed (attached ++ under) then
+                        []
+
+                    else
+                        [ problem line
+                            (names listed
+                                ++ " "
+                                ++ (if List.length listed == 1 then
+                                        "isn't"
+
+                                    else
+                                        "aren't"
+                                   )
+                                ++ " recorded as attached to or under this "
+                                ++ pokemon.card.name
+                                ++ ". Attached: "
+                                ++ names attached
+                                ++ ". Underneath: "
+                                ++ names under
+                                ++ "."
+                            )
+                        ]
+
+                _ ->
+                    []
+
+        forLine ( line, action, listed ) =
+            let
+                state =
+                    lineStates |> List.drop line |> List.head |> Maybe.withDefault ctx.instances
+            in
             case action of
-                Attached { target } ->
-                    missing target
+                Attached a ->
+                    missing line a.target.card a.target
 
                 KnockedOut { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon ++ koMismatch line state pokemon
 
                 TookDamage { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
 
                 PoisonCheckupDamage { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
 
                 HealedDamage { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
 
                 PlacedDamageCounters { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
 
                 MovedDamageCounters { from, to } ->
-                    missing from || missing to
+                    missing line from.card from ++ missing line to.card to
 
                 UsedAttack { target } ->
                     case target of
                         Just t ->
-                            missing t.defender
+                            missing line t.defender.card t.defender
 
                         Nothing ->
-                            False
+                            []
 
-                Evolved { instance } ->
-                    instance == Nothing
+                Evolved e ->
+                    if e.instance == Nothing then
+                        [ problem line ("No " ++ e.from.name ++ " of " ++ e.player ++ "'s is in play to evolve.") ]
 
-                Retreated { instance } ->
-                    instance == Nothing
+                    else
+                        []
 
-                Switched { fromInstance } ->
-                    fromInstance == Nothing
+                Devolved d ->
+                    if d.instance == Nothing then
+                        [ problem line ("No " ++ d.from.name ++ " of " ++ d.owner ++ "'s is in play to devolve.") ]
+
+                    else
+                        []
+
+                Retreated r ->
+                    if r.instance == Nothing then
+                        [ problem line ("No " ++ r.card.name ++ " of " ++ r.player ++ "'s is Active to retreat.") ]
+
+                    else
+                        []
+
+                Switched sw ->
+                    if sw.fromInstance == Nothing then
+                        [ problem line ("No " ++ sw.from.name ++ " of " ++ sw.player ++ "'s is on the Bench to switch in.") ]
+
+                    else
+                        []
 
                 ConditionApplied { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
 
                 ConditionRemoved { pokemon } ->
-                    missing pokemon
+                    missing line pokemon.card pokemon
+
+                CardDiscardedFrom d ->
+                    discardMismatch line state d.pokemon [ d.card ]
+
+                NCardsDiscardedFrom d ->
+                    discardMismatch line state d.pokemon listed
 
                 _ ->
-                    False
+                    []
     in
-    (if lineProblem group.action then
-        [ group.raw ]
-
-     else
-        []
-    )
-        ++ (group.details
-                |> List.filter (\d -> lineProblem d.action)
-                |> List.map .raw
-           )
+    List.concatMap forLine lines
 
 
 {-| The Pokémon a group's lines (top action and details) concern that carry no
@@ -265,6 +382,9 @@ actionTargets ctx action =
         Retreated { player, card, instance } ->
             byInstance player card "retreated" instance
 
+        Devolved { owner, from, instance } ->
+            byInstance owner from "devolved" instance
+
         Switched { player, from, to, fromInstance, toInstance } ->
             byInstance player from "switched in" fromInstance
                 ++ byInstance player to "switched out" toInstance
@@ -278,14 +398,29 @@ else follows from the rules. The log is never changed after this point. -}
 enrichGroup : Context -> ActionGroup -> ActionGroup
 enrichGroup ctx raw =
     let
-        group =
+        corrected =
             raw
                 |> correctStadiumActivation ctx
+                |> correctDevolutionOwners
                 |> correctGroupPlayers ctx
                 |> correctDiscardOwners ctx
-                |> resolveTargets ctx
-    in
-    let
+
+        -- What Enrich would pick with no help, then what it picks given the
+        -- user's choices (the same, when there are none).
+        guessed =
+            resolveTargets ctx corrected
+
+        ( group, postState, lineStates ) =
+            if Dict.isEmpty ctx.groupChoices then
+                ( Tuple.first guessed, Tuple.second guessed |> Tuple.first, Tuple.second guessed |> Tuple.second )
+
+            else
+                let
+                    ( g, ( p, ls ) ) =
+                        resolveTargets ctx (applyChoices ctx.groupChoices corrected)
+                in
+                ( g, p, ls )
+
         moves =
             movesForGroup ctx group
 
@@ -294,7 +429,566 @@ enrichGroup ctx raw =
                 |> List.filter (\m -> (m.from == ZBench || m.from == ZActive) && m.to == ZDeck)
                 |> List.filterMap (\m -> m.target |> Maybe.map (\t -> LeftPlay m.player t.instance))
     in
-    { group | moves = moves, effects = effectsForGroup ctx group ++ leftPlay, targets = pokemonTargets ctx group }
+    { group
+        | moves = moves
+        , effects = effectsForGroup ctx group ++ leftPlay
+        , targets = pokemonTargets ctx group
+        , -- Where an energy came from is asked before where it went.
+          choicePoints = attachSourceChoices ctx group ++ choicePointsOf ctx (Tuple.first guessed) group postState lineStates
+        , problems = problemsOf ctx group lineStates
+    }
+
+
+-- CHOICES: WHICH COPY OF A SAME-NAME POKÉMON A LINE MEANS
+--
+-- "X took 60 damage" names a card, not a Pokémon. With two copies of X in play
+-- the log doesn't say which; Enrich picks one (its guess) and records the
+-- ambiguity as a ChoicePoint so the user can pick the other.
+
+
+type TargetKind
+    = -- Looks at the board as it is at that line (evolve, knock out, switch in...).
+      AtLine
+    | -- Looks at the board after the whole group (damage, attach...).
+      AfterGroup
+
+
+{-| The Pokémon a line names that could be one of several same-name copies:
+(role, player, card, kind, bench-only). -}
+type alias RoleInfo =
+    { role : Int
+    , player : String
+    , card : CardRef
+    , kind : TargetKind
+    , where_ : Where
+    , -- The cards the Pokémon must hold (attached or underneath) for the line to
+      -- make sense, e.g. what a discard line says was discarded from it.
+      mustHold : List CardRef
+    , -- For a knock out: the cards listed as discarded. Everything attached to the
+      -- Pokémon that was knocked out must be among them.
+      coveredBy : Maybe (List CardRef)
+    , -- Damage the Pokémon must carry for the line to make sense (counters moved
+      -- off it).
+      minDamage : Int
+    , -- A copy it cannot be: counters are moved to a different Pokémon.
+      exclude : Maybe InstanceId
+    , -- For a devolve: the card it devolves to, which must be right under the
+      -- Pokémon's top card.
+      devolvesTo : Maybe CardRef
+    }
+
+
+{-| Where on the board the line says the Pokémon is. -}
+type Where
+    = Anywhere
+    | ActiveOnly
+    | BenchOnly
+
+
+{-| The lines' Pokémon that could be one of several same-name copies, and what
+the line itself tells us about which copy it can be. `listed` is the cards listed
+under the line. Only the copies that fit are real candidates: an attach "in the
+Active Spot" can only be the Active copy, a discard of a card can only be from a
+copy that holds it. -}
+roleInfos : Maybe String -> Where -> List CardRef -> List CardRef -> Action -> List RoleInfo
+roleInfos defenderOwner countersAt groupListed listed action =
+    let
+        info role ref kind where__ =
+            { role = role, player = ref.player, card = ref.card, kind = kind, where_ = where__, mustHold = [], coveredBy = Nothing, minDamage = 0, exclude = Nothing, devolvesTo = Nothing }
+
+        holding cards i =
+            { i | mustHold = cards }
+
+        positional position =
+            case position of
+                ActiveSpot ->
+                    ActiveOnly
+
+                BenchSpot ->
+                    BenchOnly
+
+                StadiumSpot ->
+                    Anywhere
+    in
+    case action of
+        Attached a ->
+            [ info 0 a.target AfterGroup (positional a.position) ]
+
+        Evolved e ->
+            [ info 0 { player = e.player, card = e.from, instance = Nothing } AtLine (positional e.position) ]
+
+        -- The attack's main damage hits the Defending (Active) Pokémon.
+        Devolved d ->
+            [ (\i -> { i | devolvesTo = Just d.to }) (info 0 { player = d.owner, card = d.from, instance = Nothing } AtLine (positional d.position)) ]
+
+        UsedAttack u ->
+            case u.target of
+                Just t ->
+                    [ info 1 t.defender AfterGroup ActiveOnly ]
+
+                Nothing ->
+                    []
+
+        KnockedOut k ->
+            [ (\i -> { i | coveredBy = Just groupListed }) (info 0 k.pokemon AtLine Anywhere) ]
+
+        -- Under an attack that names its (Active) defender, the defender's damage is
+        -- already in the attack line, so a further "took N damage" on the
+        -- defender's side is an extra hit: on a Benched Pokémon.
+        TookDamage d ->
+            [ info 0
+                d.pokemon
+                AfterGroup
+                (if defenderOwner == Just d.pokemon.player then
+                    BenchOnly
+
+                 else
+                    Anywhere
+                )
+            ]
+
+        PoisonCheckupDamage d ->
+            [ info 0 d.pokemon AfterGroup ActiveOnly ]
+
+        HealedDamage d ->
+            [ info 0 d.pokemon AfterGroup Anywhere ]
+
+        PlacedDamageCounters d ->
+            [ info 0 d.pokemon AfterGroup countersAt ]
+
+        MovedDamageCounters d ->
+            [ (\i -> { i | minDamage = d.count * 10 }) (info 0 d.from AfterGroup Anywhere)
+            , (\i -> { i | exclude = d.from.instance }) (info 1 d.to AfterGroup Anywhere)
+            ]
+
+        MovedToActive m ->
+            [ info 0 m.pokemon AtLine BenchOnly ]
+
+        Switched sw ->
+            [ info 0 { player = sw.player, card = sw.from, instance = Nothing } AtLine BenchOnly ]
+
+        CardDiscardedFrom d ->
+            [ holding [ d.card ] (info 0 d.pokemon AtLine Anywhere) ]
+
+        NCardsDiscardedFrom d ->
+            [ holding listed (info 0 d.pokemon AtLine Anywhere) ]
+
+        _ ->
+            []
+
+
+roleInstance : Int -> Action -> Maybe InstanceId
+roleInstance role action =
+    case ( role, action ) of
+        ( 0, Attached a ) ->
+            a.target.instance
+
+        ( 0, Evolved e ) ->
+            e.instance
+
+        ( 0, Devolved d ) ->
+            d.instance
+
+        ( 1, UsedAttack u ) ->
+            u.target |> Maybe.andThen (\t -> t.defender.instance)
+
+        ( 0, KnockedOut k ) ->
+            k.pokemon.instance
+
+        ( 0, TookDamage d ) ->
+            d.pokemon.instance
+
+        ( 0, PoisonCheckupDamage d ) ->
+            d.pokemon.instance
+
+        ( 0, HealedDamage d ) ->
+            d.pokemon.instance
+
+        ( 0, PlacedDamageCounters d ) ->
+            d.pokemon.instance
+
+        ( 0, MovedDamageCounters d ) ->
+            d.from.instance
+
+        ( 1, MovedDamageCounters d ) ->
+            d.to.instance
+
+        ( 0, MovedToActive m ) ->
+            m.pokemon.instance
+
+        ( 0, Switched sw ) ->
+            sw.fromInstance
+
+        ( 0, CardDiscardedFrom d ) ->
+            d.pokemon.instance
+
+        ( 0, NCardsDiscardedFrom d ) ->
+            d.pokemon.instance
+
+        _ ->
+            Nothing
+
+
+setRoleInstance : Int -> InstanceId -> Action -> Action
+setRoleInstance role iid action =
+    let
+        set ref =
+            { ref | instance = Just iid }
+    in
+    case ( role, action ) of
+        ( 0, Attached a ) ->
+            Attached { a | target = set a.target }
+
+        ( 0, Evolved e ) ->
+            Evolved { e | instance = Just iid }
+
+        ( 0, Devolved d ) ->
+            Devolved { d | instance = Just iid }
+
+        ( 1, UsedAttack u ) ->
+            UsedAttack { u | target = u.target |> Maybe.map (\t -> { t | defender = set t.defender }) }
+
+        ( 0, KnockedOut k ) ->
+            KnockedOut { pokemon = set k.pokemon }
+
+        ( 0, TookDamage d ) ->
+            TookDamage { d | pokemon = set d.pokemon }
+
+        ( 0, PoisonCheckupDamage d ) ->
+            PoisonCheckupDamage { d | pokemon = set d.pokemon }
+
+        ( 0, HealedDamage d ) ->
+            HealedDamage { d | pokemon = set d.pokemon }
+
+        ( 0, PlacedDamageCounters d ) ->
+            PlacedDamageCounters { d | pokemon = set d.pokemon }
+
+        ( 0, MovedDamageCounters d ) ->
+            MovedDamageCounters { d | from = set d.from }
+
+        ( 1, MovedDamageCounters d ) ->
+            MovedDamageCounters { d | to = set d.to }
+
+        ( 0, MovedToActive m ) ->
+            MovedToActive { pokemon = set m.pokemon }
+
+        ( 0, Switched sw ) ->
+            Switched { sw | fromInstance = Just iid }
+
+        ( 0, CardDiscardedFrom d ) ->
+            CardDiscardedFrom { d | pokemon = set d.pokemon }
+
+        ( 0, NCardsDiscardedFrom d ) ->
+            NCardsDiscardedFrom { d | pokemon = set d.pokemon }
+
+        _ ->
+            action
+
+
+{-| Write the user's choices into the group's lines, so resolution keeps them
+(an instance that is already set is never overwritten). Keys are (line, role). -}
+applyChoices : Dict ( Int, Int ) Int -> ActionGroup -> ActionGroup
+applyChoices choices group =
+    let
+        applyAt line action =
+            Dict.foldl
+                (\( l, role ) iid acc ->
+                    if l == line then
+                        setRoleInstance role iid acc
+
+                    else
+                        acc
+                )
+                action
+                choices
+    in
+    { group
+        | action = applyAt 0 group.action
+        , details = List.indexedMap (\i d -> { d | action = applyAt (i + 1) d.action }) group.details
+    }
+
+
+{-| The ambiguous targets of an enriched group. `guessed` is the group resolved
+without the user's choices, `group` with them; `lineStates` is the board before
+each line and `post` after the whole group. -}
+choicePointsOf : Context -> ActionGroup -> ActionGroup -> InstanceState -> List InstanceState -> List Action.ChoicePoint
+choicePointsOf ctx guessed group post lineStates =
+    let
+        actionsOf g =
+            g.action :: List.map .action g.details
+
+        listedOf g =
+            [] :: List.map listedCards g.details
+
+        pairs =
+            List.map3 (\a b l -> ( a, b, l )) (actionsOf guessed) (actionsOf group) (listedOf group)
+    in
+    let
+        soleHolders =
+            soleHoldersOf ctx group
+    in
+    pairs
+        |> List.indexedMap
+            (\line ( guessAction, finalAction, listed ) ->
+                let
+                    now =
+                        lineStates |> List.drop line |> List.head |> Maybe.withDefault ctx.instances
+                in
+                roleInfos (defenderOwnerOf group.action) (countersWhereOf group) (listedInGroup group) listed finalAction
+                    |> List.map (notOnItsHolder soleHolders line finalAction)
+                    |> List.filter (\info -> not (line > 0 && isOwnDiscard group.action finalAction info))
+                    |> List.filterMap (choicePoint ctx line now post guessAction finalAction)
+            )
+        |> List.concat
+
+
+{-| Where the damage counters an attack places go, when the card table knows
+(Alakazam's Powerful Hand: the Active Pokémon; Dragapult ex's Phantom Dive: the
+Bench); otherwise anywhere. -}
+countersWhereOf : ActionGroup -> Where
+countersWhereOf group =
+    if has CardKnowledge.CountersOnActive group then
+        ActiveOnly
+
+    else if has CardKnowledge.CountersOnBench group then
+        BenchOnly
+
+    else
+        Anywhere
+
+
+{-| The player whose Active Pokémon an attack names as its defender. -}
+defenderOwnerOf : Action -> Maybe String
+defenderOwnerOf action =
+    case action of
+        UsedAttack { target } ->
+            target |> Maybe.map (\t -> t.defender.player)
+
+        _ ->
+            Nothing
+
+
+{-| The receiving Pokémon of a moved energy cannot be the only one that holds it. -}
+notOnItsHolder : Dict Int InstanceId -> Int -> Action -> RoleInfo -> RoleInfo
+notOnItsHolder soleHolders line action info =
+    case ( action, info.role ) of
+        ( Attached _, 0 ) ->
+            case Dict.get line soleHolders of
+                Just holder ->
+                    { info | exclude = Just holder }
+
+                Nothing ->
+                    info
+
+        _ ->
+            info
+
+
+{-| A discard listed under a knock out or a retreat is that Pokémon's own (its
+attachments, or its retreat cost): the line itself says which copy, so there is
+nothing to choose. -}
+isOwnDiscard : Action -> Action -> RoleInfo -> Bool
+isOwnDiscard topAction lineAction info =
+    let
+        isDiscard =
+            case lineAction of
+                CardDiscardedFrom _ ->
+                    True
+
+                NCardsDiscardedFrom _ ->
+                    True
+
+                _ ->
+                    False
+
+        sameAs player card =
+            player == info.player && card.id == info.card.id
+    in
+    isDiscard
+        && (case topAction of
+                KnockedOut { pokemon } ->
+                    sameAs pokemon.player pokemon.card
+
+                Retreated { player, card } ->
+                    sameAs player card
+
+                _ ->
+                    False
+           )
+
+
+choicePoint : Context -> Int -> InstanceState -> InstanceState -> Action -> Action -> RoleInfo -> Maybe Action.ChoicePoint
+choicePoint ctx line now post guessAction finalAction info =
+    let
+        state =
+            case info.kind of
+                AtLine ->
+                    now
+
+                AfterGroup ->
+                    post
+
+        activeId =
+            activeOf state info.player info.card.id
+
+        benchIds =
+            Instances.benchIds state info.player
+
+        positioned =
+            case info.where_ of
+                Anywhere ->
+                    List.filterMap identity [ activeId ] ++ benchOf state info.player info.card.id
+
+                ActiveOnly ->
+                    List.filterMap identity [ activeId ]
+
+                BenchOnly ->
+                    benchOf state info.player info.card.id
+
+        holdsAny iid =
+            List.any
+                (\c ->
+                    List.any (\a -> a.id == c.id) (ctx.attachedCards iid)
+                        || List.any (\p -> p.id == c.id) (Instances.preEvolutions state iid)
+                )
+                info.mustHold
+
+        -- Every card the line says was discarded must have come from the copy.
+        holdsAll iid =
+            subsetOf info.mustHold (ctx.attachedCards iid ++ Instances.preEvolutions state iid)
+
+        -- Only the copies that can fit what the line says are candidates.
+        holdingCopies =
+            if List.isEmpty info.mustHold then
+                positioned
+
+            else
+                case List.filter holdsAll positioned of
+                    _ :: _ as fitting ->
+                        fitting
+
+                    [] ->
+                        case List.filter holdsAny positioned of
+                            [] ->
+                                positioned
+
+                            fitting ->
+                                fitting
+
+        damaged =
+            if info.minDamage <= 0 then
+                holdingCopies
+
+            else
+                case List.filter (\iid -> ctx.damageOf iid >= info.minDamage) holdingCopies of
+                    [] ->
+                        holdingCopies
+
+                    enough ->
+                        enough
+
+        devolvable =
+            case info.devolvesTo of
+                Nothing ->
+                    damaged
+
+                Just toCard ->
+                    case List.filter (\iid -> (Instances.preEvolutions state iid |> List.head |> Maybe.map .id) == Just toCard.id) damaged of
+                        [] ->
+                            damaged
+
+                        matching ->
+                            matching
+
+        notExcluded =
+            case info.exclude of
+                Nothing ->
+                    devolvable
+
+                Just other ->
+                    List.filter (\iid -> iid /= other) devolvable
+
+        copies =
+            case info.coveredBy of
+                Nothing ->
+                    notExcluded
+
+                Just listedCards_ ->
+                    fittingKnockOut ctx.attachedCards (Instances.preEvolutions state) listedCards_ holdingCopies
+
+        slotOf iid =
+            if Just iid == activeId then
+                "Active"
+
+            else
+                "Bench "
+                    ++ String.fromInt
+                        (1
+                            + (benchIds
+                                |> List.indexedMap Tuple.pair
+                                |> List.filter (\( _, i ) -> i == iid)
+                                |> List.head
+                                |> Maybe.map Tuple.first
+                                |> Maybe.withDefault 0
+                              )
+                        )
+
+        decided =
+            Dict.member ( line, info.role ) ctx.groupChoices
+    in
+    case ( copies, roleInstance info.role finalAction ) of
+        ( _ :: _ :: _, Just chosen ) ->
+            let
+                guess =
+                    roleInstance info.role guessAction |> Maybe.withDefault chosen
+
+                -- Copies that are interchangeable (both benched, evolved from the
+                -- same cards, holding the same cards, with the same damage) are one
+                -- option: it makes no difference which is meant.
+                signature iid =
+                    ( iid == Maybe.withDefault -1 activeId
+                    , ( List.map .id (Instances.preEvolutions state iid)
+                      , List.sort (List.map .id (ctx.attachedCards iid))
+                      , ctx.damageOf iid
+                      )
+                    )
+
+                distinct =
+                    List.foldl
+                        (\iid acc ->
+                            if List.any (\kept -> signature kept == signature iid) acc then
+                                -- Keep showing whichever of the equal ones is in effect.
+                                if iid == chosen || iid == guess then
+                                    List.map (\kept -> if signature kept == signature iid then iid else kept) acc
+
+                                else
+                                    acc
+
+                            else
+                                acc ++ [ iid ]
+                        )
+                        []
+                        copies
+            in
+            case distinct of
+                _ :: _ :: _ ->
+                    Just
+                        { line = line
+                        , role = info.role
+                        , player = info.player
+                        , card = info.card
+                        , candidates = List.map (\iid -> { instance = iid, slot = slotOf iid, attached = List.length (ctx.attachedCards iid) }) distinct
+                        , guess = guess
+                        , chosen = chosen
+                        , decided = decided
+                        , label = "Which " ++ info.card.name ++ "?"
+                        }
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 
@@ -307,6 +1001,8 @@ lines the log scatters across top-level entries but that describe one event:
   - a prize taken ("X took N Prize cards.") is followed by one top-level "added to hand" line per card
   - a knock out is followed by top-level discard lines for the cards that were
     attached to (or under) the knocked out Pokémon
+  - an attack that also hits a Benched Pokémon (see CardKnowledge) is followed by
+    a top-level "took N damage" line for that hit
 
 Always use this, not `Action.groupLines`, so group numbers agree everywhere.
 -}
@@ -335,6 +1031,15 @@ groupSection lines =
 absorb : ActionGroup -> ActionGroup -> Maybe ActionGroup
 absorb prev g =
     case ( prev.action, g.action ) of
+        -- The extra hit of an attack that also damages a Benched Pokémon is logged
+        -- as a line of its own right after the attack.
+        ( UsedAttack _, TookDamage _ ) ->
+            if has CardKnowledge.ExtraDamageToBench prev then
+                Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
+
+            else
+                Nothing
+
         ( TookPrize _, CardAddedToHand _ ) ->
             Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
 
@@ -409,8 +1114,21 @@ isDeckEvolveGroup =
 
 {-| Attached energy is moved from another of the player's Pokémon. -}
 isBoardAttachGroup : ActionGroup -> Bool
-isBoardAttachGroup =
-    has CardKnowledge.AttachesFromBoard
+isBoardAttachGroup group =
+    has CardKnowledge.AttachesFromBoard group || has CardKnowledge.AttachesFromActive group
+
+
+{-| ...and specifically from the Active Pokémon (the attacker a Handheld Fan
+reacts to). -}
+isActiveAttachGroup : ActionGroup -> Bool
+isActiveAttachGroup =
+    has CardKnowledge.AttachesFromActive
+
+
+{-| The cards discarded come off the deck, not the hand. -}
+isDeckDiscardGroup : ActionGroup -> Bool
+isDeckDiscardGroup =
+    has CardKnowledge.DiscardsFromDeck
 
 
 {-| The cards discarded are the opponent's hand, not the player's. -}
@@ -552,7 +1270,11 @@ type alias Flags =
     , discardShuffle : Bool
     , discardAttach : Bool
     , opponentDiscard : Maybe String
+    , deckDiscard : Bool
     , boardAttach : Bool
+    , activeAttach : Bool
+    , line : Int
+    , attachSources : Dict Int InstanceId
     , deckEvolve : Bool
     , boardReturn : Bool
     , deckAttachPlayers : List String
@@ -602,8 +1324,12 @@ movesForGroup ctx group =
             , discardShuffle = isDiscardShuffleGroup group
             , discardAttach = isDiscardAttachGroup group
             , boardAttach = isBoardAttachGroup group
+            , activeAttach = isActiveAttachGroup group
+            , line = 0
+            , attachSources = attachSourcesOf ctx group
             , deckEvolve = isDeckEvolveGroup group
             , boardReturn = isBoardReturnGroup group
+            , deckDiscard = isDeckDiscardGroup group
             , opponentDiscard =
                 if isOpponentHandDiscardGroup group then
                     topPlayer group |> Maybe.map (otherPlayerName ctx)
@@ -671,10 +1397,10 @@ movesForGroup ctx group =
                     _ ->
                         actionMoves ctx flags True [] group.action
 
-        detailMoves detail =
-            actionMoves ctx flags False (detailCards detail) detail.action
+        detailMoves i detail =
+            actionMoves ctx { flags | line = i + 1 } False (detailCards detail) detail.action
     in
-    topMoves ++ List.concatMap detailMoves group.details
+    topMoves ++ List.concat (List.indexedMap detailMoves group.details)
 
 
 mkMove : String -> List CardRef -> Int -> Zone -> Zone -> Bool -> Move
@@ -1038,7 +1764,7 @@ actionMovesBase ctx flags isTop bullets action =
         Attached { player, item, position, target } ->
             if not isTop && flags.boardAttach then
                 -- Moved from another of the player's Pokémon holding this card.
-                [ mkMove player [ item ] 1 (attachHolderZone ctx player item target.instance) (positionZone position) True ]
+                [ mkMove player [ item ] 1 (attachSourceZone ctx flags player) (positionZone position) True ]
 
             else if not isTop && flags.discardAttach then
                 [ mkMove player [ item ] 1 ZDiscard (positionZone position) True ]
@@ -1060,8 +1786,25 @@ actionMovesBase ctx flags isTop bullets action =
             , mkMove player [ from ] 1 (positionZone position) ZBuried False
             ]
 
+        -- The top card comes off the Pokémon (the "moved to their hand" line that
+        -- follows says where it goes): the card that was underneath is now the
+        -- Pokémon, so it is no longer one of the buried cards.
+        Devolved { owner, to } ->
+            [ mkMove owner [ to ] 1 ZBuried ZUnknown False ]
+
         Discarded { player, count } ->
-            [ mkMove (Maybe.withDefault player flags.opponentDiscard) bullets count ZHand ZDiscard False ]
+            [ mkMove (Maybe.withDefault player flags.opponentDiscard)
+                bullets
+                count
+                (if flags.deckDiscard then
+                    ZDeck
+
+                 else
+                    ZHand
+                )
+                ZDiscard
+                flags.deckDiscard
+            ]
 
         DiscardedCard { player, card } ->
             if isTop then
@@ -1262,10 +2005,19 @@ type alias Env =
     , holds : InstanceId -> String -> Bool
     , players : Replay.Players
     , knockedOut : Maybe ( String, String, InstanceId )
+    , retreated : Maybe ( String, String, InstanceId )
+    , defenderOwner : Maybe String
+    , listed : List CardRef
+    , lineListed : List CardRef
+    , attached : InstanceId -> List CardRef
+    , damageOf : InstanceId -> Int
+    , countersAt : Where
+    , line : Int
+    , soleHolders : Dict Int InstanceId
     }
 
 
-resolveTargets : Context -> ActionGroup -> ActionGroup
+resolveTargets : Context -> ActionGroup -> ( ActionGroup, ( InstanceState, List InstanceState ) )
 resolveTargets ctx group =
     let
         -- Pass 1 finds where everyone ends up after the group. The Pokémon-moving
@@ -1273,29 +2025,43 @@ resolveTargets ctx group =
         -- state as it is at that point in the group, so they resolve correctly
         -- with no knowledge of the end state. Pass 2 resolves everything else
         -- (damage, conditions...) against that end state.
-        ( _, post ) =
+        ( _, post, _ ) =
             resolveWith ctx ctx.instances group
     in
-    resolveWith ctx post group |> Tuple.first
+    let
+        ( resolved, _, lineStates ) =
+            resolveWith ctx post group
+    in
+    ( resolved, ( post, lineStates ) )
 
 
 {-| Resolve every target in a group, stepping through its lines in order.
 `post` is the board after the whole group. Returns the resolved group and the
 board after applying it. -}
-resolveWith : Context -> InstanceState -> ActionGroup -> ( ActionGroup, InstanceState )
+resolveWith : Context -> InstanceState -> ActionGroup -> ( ActionGroup, InstanceState, List InstanceState )
 resolveWith ctx post group =
     let
         pre =
             ctx.instances
 
         topEnv =
-            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing }
+            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group }
 
         topAction =
             resolveAction topEnv True 0 group.action
 
         afterTop =
             Instances.applyActionToInstances topAction pre
+
+        -- Cards discarded under a retreat are its retreat cost, paid by the Pokémon
+        -- that retreated.
+        retreated =
+            case topAction of
+                Retreated { player, card, instance } ->
+                    instance |> Maybe.map (\iid -> ( player, card.id, iid ))
+
+                _ ->
+                    Nothing
 
         -- Discards listed under a knock out belong to the knocked out Pokémon.
         knockedOut =
@@ -1306,9 +2072,9 @@ resolveWith ctx post group =
                 _ ->
                     Nothing
 
-        ( details, finalNow, _ ) =
+        folded =
             List.foldl
-                (\detail ( acc, now, counts ) ->
+                (\detail { acc, now, counts, states } ->
                     let
                         key =
                             ordinalKey detail.action
@@ -1317,7 +2083,7 @@ resolveWith ctx post group =
                             key |> Maybe.andThen (\k -> Dict.get k counts) |> Maybe.withDefault 0
 
                         resolved =
-                            { detail | action = resolveAction { topEnv | now = now, knockedOut = knockedOut } False n detail.action }
+                            { detail | action = resolveAction { topEnv | now = now, knockedOut = knockedOut, retreated = retreated, lineListed = listedCards detail, line = List.length acc + 1 } False n detail.action }
 
                         nextNow =
                             List.foldl
@@ -1333,12 +2099,12 @@ resolveWith ctx post group =
                                 Nothing ->
                                     counts
                     in
-                    ( acc ++ [ resolved ], nextNow, nextCounts )
+                    { acc = acc ++ [ resolved ], now = nextNow, counts = nextCounts, states = states ++ [ now ] }
                 )
-                ( [], afterTop, Dict.empty )
+                { acc = [], now = afterTop, counts = Dict.empty, states = [ pre ] }
                 group.details
     in
-    ( { group | action = topAction, details = details }, finalNow )
+    ( { group | action = topAction, details = folded.acc }, folded.now, folded.states )
 
 
 {-| Repeated lines about the same card in one group address successive copies
@@ -1384,6 +2150,123 @@ ownerOf env ref =
 
     else
         { ref | player = other }
+
+
+retreatedFor : Env -> Action.PokemonRef -> Maybe InstanceId
+retreatedFor env pokemon =
+    case env.retreated of
+        Just ( player, cardId, iid ) ->
+            if player == pokemon.player && cardId == pokemon.card.id then
+                Just iid
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Which copy was knocked out (the suggestion; the board is never rearranged to
+fit it). Everything attached to a Pokémon is discarded with it, and the log
+lists the discards, so a copy holding cards that aren't listed is unlikely to be
+the one. The Active copy if it fits, else a benched one that does; if none fits
+the Active copy. -}
+knockedOutCopy : Env -> Action.PokemonRef -> Maybe InstanceId
+knockedOutCopy env pokemon =
+    let
+        copies =
+            List.filterMap identity [ activeOf env.now pokemon.player pokemon.card.id ]
+                ++ benchOf env.now pokemon.player pokemon.card.id
+    in
+    case fittingKnockOut env.attached (Instances.preEvolutions env.now) env.listed copies of
+        fitting :: _ ->
+            Just fitting
+
+        [] ->
+            List.head copies
+
+
+{-| The copies a knock out's discard list fits, best match first. A knocked out
+Pokémon discards everything attached to it and everything under it, so the list
+should be exactly that: the copies whose attached and underneath cards are all
+listed and which hold everything listed are the match. Failing that (our idea of
+what is under it can be incomplete), copies whose attached cards are all listed;
+failing that, all copies. -}
+fittingKnockOut : (InstanceId -> List CardRef) -> (InstanceId -> List CardRef) -> List CardRef -> List InstanceId -> List InstanceId
+fittingKnockOut attachedOf underOf listed copies =
+    let
+        covered iid =
+            subsetOf (attachedOf iid) listed
+
+        exact iid =
+            covered iid && subsetOf listed (attachedOf iid ++ underOf iid)
+    in
+    case List.filter exact copies of
+        _ :: _ as matching ->
+            matching
+
+        [] ->
+            case List.filter covered copies of
+                _ :: _ as matching ->
+                    matching
+
+                [] ->
+                    copies
+
+
+{-| Is every card in `small` accounted for in `big` (counting copies)? -}
+subsetOf : List CardRef -> List CardRef -> Bool
+subsetOf small big =
+    case small of
+        [] ->
+            True
+
+        c :: rest ->
+            case removeOne c big of
+                Just remaining ->
+                    subsetOf rest remaining
+
+                Nothing ->
+                    False
+
+
+removeOne : CardRef -> List CardRef -> Maybe (List CardRef)
+removeOne card list =
+    case list of
+        [] ->
+            Nothing
+
+        x :: rest ->
+            if x.id == card.id then
+                Just rest
+
+            else
+                removeOne card rest |> Maybe.map (\r -> x :: r)
+
+
+{-| Every card the group's lines say were discarded. -}
+listedInGroup : ActionGroup -> List CardRef
+listedInGroup group =
+    List.concatMap
+        (\d ->
+            case d.action of
+                CardDiscardedFrom { card } ->
+                    [ card ]
+
+                NCardsDiscardedFrom _ ->
+                    listedCards d
+
+                _ ->
+                    []
+        )
+        group.details
+        ++ (case group.action of
+                CardDiscardedFrom { card } ->
+                    [ card ]
+
+                _ ->
+                    []
+           )
 
 
 knockedOutFor : Env -> Action.PokemonRef -> Maybe InstanceId
@@ -1445,6 +2328,11 @@ resolveAction env isTop n action =
                     if isTop then
                         first env.post pokemon
 
+                    else if env.defenderOwner == Just pokemon.player && not (List.isEmpty (benchOf env.post pokemon.player pokemon.card.id)) then
+                        -- The defender's own damage is in the attack line, so this
+                        -- is an extra hit on a Benched copy.
+                        nthOrLast Instances.nthBenchInstance env.post pokemon n
+
                     else
                         nthOrLast Instances.nthInstance env.post pokemon n
             in
@@ -1470,9 +2358,31 @@ resolveAction env isTop n action =
                 count =
                     info.count
             in
+            let
+                target =
+                    case env.countersAt of
+                        -- The Active Pokémon (Alakazam's Powerful Hand).
+                        ActiveOnly ->
+                            activeOf env.post pokemon.player pokemon.card.id
+                                |> orElse (nthOrLast Instances.nthInstance env.post pokemon n)
+
+                        -- The Benched Pokémon (Phantom Dive), the n-th copy for the
+                        -- n-th line; the Active one only if none is benched.
+                        BenchOnly ->
+                            if List.isEmpty (benchOf env.post pokemon.player pokemon.card.id) then
+                                nthOrLast Instances.nthBenchInstance env.post pokemon n
+
+                            else
+                                List.drop n (benchOf env.post pokemon.player pokemon.card.id)
+                                    |> List.head
+                                    |> orElse (List.head (List.reverse (benchOf env.post pokemon.player pokemon.card.id)))
+
+                        Anywhere ->
+                            nthOrLast Instances.nthBenchInstance env.post pokemon n
+            in
             PlacedDamageCounters
                 { player = player
-                , pokemon = set (nthOrLast Instances.nthBenchInstance env.post pokemon n) pokemon
+                , pokemon = set target pokemon
                 , count = count
                 }
 
@@ -1490,15 +2400,41 @@ resolveAction env isTop n action =
                 count =
                     info.count
             in
+            let
+                copiesOf ref =
+                    List.filterMap identity [ activeOf env.post ref.player ref.card.id ]
+                        ++ benchOf env.post ref.player ref.card.id
+
+                -- Counters can only be moved off a Pokémon that has that much
+                -- damage; and they go to a different Pokémon than they came from.
+                fromInstance =
+                    case ref_fromPick of
+                        Just iid ->
+                            Just iid
+
+                        Nothing ->
+                            first env.post from
+
+                ref_fromPick =
+                    copiesOf from
+                        |> List.filter (\iid -> env.damageOf iid >= count * 10)
+                        |> List.head
+
+                toInstance =
+                    copiesOf to
+                        |> List.filter (\iid -> Just iid /= (info.from.instance |> orElse fromInstance))
+                        |> List.head
+                        |> orElse (first env.post to)
+            in
             MovedDamageCounters
                 { player = player
                 , count = count
-                , from = set (first env.post from) from
-                , to = set (first env.post to) to
+                , from = set fromInstance from
+                , to = set toInstance to
                 }
 
         KnockedOut { pokemon } ->
-            KnockedOut { pokemon = set (first env.now pokemon) pokemon }
+            KnockedOut { pokemon = set (knockedOutCopy env pokemon) pokemon }
 
         ConditionApplied { pokemon, condition } ->
             ConditionApplied { pokemon = set (activeOf env.post pokemon.player pokemon.card.id) pokemon, condition = condition }
@@ -1516,15 +2452,35 @@ resolveAction env isTop n action =
 
         Attached info ->
             let
-                target =
+                activeCopy =
+                    List.filterMap identity [ activeOf env.post info.target.player info.target.card.id ]
+
+                benchCopies =
+                    benchOf env.post info.target.player info.target.card.id
+
+                ordered =
                     case info.position of
                         BenchSpot ->
-                            Instances.nthBenchInstance info.target.player info.target.card.id 0 env.post
+                            benchCopies ++ activeCopy
 
                         _ ->
-                            first env.post info.target
+                            activeCopy ++ benchCopies
+
+                -- A moved energy cannot be moved onto the one Pokémon that holds it.
+                allowed =
+                    case Dict.get env.line env.soleHolders of
+                        Just holder ->
+                            case List.filter (\iid -> iid /= holder) ordered of
+                                [] ->
+                                    ordered
+
+                                others ->
+                                    others
+
+                        Nothing ->
+                            ordered
             in
-            Attached { info | target = set target info.target }
+            Attached { info | target = set (List.head allowed) info.target }
 
         CardDiscardedFrom { card, pokemon } ->
             -- The knocked out Pokémon if this is part of its knock out, otherwise the
@@ -1540,19 +2496,56 @@ resolveAction env isTop n action =
                         |> List.head
                         |> orElse (List.head candidates)
             in
-            CardDiscardedFrom { card = card, pokemon = set (knockedOutFor env pokemon |> orElse holder) pokemon }
+            CardDiscardedFrom { card = card, pokemon = set (knockedOutFor env pokemon |> orElse (retreatedFor env pokemon) |> orElse holder) pokemon }
 
         NCardsDiscardedFrom { pokemon, count } ->
-            -- The knocked out Pokémon if this is part of its knock out, otherwise the
-            -- one that was Active.
+            -- The knocked out (or retreating) Pokémon if this is part of that,
+            -- otherwise a copy that holds every card listed, Active first, and
+            -- failing that the one that was Active.
+            let
+                copies =
+                    List.filterMap identity [ activeOf env.pre pokemon.player pokemon.card.id ]
+                        ++ benchOf env.pre pokemon.player pokemon.card.id
+
+                holdsAll iid =
+                    not (List.isEmpty env.lineListed)
+                        && subsetOf env.lineListed (env.attached iid ++ Instances.preEvolutions env.pre iid)
+            in
             NCardsDiscardedFrom
                 { pokemon =
                     set
                         (knockedOutFor env pokemon
+                            |> orElse (retreatedFor env pokemon)
+                            |> orElse (copies |> List.filter holdsAll |> List.head)
                             |> orElse (activeOf env.pre pokemon.player pokemon.card.id |> orElse (first env.pre pokemon))
                         )
                         pokemon
                 , count = count
+                }
+
+        -- Devolution devolves every evolved Pokémon of the opponent. Which copy a
+        -- line is about is told by the card it devolves to: the one that has that
+        -- card right below its top card. Copies already devolved earlier in the
+        -- group are no longer the `from` card, so each is used once.
+        Devolved info ->
+            let
+                copies =
+                    case info.position of
+                        BenchSpot ->
+                            benchOf env.now info.owner info.from.id
+
+                        _ ->
+                            List.filterMap identity [ activeOf env.now info.owner info.from.id ]
+
+                devolvesTo iid =
+                    (Instances.preEvolutions env.now iid |> List.head |> Maybe.map .id) == Just info.to.id
+            in
+            Devolved
+                { info
+                    | instance =
+                        fill
+                            (List.filter devolvesTo copies |> List.head |> orElse (List.head copies))
+                            info.instance
                 }
 
         Evolved info ->
@@ -1757,19 +2750,208 @@ attachedShuffle ctx preferred player cards =
         []
 
 
-{-| The Pokémon (other than the receiving one) that holds this attached card:
-where a moved attachment came from. The first holder; with several, which one is
-a question for the user to answer. -}
-attachHolder : Context -> String -> CardRef -> Maybe InstanceId -> Maybe InstanceId
-attachHolder ctx player item receiving =
-    instancesOf ctx.instances player
-        |> List.filter (\iid -> Just iid /= receiving && ctx.attachmentCount iid item.id > 0)
-        |> List.head
+{-| The Pokémon (other than the receiving one) that could hold this attached card
+and so be where a moved attachment came from, Active first when it's known to
+come from the Active Pokémon. `taken` are cards already moved off earlier in the
+same group. -}
+attachHolders : Context -> Bool -> Dict ( Int, String ) Int -> String -> CardRef -> Maybe InstanceId -> List InstanceId
+attachHolders ctx fromActive taken player item receiving =
+    let
+        left iid =
+            ctx.attachmentCount iid item.id - (Dict.get ( iid, item.id ) taken |> Maybe.withDefault 0)
+
+        holders =
+            instancesOf ctx.instances player
+                |> List.filter (\iid -> Just iid /= receiving && left iid > 0)
+
+        activeInstance =
+            Instances.activeSlot ctx.instances player |> Maybe.map .instance
+    in
+    if fromActive then
+        List.filter (\iid -> Just iid == activeInstance) holders ++ List.filter (\iid -> Just iid /= activeInstance) holders
+
+    else
+        holders
 
 
-attachHolderZone : Context -> String -> CardRef -> Maybe InstanceId -> Zone
-attachHolderZone ctx player item receiving =
-    attachHolder ctx player item receiving
+type alias SourceStep =
+    { line : Int
+    , player : String
+    , item : CardRef
+    , holders : List InstanceId
+    , allHolders : List InstanceId
+    , source : Maybe InstanceId
+    }
+
+
+{-| Step through a group's moved attachments in order. For each one: the Pokémon
+that could have held it, and the one it came from: the one in `choices` for that
+line (role 1) if it is still a holder, otherwise the first (Active first for
+Handheld Fan). Each card moved is counted off its holder, so several of the same
+energy don't all come from the same Pokémon. -}
+attachSourceRun : Context -> Dict ( Int, Int ) Int -> ActionGroup -> List SourceStep
+attachSourceRun ctx choices group =
+    if not (isBoardAttachGroup group) then
+        []
+
+    else
+        let
+            step ( line, detail ) ( taken, steps ) =
+                case detail.action of
+                    Attached { player, item, target } ->
+                        let
+                            holders =
+                                attachHolders ctx (isActiveAttachGroup group) taken player item target.instance
+
+                            chosen =
+                                Dict.get ( line, 1 ) choices
+                                    |> Maybe.andThen (\iid -> if List.member iid holders then Just iid else Nothing)
+
+                            -- Everything that holds the card, whichever Pokémon receives it.
+                            allHolders =
+                                attachHolders ctx (isActiveAttachGroup group) taken player item Nothing
+
+                            source =
+                                chosen |> orElse (List.head holders)
+
+                            taken2 =
+                                case source of
+                                    Just iid ->
+                                        Dict.insert ( iid, item.id ) ((Dict.get ( iid, item.id ) taken |> Maybe.withDefault 0) + 1) taken
+
+                                    Nothing ->
+                                        taken
+                        in
+                        ( taken2, steps ++ [ { line = line, player = player, item = item, holders = holders, allHolders = allHolders, source = source } ] )
+
+                    _ ->
+                        ( taken, steps )
+        in
+        List.indexedMap (\i d -> ( i + 1, d )) group.details
+            |> List.foldl step ( Dict.empty, [] )
+            |> Tuple.second
+
+
+{-| For each moved attachment, the Pokémon the energy comes off (the user's
+choice, else the first that holds it), worked out first and without looking at
+which Pokémon receives it. The receiving Pokémon must be a different one, so
+this is what the target's suggestion avoids: decide the source and the target
+follows. -}
+soleHoldersOf : Context -> ActionGroup -> Dict Int InstanceId
+soleHoldersOf ctx group =
+    let
+        withoutTargets action =
+            case action of
+                Attached a ->
+                    let
+                        target =
+                            a.target
+                    in
+                    Attached { a | target = { target | instance = Nothing } }
+
+                _ ->
+                    action
+
+        blind =
+            { group | details = List.map (\d -> { d | action = withoutTargets d.action }) group.details }
+    in
+    attachSourceRun ctx ctx.groupChoices blind
+        |> List.filterMap (\st -> st.source |> Maybe.map (\iid -> ( st.line, iid )))
+        |> Dict.fromList
+
+
+{-| Where each moved attachment came from, by detail line. -}
+attachSourcesOf : Context -> ActionGroup -> Dict Int InstanceId
+attachSourcesOf ctx group =
+    attachSourceRun ctx ctx.groupChoices group
+        |> List.filterMap (\st -> st.source |> Maybe.map (\iid -> ( st.line, iid )))
+        |> Dict.fromList
+
+
+{-| "Moved from which Pokémon?" for each moved attachment that more than one
+Pokémon could have supplied (interchangeable ones don't count). -}
+attachSourceChoices : Context -> ActionGroup -> List Action.ChoicePoint
+attachSourceChoices ctx group =
+    let
+        guessed =
+            attachSourceRun ctx Dict.empty group
+                |> List.map (\st -> ( st.line, st.source ))
+                |> Dict.fromList
+
+        state =
+            ctx.instances
+
+        signature player iid =
+            ( Instances.cardOf state iid |> Maybe.map .id
+            , ( Instances.activeSlot state player |> Maybe.map .instance |> (==) (Just iid)
+              , ( List.sort (List.map .id (ctx.attachedCards iid)), ctx.damageOf iid )
+              )
+            )
+
+        distinct player holders =
+            List.foldl
+                (\iid acc ->
+                    if List.any (\kept -> signature player kept == signature player iid) acc then
+                        acc
+
+                    else
+                        acc ++ [ iid ]
+                )
+                []
+                holders
+
+        slotText player iid =
+            (if Instances.activeSlot state player |> Maybe.map .instance |> (==) (Just iid) then
+                "Active"
+
+             else
+                "Bench "
+                    ++ String.fromInt
+                        (1
+                            + (Instances.benchIds state player
+                                |> List.indexedMap Tuple.pair
+                                |> List.filter (\( _, i ) -> i == iid)
+                                |> List.head
+                                |> Maybe.map Tuple.first
+                                |> Maybe.withDefault 0
+                              )
+                        )
+            )
+                ++ " · "
+                ++ (Instances.cardOf state iid |> Maybe.map .name |> Maybe.withDefault "?")
+    in
+    attachSourceRun ctx ctx.groupChoices group
+        |> List.filterMap
+            (\st ->
+                let
+                    -- Every Pokémon that holds the card is on offer, whichever one is
+                    -- the target at the moment: picking the one that is the target
+                    -- just moves the target elsewhere.
+                    offered =
+                        st.allHolders
+                in
+                case ( distinct st.player offered, st.source ) of
+                    ( _ :: _ :: _ as options, Just chosen ) ->
+                        Just
+                            { line = st.line
+                            , role = 1
+                            , player = st.player
+                            , card = st.item
+                            , candidates = List.map (\iid -> { instance = iid, slot = slotText st.player iid, attached = List.length (ctx.attachedCards iid) }) options
+                            , guess = Dict.get st.line guessed |> Maybe.andThen identity |> Maybe.withDefault chosen
+                            , chosen = chosen
+                            , decided = Dict.member ( st.line, 1 ) ctx.groupChoices
+                            , label = "Moved " ++ st.item.name ++ " from which Pokémon?"
+                            }
+
+                    _ ->
+                        Nothing
+            )
+
+
+attachSourceZone : Context -> Flags -> String -> Zone
+attachSourceZone ctx flags player =
+    Dict.get flags.line flags.attachSources
         |> Maybe.map (instanceZone ctx player)
         |> Maybe.withDefault ZUnknown
 
@@ -1777,21 +2959,20 @@ attachHolderZone ctx player item receiving =
 {-| Detach effects for attachments moved off one Pokémon onto another. -}
 boardAttachDetachments : Context -> ActionGroup -> List Effect
 boardAttachDetachments ctx group =
-    if isBoardAttachGroup group then
-        group.details
-            |> List.filterMap
-                (\d ->
-                    case d.action of
-                        Attached { player, item, target } ->
-                            attachHolder ctx player item target.instance
-                                |> Maybe.map (\iid -> CardDetached iid item)
+    let
+        sources =
+            attachSourcesOf ctx group
+    in
+    List.indexedMap Tuple.pair group.details
+        |> List.filterMap
+            (\( i, d ) ->
+                case d.action of
+                    Attached { item } ->
+                        Dict.get (i + 1) sources |> Maybe.map (\iid -> CardDetached iid item)
 
-                        _ ->
-                            Nothing
-                )
-
-    else
-        []
+                    _ ->
+                        Nothing
+            )
 
 
 {-| Detach effects for shuffles that took attached cards off a Pokémon. -}
@@ -1978,6 +3159,42 @@ correctDetailPlayer players detail =
             detail
 
 
+{-| "A devolved B's X to Y" followed by "A moved A's X to their hand": the card
+goes to the hand of the Pokémon's owner (B), though the log names the player who
+devolved it. Reattribute those hand moves. -}
+correctDevolutionOwners : Action.ActionGroup -> Action.ActionGroup
+correctDevolutionOwners group =
+    let
+        step detail ( owners, acc ) =
+            case detail.action of
+                Devolved d ->
+                    ( Dict.insert d.from.id d.owner owners, acc ++ [ detail ] )
+
+                MovedToHand ({ card } as info) ->
+                    case card |> Maybe.andThen (\c -> Dict.get c.id owners) of
+                        Just owner ->
+                            if owner /= info.player then
+                                ( owners
+                                , acc
+                                    ++ [ { detail
+                                            | action = MovedToHand { info | player = owner }
+                                            , raw = String.replace info.player owner detail.raw
+                                         }
+                                       ]
+                                )
+
+                            else
+                                ( owners, acc ++ [ detail ] )
+
+                        Nothing ->
+                            ( owners, acc ++ [ detail ] )
+
+                _ ->
+                    ( owners, acc ++ [ detail ] )
+    in
+    { group | details = List.foldl step ( Dict.empty, [] ) group.details |> Tuple.second }
+
+
 {-| Using the Stadium in play ("played Artazon.") is done by the player who used
 it, but some logs credit the draws and plays it causes to the other player.
 Whatever the effect does is for whoever used it, so reattribute those lines. -}
@@ -2072,16 +3289,15 @@ correctGroupPlayers ctx group =
         -- Recycler) — only multi-player groups (e.g. Judge) need reattribution.
         singleShuffledIntoPlayer =
             let
+                -- Every shuffle into the deck counts, whether it names a card or
+                -- just a number: both players shuffling (Unfair Stamp) shows up
+                -- as a named-card shuffle next to a count-only one.
                 shufflePlayers =
                     List.filterMap
                         (\d ->
                             case d.action of
-                                Action.ShuffledInto { player, card } ->
-                                    if card == Nothing then
-                                        Just player
-
-                                    else
-                                        Nothing
+                                Action.ShuffledInto { player } ->
+                                    Just player
 
                                 _ ->
                                     Nothing

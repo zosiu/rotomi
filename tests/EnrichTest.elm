@@ -24,6 +24,9 @@ ctx { isSetup, hand, discard, handSize } =
     , handIdByName = \_ _ -> Nothing
     , stadiumName = Nothing
     , deckTop = \_ -> Nothing
+    , groupChoices = Dict.empty
+    , attachedCards = \_ -> []
+    , damageOf = \_ -> 0
     , discardHas = \_ cardId -> List.member cardId discard
     }
 
@@ -57,12 +60,37 @@ enrichAll lines =
             (\g ( known, acc ) ->
                 let
                     ( enriched, next ) =
-                        enrichStep { red = "A", blue = "B" } False known g
+                        enrichStep { red = "A", blue = "B" } False Dict.empty known g
                 in
                 ( next, acc ++ [ enriched ] )
             )
             ( emptyKnown, [] )
         |> Tuple.second
+
+
+{-| Like `enrichAll`, but with the user's choices (line, role) -> instance applied
+to the group at `groupIndex`. -}
+enrichAllWith : Int -> Dict.Dict ( Int, Int ) Int -> List ReplayLine -> List Action.ActionGroup
+enrichAllWith groupIndex choices lines =
+    Enrich.groupSection lines
+        |> List.indexedMap Tuple.pair
+        |> List.foldl
+            (\( gi, g ) ( known, acc ) ->
+                let
+                    ( enriched, next ) =
+                        enrichStep { red = "A", blue = "B" } False (if gi == groupIndex then choices else Dict.empty) known g
+                in
+                ( next, acc ++ [ enriched ] )
+            )
+            ( emptyKnown, [] )
+        |> Tuple.second
+
+
+{-| A group's problems, leaving out the card-count ones: these tiny test logs never
+have a full 60 cards. -}
+lineProblems : Action.ActionGroup -> List Action.Problem
+lineProblems g =
+    List.filter (\p -> not (String.startsWith "Card count:" p.message)) g.problems
 
 
 lastGroup : List ReplayLine -> Maybe Action.ActionGroup
@@ -354,6 +382,26 @@ suite =
                         ]
                         |> shape
                         |> Expect.equal [ ( ZDiscard, ZBench, 1 ) ]
+            , test "N's PP Up attaches energy from the discard pile" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A played (me2-5_195_ph) N's PP Up."
+                        , DetailLine "A attached (sv6-5_98) Basic Darkness Energy to (aaa_1) Foo on the Bench."
+                        ]
+                        |> List.drop 1
+                        |> shape
+                        |> Expect.equal [ ( ZDiscard, ZBench, 1 ) ]
+            , test "Explorer's Guidance discards from the deck, not the hand" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A played (sv5_147) Explorer's Guidance."
+                        , DetailLine "A drew 2 cards."
+                        , DetailLine "A discarded 4 cards."
+                        , BulletLine "(aaa_1) Foo, (aaa_2) Bar, (aaa_3) Baz, (aaa_4) Qux"
+                        ]
+                        |> List.map (\m -> ( m.from, m.to, m.count ))
+                        |> List.drop 2
+                        |> Expect.equal [ ( ZDeck, ZDiscard, 4 ) ]
             , test "an ordinary attach comes from the hand" <|
                 \_ ->
                     movesOf quiet [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot." ]
@@ -458,6 +506,8 @@ suite =
                                 ]
                             , effects = []
                             , targets = []
+                            , choicePoints = []
+                            , problems = []
                             }
                     in
                     applyGroupToPiles "A" emptyPiles group
@@ -598,6 +648,43 @@ suite =
                         |> benchNames
                         |> Expect.equal [ "Foo" ]
             ]
+        , describe "where known attacks put their damage counters"
+            [ test "Powerful Hand puts its counters on the Active Pokémon, so there is nothing to choose" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "B played (bbb_1) Alakazam to the Active Spot."
+                           , TopLine "B's (bbb_1) Alakazam used Powerful Hand."
+                           , DetailLine "B put 6 damage counters on A's (aaa_1) Foo."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> ( List.map .instance g.targets, g.choicePoints ))
+                        |> Expect.equal (Just ( [ 1 ], [] ))
+            , test "Phantom Dive puts its counters on the Bench, never the Active Pokémon" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "B played (bbb_1) Dragapult ex to the Active Spot."
+                           , TopLine "B's (bbb_1) Dragapult ex used Phantom Dive on A's (aaa_1) Foo for 200 damage."
+                           , DetailLine "B put 6 damage counters on A's (aaa_1) Foo."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> ( List.map (\t -> ( t.line, t.instance )) g.targets, g.choicePoints ))
+                        |> Expect.equal (Just ( [ ( 0, 1 ), ( 1, 0 ) ], [] ))
+            , test "with two benched copies, Phantom Dive's counters are a choice between those two only" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "B played (bbb_1) Dragapult ex to the Active Spot."
+                    , TopLine "B's (bbb_1) Dragapult ex used Phantom Dive on A's (aaa_1) Foo for 200 damage."
+                    , DetailLine "B put 6 damage counters on A's (aaa_1) Foo."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> List.map .slot cp.candidates) g.choicePoints)
+                        |> Expect.equal (Just [ [ "Bench 1", "Bench 2" ] ])
+            ]
         , describe "repeated lines about a single Pokémon"
             [ test "two damage-counter lines on one Pokémon both land on it" <|
                 \_ ->
@@ -658,7 +745,7 @@ suite =
             , test "put on top, then draw, forgets the top card" <|
                 \_ ->
                     Enrich.deckTopAfter Dict.empty
-                        { raw = "", action = Action.PutOnTop { player = "A", card = { id = "aaa_1", name = "Bar" } }, details = [], moves = [], effects = [], targets = [] }
+                        { raw = "", action = Action.PutOnTop { player = "A", card = { id = "aaa_1", name = "Bar" } }, details = [], moves = [], effects = [], targets = [], choicePoints = [], problems = [] }
                         |> Dict.get "A"
                         |> Expect.equal (Just "aaa_1")
             ]
@@ -707,6 +794,174 @@ suite =
                         |> Maybe.map (\g -> ( List.map (\m -> ( m.from, m.to )) g.moves, List.filter (\e -> e == LeftPlay "A" 0) g.effects |> List.length ))
                         |> Expect.equal (Just ( [ ( ZHand, ZDiscard ), ( ZActive, ZHand ) ], 1 ))
             ]
+        , describe "Rapid Vernier"
+            [ test "the energy it attaches is moved from the player's other Pokémon, not taken from the hand or discard" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (aaa_1) Foo in the Active Spot."
+                            , TopLine "A played (sv5_25) Iron Leaves ex to the Bench."
+                            , TopLine "A's (sv5_25) Iron Leaves ex used Rapid Vernier."
+                            , DetailLine "A attached (mee_1) Basic Grass Energy to (sv5_25) Iron Leaves ex in the Active Spot."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( List.map (\m -> ( m.from, m.to )) g.moves
+                                , List.filter (\e -> e == CardDetached 0 { id = "mee_1", name = "Basic Grass Energy" }) g.effects |> List.length
+                                )
+                            )
+                        |> Expect.equal (Just ( [ ( ZActive, ZActive ) ], 1 ))
+            ]
+        , describe "where a moved energy came from"
+            [ test "when two Pokémon could have held the energy it is a choice, with the first guessed" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A played (bbb_1) Bar to the Bench."
+                            , TopLine "A played (ccc_1) Baz to the Bench."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (aaa_1) Foo in the Active Spot."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Bar on the Bench."
+                            , TopLine "A played (sv5_25) Iron Leaves ex to the Bench."
+                            , TopLine "A's (sv5_25) Iron Leaves ex used Rapid Vernier."
+                            , DetailLine "A attached (mee_1) Basic Grass Energy to (sv5_25) Iron Leaves ex on the Bench."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> List.map (\cp -> ( ( cp.line, cp.role ), ( List.length cp.candidates, cp.guess ) )) g.choicePoints)
+                        |> Expect.equal (Just [ ( ( 1, 1 ), ( 2, 0 ) ) ])
+            , test "the user's choice decides which Pokémon loses the energy" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A played (bbb_1) Bar to the Bench."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (aaa_1) Foo in the Active Spot."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Bar on the Bench."
+                            , TopLine "A played (sv5_25) Iron Leaves ex to the Bench."
+                            , TopLine "A's (sv5_25) Iron Leaves ex used Rapid Vernier."
+                            , DetailLine "A attached (mee_1) Basic Grass Energy to (sv5_25) Iron Leaves ex on the Bench."
+                            ]
+
+                        group =
+                            List.length (Enrich.groupSection lines) - 1
+
+                        detachedFrom e =
+                            case e of
+                                CardDetached iid _ ->
+                                    Just iid
+
+                                _ ->
+                                    Nothing
+
+                        detached choices =
+                            enrichAllWith group choices lines
+                                |> List.reverse
+                                |> List.head
+                                |> Maybe.map (\g -> List.filterMap detachedFrom g.effects)
+                    in
+                    ( detached Dict.empty, detached (Dict.fromList [ ( ( 1, 1 ), 1 ) ]) )
+                        |> Expect.equal ( Just [ 0 ], Just [ 1 ] )
+            , test "when only one Pokémon holds the energy there is nothing to choose" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A attached (mee_1) Basic Grass Energy to (aaa_1) Foo in the Active Spot."
+                    , TopLine "A played (sv5_25) Iron Leaves ex to the Bench."
+                    , TopLine "A's (sv5_25) Iron Leaves ex used Rapid Vernier."
+                    , DetailLine "A attached (mee_1) Basic Grass Energy to (sv5_25) Iron Leaves ex on the Bench."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            ]
+        , describe "Energy Switch between same-name Pokémon"
+            [ test "with one Munkidori holding the energy, it is the source and the other is the target: no choice either way" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A played (bbb_1) Munkidori to the Bench."
+                            , TopLine "A played (bbb_1) Munkidori to the Bench."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Munkidori on the Bench."
+                            , TopLine "A played (sv1_173) Energy Switch."
+                            , DetailLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Munkidori on the Bench."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( g.choicePoints
+                                , List.filterMap
+                                    (\d ->
+                                        case d.action of
+                                            Attached { target } ->
+                                                target.instance
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    g.details
+                                , List.filterMap
+                                    (\e ->
+                                        case e of
+                                            CardDetached iid _ ->
+                                                Just iid
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    g.effects
+                                )
+                            )
+                        |> Maybe.map (\( c, tgt, src ) -> ( c, ( tgt, src ) ))
+                        |> Expect.equal (Just ( [], ( [ 2 ], [ 1 ] ) ))
+            ]
+        , describe "deciding where an energy came from updates where it goes"
+            [ test "the source is asked first, and choosing it changes the suggested target" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (bbb_1) Munkidori to the Bench."
+                            , TopLine "A played (bbb_1) Munkidori to the Bench."
+                            , TopLine "A played (bbb_1) Munkidori to the Active Spot."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Munkidori in the Active Spot."
+                            , TopLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Munkidori on the Bench."
+                            , TopLine "A played (sv1_173) Energy Switch."
+                            , DetailLine "A attached (mee_1) Basic Grass Energy to (bbb_1) Munkidori on the Bench."
+                            ]
+
+                        switchGroup =
+                            List.length (Enrich.groupSection lines) - 1
+
+                        result choices =
+                            enrichAllWith switchGroup choices lines
+                                |> List.reverse
+                                |> List.head
+                                |> Maybe.map
+                                    (\g ->
+                                        ( List.map (\cp -> ( cp.line, cp.role )) g.choicePoints
+                                        , List.filterMap
+                                            (\d ->
+                                                case d.action of
+                                                    Attached { target } ->
+                                                        target.instance
+
+                                                    _ ->
+                                                        Nothing
+                                            )
+                                            g.details
+                                        )
+                                    )
+                    in
+                    ( result Dict.empty, result (Dict.fromList [ ( ( 1, 1 ), 2 ) ]) )
+                        |> Expect.equal
+                            ( Just ( [ ( 1, 1 ) ], [ 1 ] )
+                            , Just ( [ ( 1, 1 ), ( 1, 0 ) ], [ 0 ] )
+                            )
+            ]
         , describe "moving attached energy"
             [ test "Energy Switch moves energy from another Pokémon, not from the hand" <|
                 \_ ->
@@ -727,6 +982,138 @@ suite =
                                 )
                             )
                         |> Expect.equal (Just ( [ ( ZHand, ZDiscard ), ( ZBench, ZActive ) ], 1 ))
+            ]
+        , describe "both players shuffle (Unfair Stamp)"
+            [ test "a named-card shuffle next to a count-only one: the count-only one is the opponent's" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A played (sv6_165) Unfair Stamp."
+                        , DetailLine "A shuffled (aaa_1) Foo into their deck."
+                        , DetailLine "A shuffled 9 cards into their deck."
+                        , DetailLine "A drew 5 cards."
+                        , BulletLine "(aaa_2) Bar, (aaa_3) Baz"
+                        , DetailLine "A drew 2 cards."
+                        ]
+                        |> List.map (\m -> ( m.player, ( m.from, m.to ), m.count ))
+                        |> List.drop 1
+                        |> Expect.equal
+                            [ ( "A", ( ZHand, ZDeck ), 1 )
+                            , ( "B", ( ZHand, ZDeck ), 9 )
+                            , ( "A", ( ZDeck, ZHand ), 5 )
+                            , ( "B", ( ZDeck, ZHand ), 2 )
+                            ]
+            ]
+        , describe "devolving"
+            [ test "the top card goes to the owner's hand, and the Pokémon becomes the card below" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (imp_1) Imp to the Bench."
+                            , TopLine "A evolved (imp_1) Imp to (mor_1) Morgrem on the Bench."
+                            , TopLine "A evolved (mor_1) Morgrem to (grm_1) Grimm on the Bench."
+                            , TopLine "B played (bbb_1) Bar to the Active Spot."
+                            , TopLine "B's (bbb_1) Bar used Devolution."
+                            , DetailLine "B devolved A's (grm_1) Grimm to (mor_1) Morgrem on the Bench."
+                            , DetailLine "B moved B's (grm_1) Grimm to their hand."
+                            ]
+
+                        groups =
+                            enrichAll lines
+
+                        inst =
+                            List.foldl applyGroupToInstances emptyInstances groups
+                    in
+                    ( lastGroup lines |> Maybe.map (\g -> List.map (\m -> ( m.player, ( m.from, m.to ) )) g.moves)
+                    , List.map (\s -> ( s.card.name, List.map .name (Instances.preEvolutions inst s.instance) )) (benchSlots inst "A")
+                    )
+                        |> Expect.equal
+                            ( Just [ ( "A", ( ZBuried, ZUnknown ) ), ( "A", ( ZBench, ZHand ) ) ]
+                            , [ ( "Morgrem", [ "Imp" ] ) ]
+                            )
+            ]
+        , describe "Devolution devolves every evolved Pokémon, so there is nothing to choose"
+            [ test "each devolve line is the copy that has that card under its top card" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (imp_1) Imp to the Bench."
+                            , TopLine "A evolved (imp_1) Imp to (grm_1) Grimm on the Bench."
+                            , TopLine "A played (imp_1) Imp to the Bench."
+                            , TopLine "A evolved (imp_1) Imp to (mor_1) Morgrem on the Bench."
+                            , TopLine "A evolved (mor_1) Morgrem to (grm_1) Grimm on the Bench."
+                            , TopLine "B played (bbb_1) Bar to the Active Spot."
+                            , TopLine "B's (bbb_1) Bar used Devolution."
+                            , DetailLine "B devolved A's (grm_1) Grimm to (mor_1) Morgrem on the Bench."
+                            , DetailLine "B moved B's (grm_1) Grimm to their hand."
+                            , DetailLine "B devolved A's (grm_1) Grimm to (imp_1) Imp on the Bench."
+                            , DetailLine "B moved B's (grm_1) Grimm to their hand."
+                            ]
+
+                        devolved g =
+                            List.filterMap
+                                (\d ->
+                                    case d.action of
+                                        Devolved { to, instance } ->
+                                            Just ( to.name, instance )
+
+                                        _ ->
+                                            Nothing
+                                )
+                                g.details
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> ( devolved g, g.choicePoints ))
+                        |> Expect.equal (Just ( [ ( "Morgrem", Just 1 ), ( "Imp", Just 0 ) ], [] ))
+            ]
+        , describe "an attack that also hits the Bench (Shadow Bullet)"
+            [ test "the 'took damage' line after it joins the attack, and lands on the benched copy" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "B played (bbb_1) Marnie's Grimmsnarl ex to the Active Spot."
+                                   , TopLine "B's (bbb_1) Marnie's Grimmsnarl ex used Shadow Bullet on A's (aaa_1) Foo for 360 damage."
+                                   , TopLine "A's (aaa_1) Foo took 30 damage."
+                                   ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> ( List.length g.details, List.map (\t -> ( t.line, t.instance )) g.targets, g.choicePoints ))
+                        |> Maybe.map (\( n, tg, cp ) -> ( n, ( tg, cp ) ))
+                        |> Expect.equal (Just ( 1, ( [ ( 0, 1 ), ( 1, 0 ) ], [] ) ))
+            , test "an attack not known to hit the Bench keeps its damage line apart" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
+                           , TopLine "B's (bbb_1) Bar used Tackle on A's (aaa_1) Foo for 10 damage."
+                           , TopLine "A's (aaa_1) Foo took 30 damage."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.details)
+                        |> Expect.equal (Just 0)
+            ]
+        , describe "Handheld Fan"
+            [ test "the energy it moves comes off the Active Pokémon, even if a benched one holds the same card" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Bench."
+                            , TopLine "A played (aaa_2) Bar to the Active Spot."
+                            , TopLine "A played (bbb_1) Baz to the Bench."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_2) Bar in the Active Spot."
+                            , TopLine "(sv6_150_ph) Handheld Fan was activated."
+                            , DetailLine "A attached (mee_8) Basic Metal Energy to (bbb_1) Baz on the Bench."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( List.map (\m -> ( m.from, m.to )) g.moves
+                                , List.filter (\e -> e == CardDetached 1 { id = "mee_8", name = "Basic Metal Energy" }) g.effects |> List.length
+                                )
+                            )
+                        |> Expect.equal (Just ( [ ( ZActive, ZBench ) ], 1 ))
             ]
         , describe "discards from the opponent's hand"
             [ test "Xerosic's Machinations discards the opponent's cards, not the player's" <|
@@ -755,6 +1142,416 @@ suite =
                     lastGroup lines
                         |> Maybe.map (\g -> ( List.map (\m -> ( m.from, m.to )) g.moves, List.length (List.filter (\e -> e == CardDetached 0 { id = "mee_8", name = "Basic Metal Energy" }) g.effects) ))
                         |> Expect.equal (Just ( [ ( ZActive, ZDeck ) ], 1 ))
+            ]
+        , describe "knocking out one of two same-name Pokémon uses the listed discards"
+            [ test "the copy holding an energy the knock out doesn't list is not the suggestion, and the board is not rearranged" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                                   , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                                   ]
+
+                        inst =
+                            boardAfter lines
+                    in
+                    -- The bare benched copy (0) is the suggestion. The one holding the
+                    -- energy (1) stays where it was: the Active Spot.
+                    ( lastGroup lines |> Maybe.map .choicePoints
+                    , ( activeName inst, List.map .instance (benchSlots inst "A") )
+                    )
+                        |> Expect.equal ( Just [], ( Just "Foo", [] ) )
+            , test "with nothing listed, the copy holding an energy is ruled out, so no choice" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                                   , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                                   ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 0)
+            , test "of two copies whose attachments are all listed, only the one the whole list matches is offered" <|
+                \_ ->
+                    -- Both copies have all their attachments listed (one has none), but the
+                    -- list holds an energy only one of them has: that one is the match.
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                    , DetailLine "1 cards were discarded from A's (aaa_1) Foo."
+                    , BulletLine "(mee_8) Basic Metal Energy"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map
+                            (\g ->
+                                ( g.choicePoints
+                                , case g.action of
+                                    KnockedOut { pokemon } ->
+                                        pokemon.instance
+
+                                    _ ->
+                                        Nothing
+                                )
+                            )
+                        |> Expect.equal (Just ( [], Just 1 ))
+            , test "when both copies fit it is a choice, with the Active copy guessed" <|
+                \_ ->
+                    (two ++ [ TopLine "A's (aaa_1) Foo was Knocked Out!" ])
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> ( List.map .slot cp.candidates, cp.guess )) g.choicePoints)
+                        |> Expect.equal (Just [ ( [ "Active", "Bench 1" ], 1 ) ])
+            ]
+        , describe "problems: where the log and our picture of the board disagree"
+            [ test "a line about a Pokémon that is not in play is a problem" <|
+                \_ ->
+                    [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot." ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map .line (lineProblems g))
+                        |> Expect.equal (Just [ 0 ])
+            , test "a line about a Pokémon that is in play is not" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map lineProblems
+                        |> Expect.equal (Just [])
+            , test "a knock out whose listed discards are exactly what the Pokémon holds is fine" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                    , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                    , DetailLine "1 cards were discarded from A's (aaa_1) Foo."
+                    , BulletLine "(mee_8) Basic Metal Energy"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map lineProblems
+                        |> Expect.equal (Just [])
+            , test "a knock out whose list leaves out an attached card is a problem" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                    , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map .line (lineProblems g))
+                        |> Expect.equal (Just [ 0 ])
+            , test "a knock out that lists a card the Pokémon isn't recorded as holding is a problem" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                    , DetailLine "1 cards were discarded from A's (aaa_1) Foo."
+                    , BulletLine "(mee_8) Basic Metal Energy"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length (lineProblems g))
+                        |> Expect.equal (Just 1)
+            , test "a mismatch the user has settled by choosing is not flagged" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                            , DetailLine "1 cards were discarded from A's (aaa_1) Foo."
+                            , BulletLine "(mee_8) Basic Metal Energy"
+                            ]
+                    in
+                    enrichAllWith 1 (Dict.fromList [ ( ( 0, 0 ), 0 ) ]) lines
+                        |> List.reverse
+                        |> List.head
+                        |> Maybe.map lineProblems
+                        |> Expect.equal (Just [])
+            , test "a discard of a card the Pokémon isn't recorded as holding is a problem" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "(mee_8) Basic Metal Energy was discarded from A's (aaa_1) Foo."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length (lineProblems g))
+                        |> Expect.equal (Just 1)
+            ]
+        , describe "card count problems"
+            [ test "a card that appears from nowhere makes a count problem at the group that did it" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot." ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map .message (List.filter (\p -> String.startsWith "Card count:" p.message) g.problems))
+                        |> Expect.equal (Just [ "Card count: A has 61 cards instead of 60 (deck 60, prizes 0, hand 0, active 1, bench 0, attached 0, discard 0, stadium 0, buried 0)." ])
+            , test "the same mismatch is not reported again by the groups after it" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A ended their turn."
+                    ]
+                        |> enrichAll
+                        |> List.map (\g -> List.length (List.filter (\p -> String.startsWith "Card count: A" p.message) g.problems))
+                        |> Expect.equal [ 1, 0 ]
+            ]
+        , describe "choices between same-name Pokémon"
+            [ test "a line naming a Pokémon of which two copies are in play is a choice point" <|
+                \_ ->
+                    (two ++ [ TopLine "A's (aaa_1) Foo was Knocked Out!" ])
+                        |> lastGroup
+                        |> Maybe.map
+                            (\g ->
+                                List.map (\cp -> ( ( cp.line, cp.role ), ( List.map .slot cp.candidates, cp.decided ) )) g.choicePoints
+                            )
+                        |> Expect.equal (Just [ ( ( 0, 0 ), ( [ "Active", "Bench 1" ], False ) ) ])
+            , test "a line naming the only copy is not a choice point" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            , test "the user's choice overrides the guess, and is reported as decided" <|
+                \_ ->
+                    let
+                        lines =
+                            two ++ [ TopLine "A's (aaa_1) Foo was Knocked Out!" ]
+
+                        koGroup =
+                            List.length (Enrich.groupSection lines) - 1
+
+                        result =
+                            enrichAllWith koGroup (Dict.fromList [ ( ( 0, 0 ), 0 ) ]) lines
+                                |> List.reverse
+                                |> List.head
+                    in
+                    result
+                        |> Maybe.map
+                            (\g ->
+                                ( case g.action of
+                                    KnockedOut { pokemon } ->
+                                        pokemon.instance
+
+                                    _ ->
+                                        Nothing
+                                , List.map (\cp -> ( cp.guess, cp.chosen, cp.decided )) g.choicePoints
+                                )
+                            )
+                        |> Expect.equal (Just ( Just 0, [ ( 1, 0, True ) ] ))
+            , test "a choice changes which copy survives" <|
+                \_ ->
+                    let
+                        lines =
+                            two ++ [ TopLine "A's (aaa_1) Foo was Knocked Out!" ]
+
+                        koGroup =
+                            List.length (Enrich.groupSection lines) - 1
+
+                        board choices =
+                            enrichAllWith koGroup choices lines
+                                |> List.foldl applyGroupToInstances emptyInstances
+                                |> (\inst -> ( activeName inst, List.map .instance (benchSlots inst "A") ))
+                    in
+                    ( board Dict.empty, board (Dict.fromList [ ( ( 0, 0 ), 0 ) ]) )
+                        |> Expect.equal ( ( Nothing, [ 0 ] ), ( Just "Foo", [] ) )
+            , test "two interchangeable benched copies are no choice at all" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                    , TopLine "A's (bbb_1) Baz was Knocked Out!"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            , test "benched copies holding different cards: the list a knock out gives picks the one it matches" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (bbb_1) Baz on the Bench."
+                    , TopLine "A's (bbb_1) Baz was Knocked Out!"
+                    , DetailLine "1 cards were discarded from A's (bbb_1) Baz."
+                    , BulletLine "(mee_8) Basic Metal Energy"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 0)
+            , test "benched copies holding different cards are a choice for a line that does not tell them apart" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (bbb_1) Baz on the Bench."
+                    , TopLine "B put 3 damage counters on A's (bbb_1) Baz."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 1)
+            , test "an attach that names the Active Spot can only be the Active copy" <|
+                \_ ->
+                    (two ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot." ])
+                        |> lastGroup
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            , test "an attach that names the Bench among copies on the Bench is a choice, but not against the Active one" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "A attached (mee_9) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> List.map .slot cp.candidates) g.choicePoints)
+                        |> Expect.equal (Just [ [ "Bench 1", "Bench 2" ] ])
+            , test "a discard of a card only one copy holds is not a choice" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                           , TopLine "(mee_8) Basic Metal Energy was discarded from A's (aaa_1) Foo."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            , test "only the copy that holds every listed card can be the one discarded from" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                                   , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                                   , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                                   , TopLine "B's (bbb_1) Bar used Bellowing Thunder."
+                                   , DetailLine "2 cards were discarded from A's (aaa_1) Foo."
+                                   , BulletLine "(mee_8) Basic Metal Energy, (mee_8) Basic Metal Energy"
+                                   ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( g.choicePoints
+                                , List.filterMap
+                                    (\d ->
+                                        case d.action of
+                                            NCardsDiscardedFrom { pokemon } ->
+                                                pokemon.instance
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    g.details
+                                )
+                            )
+                        |> Expect.equal (Just ( [], [ 1 ] ))
+            , test "the retreat cost is paid by the Pokémon that retreated, so it is not a choice" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                           , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                           , TopLine "A retreated (aaa_1) Foo to the Bench."
+                           , DetailLine "(mee_8) Basic Metal Energy was discarded from A's (aaa_1) Foo."
+                           ]
+                    )
+                        |> enrichAll
+                        |> List.reverse
+                        |> List.head
+                        |> Maybe.map (\g -> List.length (List.filter (\cp -> cp.line == 1) g.choicePoints))
+                        |> Expect.equal (Just 0)
+            , test "benched copies with different damage are a choice" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "A played (bbb_1) Baz to the Bench."
+                    , TopLine "B's (ccc_1) Qux used Spread."
+                    , DetailLine "B put 3 damage counters on A's (bbb_1) Baz."
+                    , TopLine "A's (bbb_1) Baz was Knocked Out!"
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 1)
+            , test "an Active copy and a benched copy are always a choice, even if otherwise identical" <|
+                \_ ->
+                    (two ++ [ TopLine "A's (aaa_1) Foo was Knocked Out!" ])
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 1)
+            , test "an extra 'took damage' under an attack that names its defender hits a benched copy" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
+                                   , TopLine "B's (bbb_1) Bar used Torrential Pump on A's (aaa_1) Foo for 100 damage."
+                                   , DetailLine "A's (aaa_1) Foo took 120 damage."
+                                   ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( List.map (\t -> ( t.line, t.instance )) g.targets
+                                , g.choicePoints
+                                )
+                            )
+                        |> Expect.equal (Just ( [ ( 0, 1 ), ( 1, 0 ) ], [] ))
+            , test "with two benched copies the extra hit is a choice between those, not the Active one" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Bench."
+                            , TopLine "A played (aaa_1) Foo to the Bench."
+                            , TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                            , TopLine "B played (bbb_1) Bar to the Active Spot."
+                            , TopLine "B's (bbb_1) Bar used Torrential Pump on A's (aaa_1) Foo for 100 damage."
+                            , DetailLine "A's (aaa_1) Foo took 120 damage."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> List.map (\cp -> ( cp.line, List.map .slot cp.candidates )) g.choicePoints)
+                        |> Expect.equal (Just [ ( 1, [ "Bench 1", "Bench 2" ] ) ])
+            , test "damage from an attack that names no defender, with two copies in play, is a choice (Active guessed)" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
+                           , TopLine "B's (bbb_1) Bar used Seek Inspiration."
+                           , DetailLine "B chose Thunder Raid"
+                           , DetailLine "A's (aaa_1) Foo took 210 damage."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> ( ( cp.line, List.map .slot cp.candidates ), ( cp.guess, cp.decided ) )) g.choicePoints)
+                        |> Expect.equal (Just [ ( ( 2, [ "Active", "Bench 1" ] ), ( 1, False ) ) ])
+            , test "counters can only be moved off a copy with that much damage, and onto a different one" <|
+                \_ ->
+                    let
+                        lines =
+                            two
+                                ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
+                                   , TopLine "B's (bbb_1) Bar used Tackle on A's (aaa_1) Foo for 100 damage."
+                                   , TopLine "A's (aaa_1) Foo used Adrena-Brain."
+                                   , DetailLine "A moved 3 damage counters from A's (aaa_1) Foo to A's (aaa_1) Foo."
+                                   ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map
+                            (\g ->
+                                ( g.choicePoints
+                                , List.map (\t -> ( t.line, t.instance )) (List.filter (\t -> t.line == 1) g.targets)
+                                )
+                            )
+                        |> Expect.equal (Just ( [], [ ( 1, 1 ), ( 1, 0 ) ] ))
+            , test "moving damage counters off one of two copies with no damage is a choice for the source only, as the target must be the other" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "A's (aaa_1) Foo used Adrena-Brain."
+                           , DetailLine "A moved 3 damage counters from A's (aaa_1) Foo to A's (aaa_1) Foo."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> ( cp.line, cp.role )) g.choicePoints)
+                        |> Expect.equal (Just [ ( 1, 0 ) ])
             ]
         , describe "move targets"
             [ test "an attach move names the Pokémon instance that received it" <|
@@ -946,6 +1743,8 @@ suite =
                             { raw = "", action = Action.UnknownAction "", details = [], moves = moves
                             , effects = []
                             , targets = []
+                            , choicePoints = []
+                            , problems = []
                             }
 
                         moves =
@@ -971,6 +1770,8 @@ suite =
                                 ]
                             , effects = []
                             , targets = []
+                            , choicePoints = []
+                            , problems = []
                             }
 
                         piles =
@@ -997,6 +1798,8 @@ suite =
                                 ]
                             , effects = []
                             , targets = []
+                            , choicePoints = []
+                            , problems = []
                             }
                     in
                     applyGroupToDiscard "A" emptyDiscard group
