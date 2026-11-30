@@ -5214,25 +5214,6 @@ viewAttachmentRect cache item =
         ]
 
 
-{-| Rotation for a special-condition indicator, applied on top of (added to)
-the upsideDown viewing flip: Asleep turns counterclockwise, Paralyzed turns
-clockwise, Confused turns upside-down. Poisoned/Burned don't rotate the card —
-they show a token next to the damage counter instead. -}
-conditionRotationDeg : List String -> Int
-conditionRotationDeg conditions =
-    if List.member "Confused" conditions then
-        180
-
-    else if List.member "Asleep" conditions then
-        -90
-
-    else if List.member "Paralyzed" conditions then
-        90
-
-    else
-        0
-
-
 viewBenchCard : Bool -> Dict String CardData -> List Action.CardRef -> Int -> List String -> Action.CardRef -> Html Msg
 viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
     let
@@ -5240,8 +5221,14 @@ viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
             cachedImageUrl cache card
                 |> Maybe.map (\u -> u ++ "/high.webp")
 
+        -- Special conditions are shown as tokens (see statusTokens), never by
+        -- turning the card; the only rotation is the opponent's viewing flip.
         totalRotationDeg =
-            (if upsideDown then 180 else 0) + conditionRotationDeg conditions
+            if upsideDown then
+                180
+
+            else
+                0
 
         rotStyles =
             if totalRotationDeg == 0 then
@@ -5408,6 +5395,7 @@ viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
                      , style "border-radius" "50%"
                      , style "width" "28px"
                      , style "height" "28px"
+                     , style "box-sizing" "border-box"
                      , style "font-size" "0.65rem"
                      , style "font-weight" "700"
                      , style "display" "flex"
@@ -5428,44 +5416,79 @@ viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
 
         statusTokens =
             List.filterMap identity
-                [ if List.member "Burned" conditions then
-                    Just ( "🔥", "#5a1010" )
+                [ if List.member "Asleep" conditions then
+                    Just ( "zZ", "#3182ce", "0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)" )
+
+                  else
+                    Nothing
+                , if List.member "Confused" conditions then
+                    Just ( "?", "#805ad5", "0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)" )
+
+                  else
+                    Nothing
+                , if List.member "Paralyzed" conditions then
+                    Just ( "⚡", "#ecc94b", "0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)" )
+
+                  else
+                    Nothing
+                , if List.member "Burned" conditions then
+                    Just ( "🔥", "#a82222", "0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)" )
 
                   else
                     Nothing
                 , if List.member "Poisoned" conditions then
-                    Just ( "☠️", "#805ad5" )
+                    Just ( "☠️", "#2f855a", "0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)" )
 
                   else
                     Nothing
                 ]
 
+        -- Status tokens sit in a single horizontal row just below the damage counter,
+        -- right-aligned with it. Always full size with a tight gap; with three the row
+        -- reaches slightly past the card's left edge rather than shrinking.
         statusOverlay =
-            statusTokens
-                |> List.indexedMap
-                    (\i ( emoji, color ) ->
-                        div
-                            ([ style "position" "absolute"
-                             , style "top" ("calc(25% + " ++ String.fromInt (32 * (i + 1)) ++ "px)")
-                             , style "right" "2px"
-                             , style "background" color
-                             , style "color" "white"
-                             , style "border-radius" "50%"
-                             , style "width" "28px"
-                             , style "height" "28px"
-                             , style "font-size" "0.9rem"
-                             , style "display" "flex"
-                             , style "align-items" "center"
-                             , style "justify-content" "center"
-                             , style "pointer-events" "none"
-                             , style "flex-shrink" "0"
-                             , style "border" "1.5px solid rgba(255,255,255,0.85)"
-                             , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
-                             ]
-                                ++ counterRotate
-                            )
-                            [ text emoji ]
+            if List.isEmpty statusTokens then
+                []
+
+            else
+                [ div
+                    [ style "position" "absolute"
+                    , style "top" "calc(25% + 32px)"
+                    , style "right" "2px"
+                    , style "display" "flex"
+                    , style "flex-direction" "row"
+                    , style "justify-content" "flex-end"
+                    , style "gap" "2px"
+                    ]
+                    (List.map
+                        (\( emoji, color, glow ) ->
+                            div
+                                ([ style "background" color
+                                 , style "color" "white"
+                                 , style "border-radius" "50%"
+                                 , style "width" "28px"
+                                 , style "height" "28px"
+                                 , style "flex-shrink" "0"
+                                 , style "overflow" "hidden"
+                                 , style "box-sizing" "border-box"
+                                 , style "font-size" "0.9rem"
+                                 , style "font-weight" "800"
+                                 , style "text-shadow" glow
+                                 , style "display" "flex"
+                                 , style "align-items" "center"
+                                 , style "justify-content" "center"
+                                 , style "pointer-events" "none"
+                                 , style "border" "1.5px solid rgba(255,255,255,0.85)"
+                                 , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
+                                 ]
+                                    ++ counterRotate
+                                )
+                                [ text emoji ]
+                        )
+                        statusTokens
                     )
+                ]
+
         overlayItems =
             energyOverlay ++ toolOverlay ++ statusOverlay ++ damageOverlay
 
