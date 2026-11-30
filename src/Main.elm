@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, BenchState, emptyBench, applyGroupToBench, ActiveState, emptyActive, applyGroupToActive, PileState, emptyPiles, applyGroupToPiles, StadiumState, applyGroupToStadium, InstanceId, InstanceState, emptyInstances, applyGroupToInstances, instanceIdForField, firstInstance, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, correctGroupPlayers, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, BenchState, emptyBench, applyGroupToBench, ActiveState, emptyActive, applyGroupToActive, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, StadiumState, applyGroupToStadium, InstanceId, InstanceState, emptyInstances, applyGroupToInstances, instanceIdForField, firstInstance, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, correctGroupPlayers, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -163,6 +163,7 @@ type CardPopup
     | ShowingMove CardData String
     | ShowingDamageInfo DamageInfo
     | CardNotFound String
+    | ShowingDiscard String (Maybe CardPopup)
 
 
 type alias ViewContext =
@@ -246,6 +247,8 @@ type Msg
     | GotSwipe String
     | KeyDown String
     | CardClicked String String
+    | DiscardClicked String
+    | DiscardCardClicked String String
     | MoveClicked String String
     | DamageClicked DamageInfo
     | GotCardImage String (Result Http.Error String)
@@ -466,6 +469,10 @@ update msg model =
                 "ArrowRight" ->
                     update NextSection model
 
+                "Escape" ->
+                    -- Same as clicking the backdrop: closes the topmost modal.
+                    update CloseCard model
+
                 _ ->
                     ( model, Cmd.none )
 
@@ -488,6 +495,39 @@ update msg model =
 
                                 Nothing ->
                                     ( Loaded url replay i g (Just (CardNotFound id)) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DiscardClicked player ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingDiscard player Nothing)) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DiscardCardClicked id fallbackName ->
+            -- A card clicked inside the discard modal opens the big card on top
+            -- of it; closing it returns to the modal.
+            case model of
+                Loaded url replay i g (Just (ShowingDiscard player _)) cache ctx ->
+                    let
+                        open inner cmd =
+                            ( Loaded url replay i g (Just (ShowingDiscard player (Just inner))) cache ctx, cmd )
+                    in
+                    case Dict.get id cache of
+                        Just cardData ->
+                            open (ShowingCard id cardData) Cmd.none
+
+                        Nothing ->
+                            case cardApiUrl id of
+                                Just apiUrl ->
+                                    open (FetchingCard id fallbackName)
+                                        (Http.get { url = apiUrl, expect = Http.expectString (GotCardImage id) })
+
+                                Nothing ->
+                                    open (CardNotFound id) Cmd.none
 
                 _ ->
                     ( model, Cmd.none )
@@ -522,8 +562,17 @@ update msg model =
 
         GotCardImage id result ->
             case model of
-                Loaded url replay i g currentPopup cache ctx ->
+                Loaded url replay i g outerPopup cache ctx ->
                     let
+                        -- A card popup opened from the discard modal lives inside it.
+                        ( currentPopup, rewrap ) =
+                            case outerPopup of
+                                Just (ShowingDiscard player inner) ->
+                                    ( inner, \x -> Just (ShowingDiscard player x) )
+
+                                _ ->
+                                    ( outerPopup, identity )
+
                         -- True only when the user explicitly requested this card
                         -- (by clicking a pill / card thumbnail), so we should open a popup.
                         -- Background hand-prefetch requests must NOT disturb the popup state.
@@ -587,13 +636,17 @@ update msg model =
                                 Err _ ->
                                     ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
                     in
-                    ( Loaded url replay i g nextPopup newCache ctx, Cmd.none )
+                    ( Loaded url replay i g (rewrap nextPopup) newCache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
         CloseCard ->
             case model of
+                Loaded url replay i g (Just (ShowingDiscard player (Just _))) cache ctx ->
+                    -- Close just the big card, back to the discard modal.
+                    ( Loaded url replay i g (Just (ShowingDiscard player Nothing)) cache ctx, Cmd.none )
+
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g Nothing cache ctx, Cmd.none )
 
@@ -706,6 +759,12 @@ fetchHandCards maybePlayers replay si gi cache =
                     computeAttachments players replay si gi
                         |> List.concatMap .items
 
+                discard =
+                    computeDiscard players replay si gi
+
+                discardRefs =
+                    discard.red ++ discard.blue
+
                 -- Also fetch the played card + all known panel cards so images load without a click
                 playRefs =
                     getCurrentGroup replay si gi
@@ -733,7 +792,7 @@ fetchHandCards maybePlayers replay si gi cache =
 
                 -- Unique IDs not already in cache
                 knownIds =
-                    (handRefs ++ benchRefs ++ activeRefs ++ stadiumRef ++ attachmentRefs ++ playRefs)
+                    (handRefs ++ benchRefs ++ activeRefs ++ stadiumRef ++ attachmentRefs ++ discardRefs ++ playRefs)
                         |> List.map .id
                         |> List.foldl
                             (\id acc ->
@@ -2521,6 +2580,149 @@ computePiles players replay sectionIndex groupIndex =
         ( emptyHand, emptyPiles )
         groupPairs
         |> Tuple.second
+
+
+-- DISCARD STATE
+--
+-- Which cards (not just how many) are in each player's discard pile. The
+-- discard pile is public information, so every entry is a known card — the log
+-- always names it, either in the action itself or in the bullet list under it.
+-- Order is oldest-first.
+
+
+type alias DiscardState =
+    { red : List Action.CardRef
+    , blue : List Action.CardRef
+    }
+
+
+emptyDiscard : DiscardState
+emptyDiscard =
+    { red = [], blue = [] }
+
+
+discardAdd : String -> String -> List Action.CardRef -> DiscardState -> DiscardState
+discardAdd red player cards state =
+    if player == red then
+        { state | red = state.red ++ cards }
+
+    else
+        { state | blue = state.blue ++ cards }
+
+
+{-| Remove one copy of each card (matched by id) from the player's discard.
+Cards that aren't there are ignored: "moved to their hand" is also used for
+bouncing a Pokémon off the board, which never touched the discard pile. -}
+discardRemove : String -> String -> List Action.CardRef -> DiscardState -> DiscardState
+discardRemove red player cards state =
+    let
+        removeAll pile =
+            List.foldl (\c acc -> removeFirstById c.id acc) pile cards
+    in
+    if player == red then
+        { state | red = removeAll state.red }
+
+    else
+        { state | blue = removeAll state.blue }
+
+
+bulletCardRefs : List Action.BulletAction -> List Action.CardRef
+bulletCardRefs bullets =
+    List.concatMap
+        (\b ->
+            case b.action of
+                Action.CardList cards ->
+                    cards
+
+                _ ->
+                    []
+        )
+        bullets
+
+
+{-| bulletCards are the cards listed in the bullets under this action's line. -}
+applyActionToDiscard : String -> List Action.CardRef -> Action.Action -> DiscardState -> DiscardState
+applyActionToDiscard red bulletCards action state =
+    case action of
+        Action.PlayedTrainer { player, card } ->
+            discardAdd red player [ card ] state
+
+        Action.CardDiscardedFrom { card, pokemon } ->
+            discardAdd red pokemon.player [ card ] state
+
+        Action.NCardsDiscardedFrom { pokemon } ->
+            discardAdd red pokemon.player bulletCards state
+
+        Action.Discarded { player } ->
+            discardAdd red player bulletCards state
+
+        Action.DiscardedCard { player, card } ->
+            discardAdd red player [ card ] state
+
+        Action.KnockedOut { pokemon } ->
+            discardAdd red pokemon.player [ pokemon.card ] state
+
+        Action.MovedToHand { player, card } ->
+            case card of
+                Just c ->
+                    discardRemove red player [ c ] state
+
+                Nothing ->
+                    discardRemove red player bulletCards state
+
+        Action.MovedToDiscard { owner } ->
+            discardAdd red owner bulletCards state
+
+        _ ->
+            state
+
+
+applyGroupToDiscard : String -> DiscardState -> Action.ActionGroup -> DiscardState
+applyGroupToDiscard red discard group =
+    let
+        -- Same guard as applyGroupToPiles: for a Pokémon ability the "played"
+        -- card is on the bench, not a trainer going to the discard pile.
+        d1 =
+            if isPokemonAbilityGroup group then
+                discard
+
+            else
+                applyActionToDiscard red [] group.action discard
+    in
+    List.foldl
+        (\detail d ->
+            let
+                cards =
+                    bulletCardRefs detail.bullets
+
+                d2 =
+                    applyActionToDiscard red cards detail.action d
+            in
+            -- Energy Recycler shuffles specific cards from the discard into the deck.
+            if isDiscardShuffleGroup group then
+                case detail.action of
+                    Action.ShuffledInto { player, card } ->
+                        case card of
+                            Just c ->
+                                discardRemove red player [ c ] d2
+
+                            Nothing ->
+                                discardRemove red player cards d2
+
+                    _ ->
+                        d2
+
+            else
+                d2
+        )
+        d1
+        group.details
+
+
+computeDiscard : Replay.Players -> Replay.Replay -> Int -> Int -> DiscardState
+computeDiscard players replay sectionIndex groupIndex =
+    collectAndCorrectGroups players replay sectionIndex groupIndex
+        |> List.foldl (\group d -> applyGroupToDiscard players.red d group) emptyDiscard
 
 
 -- BENCH STATE
@@ -4414,17 +4616,17 @@ viewHandState players cache flipOpponent hand bench active maybeStadium instance
                 , style "justify-content" "space-between"
                 , style "flex-shrink" "0"
                 ]
-                [ viewPlayerPiles False piles.deckBlue piles.discardBlue piles.prizesBlue "#c53030"
-                , viewPlayerPiles True piles.deckRed piles.discardRed piles.prizesRed "#2c5282"
+                [ viewPlayerPiles False players.blue piles.deckBlue piles.discardBlue piles.prizesBlue "#c53030"
+                , viewPlayerPiles True players.red piles.deckRed piles.discardRed piles.prizesRed "#2c5282"
                 ]
             ]
         ]
 
 
-viewPileStack : String -> Int -> String -> String -> Html Msg
-viewPileStack label count bgColor textColor =
+viewPileStack : Maybe Msg -> String -> Int -> String -> String -> Html Msg
+viewPileStack maybeClick label count bgColor textColor =
     div
-        [ style "width" cardW
+        ([ style "width" cardW
         , style "height" cardH
         , style "border-radius" "4px"
         , style "flex-shrink" "0"
@@ -4440,6 +4642,14 @@ viewPileStack label count bgColor textColor =
         , style "letter-spacing" "0.03em"
         , style "user-select" "none"
         ]
+            ++ (case maybeClick of
+                    Just msg ->
+                        [ onClick msg, style "cursor" "pointer" ]
+
+                    Nothing ->
+                        []
+               )
+        )
         [ div [] [ text label ]
         , div [ style "font-size" "1.1rem" ] [ text (String.fromInt count) ]
         ]
@@ -4534,8 +4744,8 @@ viewHandRow playerName upsideDown color alignItems cards imageFor =
         ]
 
 
-viewPlayerPiles : Bool -> Int -> Int -> Int -> String -> Html Msg
-viewPlayerPiles prizesOnTop deckCount discardCount prizeCount color =
+viewPlayerPiles : Bool -> String -> Int -> Int -> Int -> String -> Html Msg
+viewPlayerPiles prizesOnTop playerName deckCount discardCount prizeCount color =
     let
         deckBin =
             div
@@ -4543,8 +4753,8 @@ viewPlayerPiles prizesOnTop deckCount discardCount prizeCount color =
                 , style "gap" "0.35rem"
                 , style "flex-shrink" "0"
                 ]
-                [ viewPileStack "Deck" deckCount "#bfdbfe" "#1e40af"
-                , viewPileStack "Bin" discardCount "#718096" "white"
+                [ viewPileStack Nothing "Deck" deckCount "#bfdbfe" "#1e40af"
+                , viewPileStack (Just (DiscardClicked playerName)) "Bin" discardCount "#718096" "white"
                 ]
 
         prize =
@@ -5718,6 +5928,35 @@ view model =
             ]
 
         , case model of
+            Loaded _ replay si gi (Just (ShowingDiscard player inner)) cache _ ->
+                let
+                    cards =
+                        case replay.players of
+                            Just players ->
+                                let
+                                    discard =
+                                        computeDiscard players replay si gi
+                                in
+                                if player == players.red then
+                                    discard.red
+
+                                else
+                                    discard.blue
+
+                            Nothing ->
+                                []
+                in
+                div []
+                    (viewDiscardModal cache player cards
+                        :: (case inner of
+                                Just innerPopup ->
+                                    [ viewCardPopup innerPopup ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
+
             Loaded _ _ _ _ (Just popup) _ _ ->
                 viewCardPopup popup
 
@@ -6585,6 +6824,212 @@ viewSegment seg =
                 [ text name ]
 
 
+{-| Which discard-pile section a card belongs in: 0 Pokémon, 1 Trainer, 2 Energy.
+Uses the cached API category; for a card that isn't cached yet it falls back to
+the name (Energy) and otherwise assumes Pokémon. -}
+discardKind : Dict String CardData -> Action.CardRef -> Int
+discardKind cache card =
+    let
+        byName =
+            if String.contains "energy" (String.toLower card.name) then
+                2
+
+            else
+                0
+    in
+    case Dict.get card.id cache |> Maybe.andThen .category of
+        Just category ->
+            case String.toLower category of
+                "pokemon" ->
+                    0
+
+                "trainer" ->
+                    1
+
+                "energy" ->
+                    2
+
+                _ ->
+                    byName
+
+        Nothing ->
+            byName
+
+
+{-| Group a discard pile by card id, keeping first-appearance order. -}
+groupDiscard : List Action.CardRef -> List ( Action.CardRef, Int )
+groupDiscard cards =
+    List.foldl
+        (\card acc ->
+            if List.any (\( c, _ ) -> c.id == card.id) acc then
+                List.map
+                    (\( c, n ) ->
+                        if c.id == card.id then
+                            ( c, n + 1 )
+
+                        else
+                            ( c, n )
+                    )
+                    acc
+
+            else
+                acc ++ [ ( card, 1 ) ]
+        )
+        []
+        cards
+
+
+viewDiscardModal : Dict String CardData -> String -> List Action.CardRef -> Html Msg
+viewDiscardModal cache playerName cards =
+    let
+        tileW =
+            "96px"
+
+        tileH =
+            "134px"
+
+        viewTile ( card, count ) =
+            let
+                tileStyles =
+                    [ style "width" "100%"
+                    , style "height" "100%"
+                    , style "border-radius" "5px"
+                    , style "box-sizing" "border-box"
+                    ]
+            in
+            div
+                [ style "position" "relative"
+                , style "width" tileW
+                , style "height" tileH
+                , style "flex-shrink" "0"
+                , style "cursor" "pointer"
+                , onClick (DiscardCardClicked card.id card.name)
+                ]
+                ([ case cachedImageUrl cache card of
+                    Just u ->
+                        div
+                            (tileStyles
+                                ++ [ style "background-image" ("url('" ++ u ++ "/low.webp')")
+                                   , style "background-size" "cover"
+                                   , style "background-position" "center"
+                                   , style "background-color" "#e2e8f0"
+                                   ]
+                            )
+                            []
+
+                    Nothing ->
+                        viewNoImageCard tileStyles card.name
+                 ]
+                    ++ (if count > 1 then
+                            [ div
+                                [ style "position" "absolute"
+                                , style "top" "-6px"
+                                , style "right" "-6px"
+                                , style "min-width" "24px"
+                                , style "height" "24px"
+                                , style "padding" "0 4px"
+                                , style "box-sizing" "border-box"
+                                , style "border-radius" "12px"
+                                , style "background" "#1a202c"
+                                , style "color" "white"
+                                , style "border" "1.5px solid rgba(255,255,255,0.85)"
+                                , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
+                                , style "font-size" "0.75rem"
+                                , style "font-weight" "700"
+                                , style "display" "flex"
+                                , style "align-items" "center"
+                                , style "justify-content" "center"
+                                , style "pointer-events" "none"
+                                ]
+                                [ text (String.fromInt count) ]
+                            ]
+
+                        else
+                            []
+                       )
+                )
+
+        grouped =
+            groupDiscard cards
+
+        viewSection ( title, kind ) =
+            case List.filter (\( c, _ ) -> discardKind cache c == kind) grouped of
+                [] ->
+                    Nothing
+
+                entries ->
+                    Just
+                        (div []
+                            [ div
+                                [ style "font-size" "0.7rem"
+                                , style "font-weight" "700"
+                                , style "letter-spacing" "0.05em"
+                                , style "text-transform" "uppercase"
+                                , style "color" "#718096"
+                                , style "margin-bottom" "0.5rem"
+                                ]
+                                [ text (title ++ " (" ++ String.fromInt (List.sum (List.map Tuple.second entries)) ++ ")") ]
+                            , div
+                                [ style "display" "flex"
+                                , style "flex-wrap" "wrap"
+                                , style "gap" "14px"
+                                ]
+                                (List.map viewTile entries)
+                            ]
+                        )
+    in
+    div
+        [ style "position" "fixed"
+        , style "inset" "0"
+        , style "z-index" "1000"
+        , style "display" "flex"
+        , style "align-items" "center"
+        , style "justify-content" "center"
+        ]
+        [ div
+            [ onClick CloseCard
+            , style "position" "absolute"
+            , style "inset" "0"
+            , style "background" "rgba(0,0,0,0.6)"
+            , style "cursor" "pointer"
+            ]
+            []
+        , div
+            [ style "position" "relative"
+            , style "background" "white"
+            , style "border-radius" "8px"
+            , style "padding" "1rem 1.25rem"
+            , style "width" "min(90vw, 760px)"
+            , style "max-height" "80vh"
+            , style "display" "flex"
+            , style "flex-direction" "column"
+            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+            ]
+            [ div
+                [ style "font-weight" "700"
+                , style "color" "#2d3748"
+                , style "margin-bottom" "0.75rem"
+                , style "flex-shrink" "0"
+                ]
+                [ text (playerName ++ "'s discard pile (" ++ String.fromInt (List.length cards) ++ ")") ]
+            , if List.isEmpty cards then
+                div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text "No cards in the discard pile." ]
+
+              else
+                div
+                    [ style "display" "flex"
+                    , style "flex-direction" "column"
+                    , style "gap" "1rem"
+                    , style "overflow-y" "auto"
+                    , style "padding" "8px 8px 4px 4px"
+                    ]
+                    (List.filterMap viewSection
+                        [ ( "Pokémon", 0 ), ( "Trainer", 1 ), ( "Energy", 2 ) ]
+                    )
+            ]
+        ]
+
+
 viewCardPopup : CardPopup -> Html Msg
 viewCardPopup popup =
     div
@@ -6646,6 +7091,10 @@ viewCardPopup popup =
 
             ShowingDamageInfo info ->
                 viewDamageDetail info
+
+            -- Rendered by viewDiscardModal instead (needs the discard contents).
+            ShowingDiscard _ _ ->
+                text ""
         ]
 
 

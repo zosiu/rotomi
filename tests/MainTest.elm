@@ -4,7 +4,7 @@ import Dict
 import Expect
 import Http
 import Action exposing (CardRef)
-import Main exposing (CardData, CardPopup(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, InstanceState, AttachmentState, ConditionState, applyGroupToHand, applyGroupToPiles, applyGroupToBench, applyGroupToInstances, applyGroupToAttachments, applyGroupToConditions, correctGroupPlayers, emptyInstances, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, firstInstance, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Main exposing (CardData, CardPopup(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, InstanceState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, discardKind, emptyDiscard, applyGroupToHand, applyGroupToPiles, applyGroupToBench, applyGroupToInstances, applyGroupToAttachments, applyGroupToConditions, correctGroupPlayers, emptyInstances, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, firstInstance, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
 import Replay exposing (ReplayLine(..), Section(..))
 import Test exposing (Test, describe, test)
 
@@ -1467,6 +1467,196 @@ suite =
                     in
                     activeItems |> Expect.equal [ { id = "mee_8", name = "Basic Metal Energy" } ]
             ]
+        , describe "discard modal popups"
+            [ test "DiscardClicked opens the discard modal for that player" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+                    in
+                    update (DiscardClicked "A") (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx)
+            , test "clicking a cached card in the discard modal shows the big card inside the modal" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        cache =
+                            Dict.fromList [ ( "sv04_160", cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160" ) ]
+                    in
+                    update (DiscardCardClicked "sv04_160" "Foo") (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) cache ctx)
+                        |> Tuple.first
+                        |> Expect.equal
+                            (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (ShowingCard "sv04_160" (cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160"))))) cache ctx)
+            , test "CloseCard on a card opened from the discard modal returns to the modal, then closes it" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        open =
+                            Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (CardNotFound "x")))) Dict.empty ctx
+
+                        modalOnly =
+                            update CloseCard open |> Tuple.first
+                    in
+                    ( modalOnly
+                    , update CloseCard modalOnly |> Tuple.first
+                    )
+                        |> Expect.equal
+                            ( Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx
+                            , Loaded "url" replay 0 0 Nothing Dict.empty ctx
+                            )
+            , test "Escape closes the open popup, one layer at a time" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        stacked =
+                            Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (CardNotFound "x")))) Dict.empty ctx
+
+                        afterFirst =
+                            update (KeyDown "Escape") stacked |> Tuple.first
+                    in
+                    ( afterFirst, update (KeyDown "Escape") afterFirst |> Tuple.first )
+                        |> Expect.equal
+                            ( Loaded "url" replay 0 0 (Just (ShowingDiscard "A" Nothing)) Dict.empty ctx
+                            , Loaded "url" replay 0 0 Nothing Dict.empty ctx
+                            )
+            , test "Escape closes a plain card popup" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+                    in
+                    update (KeyDown "Escape") (Loaded "url" replay 0 0 (Just (CardNotFound "x")) Dict.empty ctx)
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
+            , test "a fetched card image resolves inside the discard modal's card popup" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        ctx =
+                            { flipOpponent = True, debug = False }
+
+                        json =
+                            "{\"id\":\"swsh1-1\",\"image\":\"https://assets.tcgdex.net/en/swsh/swsh1/1\"}"
+                    in
+                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (FetchingCard "swsh1-1" "Foo")))) Dict.empty ctx)
+                        |> Tuple.first
+                        |> Expect.equal
+                            (Loaded "url" replay 0 0 (Just (ShowingDiscard "A" (Just (ShowingCard "swsh1-1" (cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1"))))) (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) ctx)
+            ]
+        , describe "discard sections"
+            [ test "discardKind uses the cached category, ignoring the name" <|
+                \_ ->
+                    let
+                        withCategory cat =
+                            Dict.fromList [ ( "x_1", { imageUrl = Nothing, attacks = [], abilities = [], category = Just cat, name = Nothing } ) ]
+
+                        card =
+                            { id = "x_1", name = "Energy Recycler" }
+                    in
+                    ( discardKind (withCategory "Pokemon") card
+                    , discardKind (withCategory "Trainer") card
+                    , discardKind (withCategory "Energy") card
+                    )
+                        |> Expect.equal ( 0, 1, 2 )
+            , test "discardKind falls back to the name when the card isn't cached" <|
+                \_ ->
+                    ( discardKind Dict.empty { id = "a_1", name = "Basic Metal Energy" }
+                    , discardKind Dict.empty { id = "a_2", name = "Dragapult ex" }
+                    )
+                        |> Expect.equal ( 2, 0 )
+            ]
+        , describe "discard pile contents"
+            [ test "PlayedTrainer puts the trainer card in that player's discard" <|
+                \_ ->
+                    finalDiscard [ TopLine "A played (aaa_1) Boss's Orders." ]
+                        |> Expect.equal { red = [ { id = "aaa_1", name = "Boss's Orders" } ], blue = [] }
+            , test "KnockedOut puts the knocked out pokemon in its owner's discard" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                        , TopLine "B's (bbb_1) Bar used Tackle on A's (aaa_1) Foo for 200 damage."
+                        , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                        ]
+                        |> Expect.equal { red = [ { id = "aaa_1", name = "Foo" } ], blue = [] }
+            , test "NCardsDiscardedFrom adds the bullet cards to the pokemon owner's discard" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                        , TopLine "B's (bbb_1) Bar used Tackle on A's (aaa_1) Foo for 200 damage."
+                        , TopLine "A's (aaa_1) Foo was Knocked Out!"
+                        , DetailLine "2 cards were discarded from A's (aaa_1) Foo."
+                        , BulletLine "(mee_8) Basic Metal Energy, (aaa_0) Pre Foo"
+                        ]
+                        |> .red
+                        |> List.map .name
+                        |> Expect.equal [ "Foo", "Basic Metal Energy", "Pre Foo" ]
+            , test "Discarded with a card list adds the listed cards to that player's discard" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "B played (bbb_1) Ultra Ball."
+                        , DetailLine "B discarded 2 cards."
+                        , BulletLine "(ccc_1) Dunsparce, (ccc_2) Yveltal"
+                        ]
+                        |> .blue
+                        |> List.map .name
+                        |> Expect.equal [ "Ultra Ball", "Dunsparce", "Yveltal" ]
+            , test "MovedToHand removes the retrieved card from the discard pile" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "A played (aaa_1) Boss's Orders."
+                        , TopLine "A played (aaa_2) Night Stretcher."
+                        , DetailLine "A moved A's (aaa_1) Boss's Orders to their hand."
+                        ]
+                        |> .red
+                        |> List.map .name
+                        |> Expect.equal [ "Night Stretcher" ]
+            , test "MovedToHand for a card that isn't in the discard (a bounced pokemon) leaves it unchanged" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "A played (aaa_2) Night Stretcher."
+                        , DetailLine "A moved A's (aaa_5) Meowth ex to their hand."
+                        ]
+                        |> .red
+                        |> List.map .name
+                        |> Expect.equal [ "Night Stretcher" ]
+            , test "Energy Recycler removes the shuffled cards from the discard pile" <|
+                \_ ->
+                    finalDiscard
+                        [ TopLine "A played (bbb_1) Ultra Ball."
+                        , DetailLine "A discarded 2 cards."
+                        , BulletLine "(mee_8) Basic Metal Energy, (mee_8) Basic Metal Energy"
+                        , TopLine "A played (aaa_9) Energy Recycler."
+                        , DetailLine "A shuffled 2 cards into their deck."
+                        , BulletLine "(mee_8) Basic Metal Energy, (mee_8) Basic Metal Energy"
+                        ]
+                        |> .red
+                        |> List.map .name
+                        |> Expect.equal [ "Ultra Ball", "Energy Recycler" ]
+            ]
         , describe "special conditions (regression)"
             [ test "ConditionApplied sets a condition on the Active instance" <|
                 \_ ->
@@ -1599,6 +1789,27 @@ finalAttachments lines =
                 ( newInstState, applyGroupToAttachments instState newInstState corrected atts )
             )
             ( emptyInstances, emptyAttachments )
+
+
+{-| Run replay lines through the same correction + group pipeline the app uses
+and return the resulting discard pile contents. -}
+finalDiscard : List Replay.ReplayLine -> DiscardState
+finalDiscard lines =
+    let
+        players =
+            { red = "A", blue = "B" }
+    in
+    Action.groupLines lines
+        |> List.foldl
+            (\group ( instState, discard ) ->
+                let
+                    corrected =
+                        correctGroupPlayers players instState group
+                in
+                ( applyGroupToInstances corrected instState, applyGroupToDiscard players.red discard corrected )
+            )
+            ( emptyInstances, emptyDiscard )
+        |> Tuple.second
 
 
 {-| Same pipeline as finalAttachments, but for special-condition tracking. -}

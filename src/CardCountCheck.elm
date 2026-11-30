@@ -8,6 +8,7 @@ import Main
         ( ActiveState
         , AttachmentState
         , BenchState
+        , DiscardState
         , HandState
         , InstanceId
         , InstanceState
@@ -16,6 +17,7 @@ import Main
         , applyGroupToActive
         , applyGroupToAttachments
         , applyGroupToBench
+        , applyGroupToDiscard
         , applyGroupToHand
         , applyGroupToInstances
         , applyGroupToPiles
@@ -24,6 +26,7 @@ import Main
         , emptyActive
         , emptyAttachments
         , emptyBench
+        , emptyDiscard
         , emptyHand
         , emptyInstances
         , emptyPiles
@@ -71,6 +74,7 @@ type alias GameState =
     , instances : InstanceState
     , attachments : AttachmentState
     , evolution : EvolutionState
+    , discard : DiscardState
     }
 
 
@@ -100,6 +104,7 @@ initialState =
     , instances = emptyInstances
     , attachments = emptyAttachments
     , evolution = emptyEvolution
+    , discard = emptyDiscard
     }
 
 
@@ -370,6 +375,7 @@ stepGroup red isSetup group gs =
     , instances = newInstances
     , attachments = applyGroupToAttachments gs.instances newInstances group gs.attachments
     , evolution = applyGroupToEvolution red gs.instances gs.evolution group
+    , discard = applyGroupToDiscard red gs.discard group
     }
 
 
@@ -852,10 +858,30 @@ checkGroups red blue groups =
                 blueBD =
                     breakdownForBlue red blue newGs
 
+                -- The discard pile is tracked twice (a count in piles, the actual
+                -- cards in discard); they must agree.
+                discardMismatch =
+                    List.length newGs.discard.red /= newGs.piles.discardRed || List.length newGs.discard.blue /= newGs.piles.discardBlue
+
+                discardWarning =
+                    if discardMismatch then
+                        [ "  ⚠  discard cards vs count mismatch: red list="
+                            ++ String.fromInt (List.length newGs.discard.red)
+                            ++ " count="
+                            ++ String.fromInt newGs.piles.discardRed
+                            ++ ", blue list="
+                            ++ String.fromInt (List.length newGs.discard.blue)
+                            ++ " count="
+                            ++ String.fromInt newGs.piles.discardBlue
+                        ]
+
+                    else
+                        []
+
                 allWarns =
-                    warns ++ newWarnings
+                    warns ++ newWarnings ++ discardWarning
             in
-            if redBD.total /= 60 || blueBD.total /= 60 then
+            if redBD.total /= 60 || blueBD.total /= 60 || discardMismatch then
                 Err
                     { sectionIndex = indexed.sectionIndex
                     , groupIndex = indexed.groupIndex

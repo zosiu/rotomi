@@ -7163,6 +7163,7 @@ var $author$project$CardCountCheck$foldUntilError = F3(
 var $author$project$Main$emptyActive = {blue: $elm$core$Maybe$Nothing, red: $elm$core$Maybe$Nothing};
 var $author$project$Main$emptyAttachments = _List_Nil;
 var $author$project$Main$emptyBench = {blue: _List_Nil, red: _List_Nil};
+var $author$project$Main$emptyDiscard = {blue: _List_Nil, red: _List_Nil};
 var $elm$core$Set$Set_elm_builtin = function (a) {
 	return {$: 'Set_elm_builtin', a: a};
 };
@@ -7170,7 +7171,7 @@ var $elm$core$Set$empty = $elm$core$Set$Set_elm_builtin($elm$core$Dict$empty);
 var $author$project$CardCountCheck$emptyEvolution = {blue: $elm$core$Dict$empty, preEvoIds: $elm$core$Set$empty, red: $elm$core$Dict$empty};
 var $author$project$Main$emptyHand = {blue: _List_Nil, red: _List_Nil};
 var $author$project$Main$emptyPiles = {deckBlue: 60, deckRed: 60, discardBlue: 0, discardRed: 0, prizesBlue: 0, prizesRed: 0};
-var $author$project$CardCountCheck$initialState = {active: $author$project$Main$emptyActive, attachments: $author$project$Main$emptyAttachments, bench: $author$project$Main$emptyBench, evolution: $author$project$CardCountCheck$emptyEvolution, hand: $author$project$Main$emptyHand, instances: $author$project$Main$emptyInstances, piles: $author$project$Main$emptyPiles, stadium: $elm$core$Maybe$Nothing};
+var $author$project$CardCountCheck$initialState = {active: $author$project$Main$emptyActive, attachments: $author$project$Main$emptyAttachments, bench: $author$project$Main$emptyBench, discard: $author$project$Main$emptyDiscard, evolution: $author$project$CardCountCheck$emptyEvolution, hand: $author$project$Main$emptyHand, instances: $author$project$Main$emptyInstances, piles: $author$project$Main$emptyPiles, stadium: $elm$core$Maybe$Nothing};
 var $author$project$Main$setActive = F4(
 	function (red, player, card, active) {
 		return _Utils_eq(player, red) ? _Utils_update(
@@ -8138,6 +8139,174 @@ var $author$project$Main$applyGroupToBench = F4(
 			bench1,
 			group.details);
 	});
+var $author$project$Main$discardAdd = F4(
+	function (red, player, cards, state) {
+		return _Utils_eq(player, red) ? _Utils_update(
+			state,
+			{
+				red: _Utils_ap(state.red, cards)
+			}) : _Utils_update(
+			state,
+			{
+				blue: _Utils_ap(state.blue, cards)
+			});
+	});
+var $author$project$Main$discardRemove = F4(
+	function (red, player, cards, state) {
+		var removeAll = function (pile) {
+			return A3(
+				$elm$core$List$foldl,
+				F2(
+					function (c, acc) {
+						return A2($author$project$Main$removeFirstById, c.id, acc);
+					}),
+				pile,
+				cards);
+		};
+		return _Utils_eq(player, red) ? _Utils_update(
+			state,
+			{
+				red: removeAll(state.red)
+			}) : _Utils_update(
+			state,
+			{
+				blue: removeAll(state.blue)
+			});
+	});
+var $author$project$Main$applyActionToDiscard = F4(
+	function (red, bulletCards, action, state) {
+		switch (action.$) {
+			case 'PlayedTrainer':
+				var player = action.a.player;
+				var card = action.a.card;
+				return A4(
+					$author$project$Main$discardAdd,
+					red,
+					player,
+					_List_fromArray(
+						[card]),
+					state);
+			case 'CardDiscardedFrom':
+				var card = action.a.card;
+				var pokemon = action.a.pokemon;
+				return A4(
+					$author$project$Main$discardAdd,
+					red,
+					pokemon.player,
+					_List_fromArray(
+						[card]),
+					state);
+			case 'NCardsDiscardedFrom':
+				var pokemon = action.a.pokemon;
+				return A4($author$project$Main$discardAdd, red, pokemon.player, bulletCards, state);
+			case 'Discarded':
+				var player = action.a.player;
+				return A4($author$project$Main$discardAdd, red, player, bulletCards, state);
+			case 'DiscardedCard':
+				var player = action.a.player;
+				var card = action.a.card;
+				return A4(
+					$author$project$Main$discardAdd,
+					red,
+					player,
+					_List_fromArray(
+						[card]),
+					state);
+			case 'KnockedOut':
+				var pokemon = action.a.pokemon;
+				return A4(
+					$author$project$Main$discardAdd,
+					red,
+					pokemon.player,
+					_List_fromArray(
+						[pokemon.card]),
+					state);
+			case 'MovedToHand':
+				var player = action.a.player;
+				var card = action.a.card;
+				if (card.$ === 'Just') {
+					var c = card.a;
+					return A4(
+						$author$project$Main$discardRemove,
+						red,
+						player,
+						_List_fromArray(
+							[c]),
+						state);
+				} else {
+					return A4($author$project$Main$discardRemove, red, player, bulletCards, state);
+				}
+			case 'MovedToDiscard':
+				var owner = action.a.owner;
+				return A4($author$project$Main$discardAdd, red, owner, bulletCards, state);
+			default:
+				return state;
+		}
+	});
+var $elm$core$List$concatMap = F2(
+	function (f, list) {
+		return $elm$core$List$concat(
+			A2($elm$core$List$map, f, list));
+	});
+var $author$project$Main$bulletCardRefs = function (bullets) {
+	return A2(
+		$elm$core$List$concatMap,
+		function (b) {
+			var _v0 = b.action;
+			if (_v0.$ === 'CardList') {
+				var cards = _v0.a;
+				return cards;
+			} else {
+				return _List_Nil;
+			}
+		},
+		bullets);
+};
+var $author$project$Main$isDiscardShuffleGroup = function (group) {
+	var _v0 = group.action;
+	if (_v0.$ === 'PlayedTrainer') {
+		var card = _v0.a.card;
+		return card.name === 'Energy Recycler';
+	} else {
+		return false;
+	}
+};
+var $author$project$Main$applyGroupToDiscard = F3(
+	function (red, discard, group) {
+		var d1 = $author$project$Main$isPokemonAbilityGroup(group) ? discard : A4($author$project$Main$applyActionToDiscard, red, _List_Nil, group.action, discard);
+		return A3(
+			$elm$core$List$foldl,
+			F2(
+				function (detail, d) {
+					var cards = $author$project$Main$bulletCardRefs(detail.bullets);
+					var d2 = A4($author$project$Main$applyActionToDiscard, red, cards, detail.action, d);
+					if ($author$project$Main$isDiscardShuffleGroup(group)) {
+						var _v0 = detail.action;
+						if (_v0.$ === 'ShuffledInto') {
+							var player = _v0.a.player;
+							var card = _v0.a.card;
+							if (card.$ === 'Just') {
+								var c = card.a;
+								return A4(
+									$author$project$Main$discardRemove,
+									red,
+									player,
+									_List_fromArray(
+										[c]),
+									d2);
+							} else {
+								return A4($author$project$Main$discardRemove, red, player, cards, d2);
+							}
+						} else {
+							return d2;
+						}
+					} else {
+						return d2;
+					}
+				}),
+			d1,
+			group.details);
+	});
 var $elm$core$Set$insert = F2(
 	function (key, _v0) {
 		var dict = _v0.a;
@@ -8272,11 +8441,6 @@ var $author$project$CardCountCheck$applyActionToEvolution = F4(
 			default:
 				return evo;
 		}
-	});
-var $elm$core$List$concatMap = F2(
-	function (f, list) {
-		return $elm$core$List$concat(
-			A2($elm$core$List$map, f, list));
 	});
 var $author$project$CardCountCheck$applyNCardsDiscardedToEvolution = F5(
 	function (red, preInstances, pokemon, bullets, evo) {
@@ -8867,15 +9031,6 @@ var $author$project$Main$applyTopAction = F3(
 				return hand;
 		}
 	});
-var $author$project$Main$isDiscardShuffleGroup = function (group) {
-	var _v0 = group.action;
-	if (_v0.$ === 'PlayedTrainer') {
-		var card = _v0.a.card;
-		return card.name === 'Energy Recycler';
-	} else {
-		return false;
-	}
-};
 var $elm$core$List$member = F2(
 	function (x, xs) {
 		return A2(
@@ -9194,6 +9349,7 @@ var $author$project$CardCountCheck$stepGroup = F4(
 			active: A3($author$project$Main$applyGroupToActive, red, gs.active, group),
 			attachments: A4($author$project$Main$applyGroupToAttachments, gs.instances, newInstances, group, gs.attachments),
 			bench: A4($author$project$Main$applyGroupToBench, red, gs.active, gs.bench, group),
+			discard: A3($author$project$Main$applyGroupToDiscard, red, gs.discard, group),
 			evolution: A4($author$project$CardCountCheck$applyGroupToEvolution, red, gs.instances, gs.evolution, group),
 			hand: A3($author$project$Main$applyGroupToHand, red, gs.hand, group),
 			instances: newInstances,
@@ -9219,9 +9375,22 @@ var $author$project$CardCountCheck$checkGroups = F3(
 						{group: correctedGroup});
 					var newGs = A4($author$project$CardCountCheck$stepGroup, red, correctedIndexed.isSetup, correctedIndexed.group, gs);
 					var blueBD = A3($author$project$CardCountCheck$breakdownForBlue, red, blue, newGs);
+					var discardMismatch = (!_Utils_eq(
+						$elm$core$List$length(newGs.discard.red),
+						newGs.piles.discardRed)) || (!_Utils_eq(
+						$elm$core$List$length(newGs.discard.blue),
+						newGs.piles.discardBlue));
+					var discardWarning = discardMismatch ? _List_fromArray(
+						[
+							'  ⚠  discard cards vs count mismatch: red list=' + ($elm$core$String$fromInt(
+							$elm$core$List$length(newGs.discard.red)) + (' count=' + ($elm$core$String$fromInt(newGs.piles.discardRed) + (', blue list=' + ($elm$core$String$fromInt(
+							$elm$core$List$length(newGs.discard.blue)) + (' count=' + $elm$core$String$fromInt(newGs.piles.discardBlue)))))))
+						]) : _List_Nil;
 					var redBD = A2($author$project$CardCountCheck$breakdownForRed, red, newGs);
-					var allWarns = _Utils_ap(warns, newWarnings);
-					return ((redBD.total !== 60) || (blueBD.total !== 60)) ? $elm$core$Result$Err(
+					var allWarns = _Utils_ap(
+						warns,
+						_Utils_ap(newWarnings, discardWarning));
+					return ((redBD.total !== 60) || ((blueBD.total !== 60) || discardMismatch)) ? $elm$core$Result$Err(
 						{
 							blueBreakdown: blueBD,
 							blueDuplicates: A2($author$project$CardCountCheck$duplicatesOnBoard, gs.bench.blue, gs.active.blue),
