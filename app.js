@@ -16300,9 +16300,6 @@ var $author$project$Main$lookupConditions = F2(
 			_List_Nil,
 			A2($elm$core$Dict$get, iid, state));
 	});
-var $author$project$Main$conditionRotationDeg = function (conditions) {
-	return A2($elm$core$List$member, 'Confused', conditions) ? 180 : (A2($elm$core$List$member, 'Asleep', conditions) ? (-90) : (A2($elm$core$List$member, 'Paralyzed', conditions) ? 90 : 0));
-};
 var $author$project$Main$isEnergyAttachment = F2(
 	function (cache, item) {
 		var _v0 = A2($elm$core$Dict$get, item.U, cache);
@@ -16523,7 +16520,7 @@ var $author$project$Main$viewAttachmentRect = F2(
 	});
 var $author$project$Main$viewBenchCard = F6(
 	function (upsideDown, cache, cardAttachments, hpDamage, conditions, card) {
-		var totalRotationDeg = (upsideDown ? 180 : 0) + $author$project$Main$conditionRotationDeg(conditions);
+		var totalRotationDeg = upsideDown ? 180 : 0;
 		var rotStyles = (!totalRotationDeg) ? _List_Nil : _List_fromArray(
 			[
 				A2(
@@ -16717,49 +16714,68 @@ var $author$project$Main$viewBenchCard = F6(
 			$elm$core$Basics$identity,
 			_List_fromArray(
 				[
+					A2($elm$core$List$member, 'Asleep', conditions) ? $elm$core$Maybe$Just(
+					_Utils_Tuple3('zZ', '#3182ce', '0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)')) : $elm$core$Maybe$Nothing,
+					A2($elm$core$List$member, 'Confused', conditions) ? $elm$core$Maybe$Just(
+					_Utils_Tuple3('?', '#805ad5', '0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)')) : $elm$core$Maybe$Nothing,
+					A2($elm$core$List$member, 'Paralyzed', conditions) ? $elm$core$Maybe$Just(
+					_Utils_Tuple3('⚡', '#ecc94b', '0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)')) : $elm$core$Maybe$Nothing,
 					A2($elm$core$List$member, 'Burned', conditions) ? $elm$core$Maybe$Just(
-					_Utils_Tuple2('🔥', '#5a1010')) : $elm$core$Maybe$Nothing,
+					_Utils_Tuple3('🔥', '#a82222', '0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)')) : $elm$core$Maybe$Nothing,
 					A2($elm$core$List$member, 'Poisoned', conditions) ? $elm$core$Maybe$Just(
-					_Utils_Tuple2('☠️', '#805ad5')) : $elm$core$Maybe$Nothing
+					_Utils_Tuple3('☠️', '#2f855a', '0 0 2px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.85)')) : $elm$core$Maybe$Nothing
 				]));
-		var statusOverlay = A2(
-			$elm$core$List$indexedMap,
-			F2(
-				function (i, _v0) {
-					var emoji = _v0.a;
-					var color = _v0.b;
-					return A2(
-						$elm$html$Html$div,
-						_Utils_ap(
+		var statusOverlay = $elm$core$List$isEmpty(statusTokens) ? _List_Nil : _List_fromArray(
+			[
+				A2(
+				$elm$html$Html$div,
+				_List_fromArray(
+					[
+						A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
+						A2($elm$html$Html$Attributes$style, 'top', 'calc(25% + 32px)'),
+						A2($elm$html$Html$Attributes$style, 'right', '2px'),
+						A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+						A2($elm$html$Html$Attributes$style, 'flex-direction', 'row'),
+						A2($elm$html$Html$Attributes$style, 'justify-content', 'flex-end'),
+						A2($elm$html$Html$Attributes$style, 'gap', '2px')
+					]),
+				A2(
+					$elm$core$List$map,
+					function (_v0) {
+						var emoji = _v0.a;
+						var color = _v0.b;
+						var glow = _v0.c;
+						return A2(
+							$elm$html$Html$div,
+							_Utils_ap(
+								_List_fromArray(
+									[
+										A2($elm$html$Html$Attributes$style, 'background', color),
+										A2($elm$html$Html$Attributes$style, 'color', 'white'),
+										A2($elm$html$Html$Attributes$style, 'border-radius', '50%'),
+										A2($elm$html$Html$Attributes$style, 'width', '28px'),
+										A2($elm$html$Html$Attributes$style, 'height', '28px'),
+										A2($elm$html$Html$Attributes$style, 'flex-shrink', '0'),
+										A2($elm$html$Html$Attributes$style, 'overflow', 'hidden'),
+										A2($elm$html$Html$Attributes$style, 'box-sizing', 'border-box'),
+										A2($elm$html$Html$Attributes$style, 'font-size', '0.9rem'),
+										A2($elm$html$Html$Attributes$style, 'font-weight', '800'),
+										A2($elm$html$Html$Attributes$style, 'text-shadow', glow),
+										A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+										A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
+										A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
+										A2($elm$html$Html$Attributes$style, 'pointer-events', 'none'),
+										A2($elm$html$Html$Attributes$style, 'border', '1.5px solid rgba(255,255,255,0.85)'),
+										A2($elm$html$Html$Attributes$style, 'box-shadow', '0 1px 3px rgba(0,0,0,0.35)')
+									]),
+								counterRotate),
 							_List_fromArray(
 								[
-									A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
-									A2(
-									$elm$html$Html$Attributes$style,
-									'top',
-									'calc(25% + ' + ($elm$core$String$fromInt(32 * (i + 1)) + 'px)')),
-									A2($elm$html$Html$Attributes$style, 'right', '2px'),
-									A2($elm$html$Html$Attributes$style, 'background', color),
-									A2($elm$html$Html$Attributes$style, 'color', 'white'),
-									A2($elm$html$Html$Attributes$style, 'border-radius', '50%'),
-									A2($elm$html$Html$Attributes$style, 'width', '28px'),
-									A2($elm$html$Html$Attributes$style, 'height', '28px'),
-									A2($elm$html$Html$Attributes$style, 'font-size', '0.9rem'),
-									A2($elm$html$Html$Attributes$style, 'display', 'flex'),
-									A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
-									A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
-									A2($elm$html$Html$Attributes$style, 'pointer-events', 'none'),
-									A2($elm$html$Html$Attributes$style, 'flex-shrink', '0'),
-									A2($elm$html$Html$Attributes$style, 'border', '1.5px solid rgba(255,255,255,0.85)'),
-									A2($elm$html$Html$Attributes$style, 'box-shadow', '0 1px 3px rgba(0,0,0,0.35)')
-								]),
-							counterRotate),
-						_List_fromArray(
-							[
-								$elm$html$Html$text(emoji)
-							]));
-				}),
-			statusTokens);
+									$elm$html$Html$text(emoji)
+								]));
+					},
+					statusTokens))
+			]);
 		var damageOverlay = (hpDamage > 0) ? _List_fromArray(
 			[
 				A2(
@@ -16775,6 +16791,7 @@ var $author$project$Main$viewBenchCard = F6(
 							A2($elm$html$Html$Attributes$style, 'border-radius', '50%'),
 							A2($elm$html$Html$Attributes$style, 'width', '28px'),
 							A2($elm$html$Html$Attributes$style, 'height', '28px'),
+							A2($elm$html$Html$Attributes$style, 'box-sizing', 'border-box'),
 							A2($elm$html$Html$Attributes$style, 'font-size', '0.65rem'),
 							A2($elm$html$Html$Attributes$style, 'font-weight', '700'),
 							A2($elm$html$Html$Attributes$style, 'display', 'flex'),
