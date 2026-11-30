@@ -1325,28 +1325,28 @@ basicEnergyImageUrl apiName =
     in
     case key of
         "Grass Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F1.png"
+            Just "energy/uen23-1.png"
 
         "Water Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F3.png"
+            Just "energy/uen23-3.png"
 
         "Fire Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F2.png"
+            Just "energy/uen23-2.png"
 
         "Lightning Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F4.png"
+            Just "energy/uen23-4.png"
 
         "Fighting Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F6.png"
+            Just "energy/uen23-6.png"
 
         "Psychic Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F5.png"
+            Just "energy/uen23-5.png"
 
         "Darkness Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F7.png"
+            Just "energy/uen23-7.png"
 
         "Metal Energy" ->
-            Just "https://static.dextcg.com/cards/uen23%2F8.png"
+            Just "energy/uen23-8.png"
 
         _ ->
             Nothing

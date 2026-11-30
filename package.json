@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "elm-live src/Main.elm --open -- --output=app.js",
-    "build": "elm make src/Main.elm --optimize --output=dist/app.js && cp index.html dist/index.html && cp url-params.js dist/url-params.js",
+    "build": "elm make src/Main.elm --optimize --output=dist/app.js && cp index.html dist/index.html && cp url-params.js dist/url-params.js && cp -R energy dist/energy",
     "test": "elm-test && node --test scripts/url-params.test.js",
     "test:watch": "elm-test --watch",
     "format": "elm-format src/ tests/ --yes",
