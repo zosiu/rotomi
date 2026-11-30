@@ -15,7 +15,7 @@ suite =
                     parseAction "NoxFoxEX's (svbsp_149) Pecharunt was Knocked Out!"
                         |> Expect.equal
                             (KnockedOut
-                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" } }
+                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" }, instance = Nothing }
                                 }
                             )
             , test "parses knocked out with multi-word name" <|
@@ -23,7 +23,7 @@ suite =
                     parseAction "zosiu's (me1_163) Mega Latias ex was Knocked Out!"
                         |> Expect.equal
                             (KnockedOut
-                                { pokemon = { player = "zosiu", card = { id = "me1_163", name = "Mega Latias ex" } }
+                                { pokemon = { player = "zosiu", card = { id = "me1_163", name = "Mega Latias ex" }, instance = Nothing }
                                 }
                             )
             ]
@@ -43,11 +43,11 @@ suite =
                     parseAction "NoxFoxEX's (me1_163) Mega Latias ex used Strafe on zosiu's (me2_56) Mega Gengar ex for 80 damage."
                         |> Expect.equal
                             (UsedAttack
-                                { attacker = { player = "NoxFoxEX", card = { id = "me1_163", name = "Mega Latias ex" } }
+                                { attacker = { player = "NoxFoxEX", card = { id = "me1_163", name = "Mega Latias ex" }, instance = Nothing }
                                 , move = "Strafe"
                                 , target =
                                     Just
-                                        { defender = { player = "zosiu", card = { id = "me2_56", name = "Mega Gengar ex" } }
+                                        { defender = { player = "zosiu", card = { id = "me2_56", name = "Mega Gengar ex" }, instance = Nothing }
                                         , damage = 80
                                         }
                                 , modifier = Nothing
@@ -58,7 +58,7 @@ suite =
                     parseAction "NoxFoxEX's (sv2_247) Squawkabilly ex used Squawk and Seize."
                         |> Expect.equal
                             (UsedAttack
-                                { attacker = { player = "NoxFoxEX", card = { id = "sv2_247", name = "Squawkabilly ex" } }
+                                { attacker = { player = "NoxFoxEX", card = { id = "sv2_247", name = "Squawkabilly ex" }, instance = Nothing }
                                 , move = "Squawk and Seize"
                                 , target = Nothing
                                 , modifier = Nothing
@@ -69,11 +69,11 @@ suite =
                     parseAction "zosiu's (sv10_136) Marnie's Grimmsnarl ex used Shadow Bullet on Master_Kurt55's (sv6-5_72) Munkidori for 360 damage. Master_Kurt55's (sv6-5_72) Munkidori took 180 more damage because of Darkness Weakness."
                         |> Expect.equal
                             (UsedAttack
-                                { attacker = { player = "zosiu", card = { id = "sv10_136", name = "Marnie's Grimmsnarl ex" } }
+                                { attacker = { player = "zosiu", card = { id = "sv10_136", name = "Marnie's Grimmsnarl ex" }, instance = Nothing }
                                 , move = "Shadow Bullet"
                                 , target =
                                     Just
-                                        { defender = { player = "Master_Kurt55", card = { id = "sv6-5_72", name = "Munkidori" } }
+                                        { defender = { player = "Master_Kurt55", card = { id = "sv6-5_72", name = "Munkidori" }, instance = Nothing }
                                         , damage = 360
                                         }
                                 , modifier = Just (Weakness "Darkness" 180)
@@ -84,11 +84,11 @@ suite =
                     parseAction "zosiu's (sv6_110_ph) Ting-Lu used Ground Crasher on The_Gifted95's (me1_56) Alakazam for 0 damage. The_Gifted95's (me1_56) Alakazam took -30 less damage because of Fighting Resistance."
                         |> Expect.equal
                             (UsedAttack
-                                { attacker = { player = "zosiu", card = { id = "sv6_110_ph", name = "Ting-Lu" } }
+                                { attacker = { player = "zosiu", card = { id = "sv6_110_ph", name = "Ting-Lu" }, instance = Nothing }
                                 , move = "Ground Crasher"
                                 , target =
                                     Just
-                                        { defender = { player = "The_Gifted95", card = { id = "me1_56", name = "Alakazam" } }
+                                        { defender = { player = "The_Gifted95", card = { id = "me1_56", name = "Alakazam" }, instance = Nothing }
                                         , damage = 0
                                         }
                                 , modifier = Just (Resistance "Fighting" 30)
@@ -99,11 +99,11 @@ suite =
                     parseAction "Walterlee78's (sv8-5_4) Budew used Itchy Pollen on zosiu's (sv3_207) Pidgey for 10 damage."
                         |> Expect.equal
                             (UsedAttack
-                                { attacker = { player = "Walterlee78", card = { id = "sv8-5_4", name = "Budew" } }
+                                { attacker = { player = "Walterlee78", card = { id = "sv8-5_4", name = "Budew" }, instance = Nothing }
                                 , move = "Itchy Pollen"
                                 , target =
                                     Just
-                                        { defender = { player = "zosiu", card = { id = "sv3_207", name = "Pidgey" } }
+                                        { defender = { player = "zosiu", card = { id = "sv3_207", name = "Pidgey" }, instance = Nothing }
                                         , damage = 10
                                         }
                                 , modifier = Nothing
@@ -218,7 +218,7 @@ suite =
                             (Attached
                                 { player = "NoxFoxEX"
                                 , item = { id = "sve_13_ph", name = "Basic Psychic Energy" }
-                                , target = { player = "NoxFoxEX", card = { id = "me1_163", name = "Mega Latias ex" } }
+                                , target = { player = "NoxFoxEX", card = { id = "me1_163", name = "Mega Latias ex" }, instance = Nothing }
                                 , position = BenchSpot
                                 }
                             )
@@ -229,7 +229,7 @@ suite =
                             (Attached
                                 { player = "Alannvs86"
                                 , item = { id = "mee_1", name = "Basic Grass Energy" }
-                                , target = { player = "Alannvs86", card = { id = "sv10_21", name = "Smoliv" } }
+                                , target = { player = "Alannvs86", card = { id = "sv10_21", name = "Smoliv" }, instance = Nothing }
                                 , position = ActiveSpot
                                 }
                             )
@@ -244,6 +244,7 @@ suite =
                                 , from = { id = "sv2_156", name = "Dunsparce" }
                                 , to = { id = "sv5_129", name = "Dudunsparce" }
                                 , position = BenchSpot
+                                , instance = Nothing
                                 }
                             )
             , test "parses evolution in Active Spot" <|
@@ -255,6 +256,7 @@ suite =
                                 , from = { id = "sv10_21", name = "Smoliv" }
                                 , to = { id = "sv10_22", name = "Dolliv" }
                                 , position = ActiveSpot
+                                , instance = Nothing
                                 }
                             )
             ]
@@ -264,7 +266,7 @@ suite =
                     parseAction "NoxFoxEX's (svbsp_149) Pecharunt is now in the Active Spot."
                         |> Expect.equal
                             (MovedToActive
-                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" } }
+                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" }, instance = Nothing }
                                 }
                             )
             ]
@@ -276,6 +278,7 @@ suite =
                             (Retreated
                                 { player = "NoxFoxEX"
                                 , card = { id = "svbsp_149", name = "Pecharunt" }
+                                , instance = Nothing
                                 }
                             )
             ]
@@ -285,7 +288,7 @@ suite =
                     parseAction "NoxFoxEX's (svbsp_149) Pecharunt is now Poisoned."
                         |> Expect.equal
                             (ConditionApplied
-                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" } }
+                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" }, instance = Nothing }
                                 , condition = "Poisoned"
                                 }
                             )
@@ -296,7 +299,7 @@ suite =
                     parseAction "zosiu's (sv6-5_36) Okidogi ex is no longer Poisoned."
                         |> Expect.equal
                             (ConditionRemoved
-                                { pokemon = { player = "zosiu", card = { id = "sv6-5_36", name = "Okidogi ex" } }
+                                { pokemon = { player = "zosiu", card = { id = "sv6-5_36", name = "Okidogi ex" }, instance = Nothing }
                                 , condition = "Poisoned"
                                 }
                             )
@@ -307,7 +310,7 @@ suite =
                     parseAction "zosiu's (sv8-5_36_sph) Dusclops took 90 damage."
                         |> Expect.equal
                             (TookDamage
-                                { pokemon = { player = "zosiu", card = { id = "sv8-5_36_sph", name = "Dusclops" } }
+                                { pokemon = { player = "zosiu", card = { id = "sv8-5_36_sph", name = "Dusclops" }, instance = Nothing }
                                 , amount = 90
                                 }
                             )
@@ -331,7 +334,7 @@ suite =
                         |> Expect.equal
                             (CardDiscardedFrom
                                 { card = { id = "sv4_159", name = "Ancient Booster Energy Capsule" }
-                                , pokemon = { player = "NoxFoxEX", card = { id = "sv4_123", name = "Brute Bonnet" } }
+                                , pokemon = { player = "NoxFoxEX", card = { id = "sv4_123", name = "Brute Bonnet" }, instance = Nothing }
                                 }
                             )
             ]
@@ -420,7 +423,7 @@ suite =
                     parseAction "1 damage counter was placed on NoxFoxEX's (svbsp_149) Pecharunt for the Special Condition Poisoned."
                         |> Expect.equal
                             (PoisonCheckupDamage
-                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" } }
+                                { pokemon = { player = "NoxFoxEX", card = { id = "svbsp_149", name = "Pecharunt" }, instance = Nothing }
                                 , counters = 1
                                 }
                             )
@@ -429,7 +432,7 @@ suite =
                     parseAction "6 damage counters were placed on zosiu's (sv6-5_36) Okidogi ex for the Special Condition Poisoned."
                         |> Expect.equal
                             (PoisonCheckupDamage
-                                { pokemon = { player = "zosiu", card = { id = "sv6-5_36", name = "Okidogi ex" } }
+                                { pokemon = { player = "zosiu", card = { id = "sv6-5_36", name = "Okidogi ex" }, instance = Nothing }
                                 , counters = 6
                                 }
                             )
@@ -570,7 +573,7 @@ suite =
                         |> Expect.equal
                             (PlacedDamageCounters
                                 { player = "HardTreecko"
-                                , pokemon = { player = "HardTreecko", card = { id = "sv8-5_72_sph", name = "Drakloak" } }
+                                , pokemon = { player = "HardTreecko", card = { id = "sv8-5_72_sph", name = "Drakloak" }, instance = Nothing }
                                 , count = 5
                                 }
                             )
@@ -580,7 +583,7 @@ suite =
                         |> Expect.equal
                             (PlacedDamageCounters
                                 { player = "HardTreecko"
-                                , pokemon = { player = "HardTreecko", card = { id = "sv8-5_72_sph", name = "Drakloak" } }
+                                , pokemon = { player = "HardTreecko", card = { id = "sv8-5_72_sph", name = "Drakloak" }, instance = Nothing }
                                 , count = 1
                                 }
                             )
@@ -593,8 +596,8 @@ suite =
                             (MovedDamageCounters
                                 { player = "zosiu"
                                 , count = 3
-                                , from = { player = "zosiu", card = { id = "sv8-5_168", name = "Bloodmoon Ursaluna ex" } }
-                                , to = { player = "zosiu", card = { id = "sv7_118", name = "Fan Rotom" } }
+                                , from = { player = "zosiu", card = { id = "sv8-5_168", name = "Bloodmoon Ursaluna ex" }, instance = Nothing }
+                                , to = { player = "zosiu", card = { id = "sv7_118", name = "Fan Rotom" }, instance = Nothing }
                                 }
                             )
             ]

@@ -3399,6 +3399,90 @@ var $elm$core$String$replace = F3(
 			after,
 			A2($elm$core$String$split, before, string));
 	});
+var $author$project$Replay$orElseMaybe = F2(
+	function (fallback, primary) {
+		if (primary.$ === 'Just') {
+			return primary;
+		} else {
+			return fallback;
+		}
+	});
+var $author$project$Replay$resolveTurnPlayers = F2(
+	function (maybePlayers, sections) {
+		if (maybePlayers.$ === 'Nothing') {
+			return sections;
+		} else {
+			var players = maybePlayers.a;
+			var other = function (name) {
+				return _Utils_eq(name, players.red) ? players.blue : players.red;
+			};
+			var isKnown = function (name) {
+				return _Utils_eq(name, players.red) || _Utils_eq(name, players.blue);
+			};
+			var actor = function (lines) {
+				return $elm$core$List$head(
+					A2(
+						$elm$core$List$filterMap,
+						function (line) {
+							if (line.$ === 'TopLine') {
+								var text = line.a;
+								return $elm$core$List$head(
+									A2(
+										$elm$core$List$filter,
+										function (n) {
+											return A2($elm$core$String$startsWith, n + ' ', text) || A2($elm$core$String$startsWith, n + '\'s ', text);
+										},
+										_List_fromArray(
+											[players.red, players.blue])));
+							} else {
+								return $elm$core$Maybe$Nothing;
+							}
+						},
+						lines));
+			};
+			var step = F2(
+				function (section, _v2) {
+					var previous = _v2.a;
+					var acc = _v2.b;
+					if (section.$ === 'TurnSection') {
+						var turn = section.a;
+						var lines = section.b;
+						var resolved = isKnown(turn.player) ? turn.player : A2(
+							$elm$core$Maybe$withDefault,
+							turn.player,
+							A2(
+								$author$project$Replay$orElseMaybe,
+								A2($elm$core$Maybe$map, other, previous),
+								actor(lines)));
+						return _Utils_Tuple2(
+							$elm$core$Maybe$Just(resolved),
+							_Utils_ap(
+								acc,
+								_List_fromArray(
+									[
+										A2(
+										$author$project$Replay$TurnSection,
+										_Utils_update(
+											turn,
+											{player: resolved}),
+										lines)
+									])));
+					} else {
+						return _Utils_Tuple2(
+							previous,
+							_Utils_ap(
+								acc,
+								_List_fromArray(
+									[section])));
+					}
+				});
+			return A3(
+				$elm$core$List$foldl,
+				step,
+				_Utils_Tuple2($elm$core$Maybe$Nothing, _List_Nil),
+				sections).b;
+		}
+	});
 var $author$project$Replay$parse = function (raw) {
 	var sections = $author$project$Replay$extractResult(
 		$author$project$Replay$finalizeSections(
@@ -3409,10 +3493,12 @@ var $author$project$Replay$parse = function (raw) {
 				A2(
 					$elm$core$List$map,
 					A2($elm$core$String$replace, '\u000D', ''),
-					$elm$core$String$lines(raw)))));
+					$elm$core$String$lines(
+						A3($elm$core$String$replace, '\u2019', '\'', raw))))));
+	var players = $author$project$Replay$identifyPlayers(sections);
 	return {
-		players: $author$project$Replay$identifyPlayers(sections),
-		sections: sections
+		players: players,
+		sections: A2($author$project$Replay$resolveTurnPlayers, players, sections)
 	};
 };
 var $elm$json$Json$Decode$string = _Json_decodeString;

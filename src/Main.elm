@@ -1,9 +1,12 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, BenchState, emptyBench, applyGroupToBench, ActiveState, emptyActive, applyGroupToActive, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, InstanceId, InstanceState, emptyInstances, applyGroupToInstances, instanceIdForField, firstInstance, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, correctGroupPlayers, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
 import Browser.Events
 import Dict exposing (Dict)
+import Set exposing (Set)
+import Enrich
+import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances)
 import Html exposing (Html, button, div, img, input, p, span, text)
 import Html.Attributes exposing (id, placeholder, src, style, type_, value)
 import Html.Events exposing (onClick, onInput)
@@ -700,14 +703,8 @@ scrollToTop =
 loadReplay : String -> Int -> Int -> ViewContext -> String -> ( Model, Cmd Msg )
 loadReplay url requestedIndex requestedGroupIndex ctx content =
     let
-        -- Normalize Unicode curly apostrophes (U+2019 ' RIGHT SINGLE QUOTATION MARK)
-        -- to plain ASCII apostrophes. Some replay sources use smart quotes in player
-        -- possessives ("takeshi516's") which breaks the parsePokemonRef splitter.
-        normalized =
-            String.replace "\u{2019}" "'" content
-
         replay =
-            Replay.parse normalized
+            Replay.parse content
 
         index =
             min (max 0 requestedIndex) (max 0 (List.length replay.sections - 1))
@@ -745,17 +742,23 @@ fetchHandCards maybePlayers replay si gi cache =
 
         Just players ->
             let
+                groups =
+                    collectAndCorrectGroups players replay si gi
+
                 hand =
-                    computeHand players replay si gi
+                    computeHand players groups
 
                 handRefs =
                     List.filterMap identity hand.red ++ List.filterMap identity hand.blue
 
+                instances =
+                    computeInstances players groups
+
                 bench =
-                    computeBench players replay si gi
+                    benchStateOf players instances
 
                 activeSpots =
-                    computeActive players replay si gi
+                    activeStateOf players instances
 
                 benchRefs =
                     bench.red ++ bench.blue
@@ -764,30 +767,30 @@ fetchHandCards maybePlayers replay si gi cache =
                     List.filterMap identity [ activeSpots.red, activeSpots.blue ]
 
                 stadiumRef =
-                    computeStadium players replay si gi
+                    computeStadium players groups
                         |> Maybe.map .card
                         |> Maybe.map List.singleton
                         |> Maybe.withDefault []
 
                 attachmentRefs =
-                    computeAttachments players replay si gi
+                    computeAttachments players groups
                         |> List.concatMap .items
 
                 discard =
-                    computeDiscard players replay si gi
+                    computeDiscard players groups
 
                 discardRefs =
                     discard.red ++ discard.blue
 
                 prizes =
-                    computePrizeCards players replay si gi
+                    computePrizeCards players groups
 
                 prizeRefs =
                     List.filterMap identity (prizes.red ++ prizes.blue)
 
                 -- Also fetch the played card + all known panel cards so images load without a click
                 playRefs =
-                    getCurrentGroup replay si gi
+                    currentGroupFrom replay si gi groups
                         |> Maybe.andThen (currentPlayFromGroup players)
                         |> Maybe.map
                             (\play ->
@@ -1257,54 +1260,12 @@ removeN red player n hand =
         { hand | blue = dropLast n hand.blue }
 
 
-setHand : String -> String -> List (Maybe Action.CardRef) -> HandState -> HandState
-setHand red player cards hand =
-    if player == red then
-        { hand | red = cards }
-    else
-        { hand | blue = cards }
-
-
-bulletCardList : Action.ActionGroup -> List Action.CardRef
-bulletCardList group =
-    group.details
-        |> List.concatMap .bullets
-        |> List.filterMap
-            (\b ->
-                case b.action of
-                    Action.CardList cards ->
-                        Just cards
-
-                    _ ->
-                        Nothing
-            )
-        |> List.concat
-
-
 detailCardList : Action.DetailAction -> List Action.CardRef
 detailCardList detail =
     detail.bullets
         |> List.filterMap
             (\b ->
                 case b.action of
-                    Action.CardList cards ->
-                        Just cards
-
-                    _ ->
-                        Nothing
-            )
-        |> List.concat
-
-
-{-| Cards listed as top-level detail actions (BulletLines attached directly
-under a TopLine, e.g. the card list under a DrewAndPlayed action).
--}
-groupTopDetailCardList : Action.ActionGroup -> List Action.CardRef
-groupTopDetailCardList group =
-    group.details
-        |> List.filterMap
-            (\d ->
-                case d.action of
                     Action.CardList cards ->
                         Just cards
 
@@ -1338,34 +1299,6 @@ removeLastNUnknowns n handSide =
 only appear in the play-info "Benched" section when that option is enabled.
 Known cards are matched by id; unknown benched cards remove from the tail.
 -}
-stripBenchedFromBenchSide : List (Maybe Action.CardRef) -> List Action.CardRef -> List Action.CardRef
-stripBenchedFromBenchSide benched benchSide =
-    let
-        knownBenched =
-            List.filterMap identity benched
-
-        unknownCount =
-            List.length (List.filter ((==) Nothing) benched)
-
-        -- Remove only the first occurrence of the given card id.
-        removeFirst ref acc =
-            case acc of
-                [] ->
-                    []
-
-                c :: rest ->
-                    if c.id == ref.id then
-                        rest
-
-                    else
-                        c :: removeFirst ref rest
-
-        afterKnown =
-            List.foldl removeFirst benchSide knownBenched
-    in
-    List.take (max 0 (List.length afterKnown - unknownCount)) afterKnown
-
-
 stripDrawnFromHandSide : List (Maybe Action.CardRef) -> List (Maybe Action.CardRef) -> List (Maybe Action.CardRef)
 stripDrawnFromHandSide drawn handSide =
     let
@@ -1407,904 +1340,184 @@ removeKnownFromHandSide toRemove handSide =
         toRemove
 
 
-applyTopAction : String -> HandState -> Action.ActionGroup -> HandState
-applyTopAction red hand group =
-    case group.action of
-        Action.OpeningDraw { player, count } ->
-            let
-                known =
-                    bulletCardList group
-            in
-            if List.isEmpty known then
-                addUnknowns red player count hand
-            else
-                setHand red player (List.map Just known) hand
-
-        Action.MulliganTaken { player } ->
-            -- The player shuffles their hand back and silently redraws 7 cards;
-            -- no new OpeningDraw line appears in the log, so we fill with 7 unknowns.
-            setHand red player (List.repeat 7 Nothing) hand
-
-        Action.MulliganBonus _ ->
-            -- The drawn cards are always described by a DrewCount detail (with
-            -- optional bullet card list), so let applyDetailAction handle it.
-            hand
-
-        Action.Drew { player, card } ->
-            addCard red player card hand
-
-        Action.DrewCount { player, count } ->
-            addUnknowns red player count hand
-
-        Action.DrewCard { player, card, andPlayed } ->
-            case andPlayed of
-                Nothing ->
-                    addCard red player (Just card) hand
-
-                Just _ ->
-                    hand
-
-        Action.CardAddedToHand { card, player } ->
-            addCard red player card hand
-
-        Action.MovedToHand { player, card, count } ->
-            case card of
-                Just c ->
-                    addCard red player (Just c) hand
-
-                Nothing ->
-                    addUnknowns red player (Maybe.withDefault 1 count) hand
-
-        Action.TookPrize _ ->
-            -- Each prize taken is always followed by a separate "A card was added to
-            -- X's hand." / "(id) Card was added to X's hand." TopLine group, so we
-            -- let those CardAddedToHand groups do the hand update instead of adding
-            -- unknowns here (which would double-count).
-            hand
-
-        Action.PlayedPokemon { player, card } ->
-            removeById red player card.id hand
-
-        Action.PlayedStadium { player, card } ->
-            removeById red player card.id hand
-
-        Action.PlayedTrainer { player, card } ->
-            removeById red player card.id hand
-
-        Action.Attached { player, item } ->
-            removeById red player item.id hand
-
-        Action.Evolved { player, to } ->
-            removeById red player to.id hand
-
-        Action.Discarded { player, count } ->
-            removeN red player count hand
-
-        Action.DiscardedCard { player, card } ->
-            removeById red player card.id hand
-
-        Action.ShuffledInto { player, card, count } ->
-            case card of
-                Just c ->
-                    removeById red player c.id hand
-
-                Nothing ->
-                    removeN red player (Maybe.withDefault 1 count) hand
-
-        Action.PutOnTop { player, card } ->
-            removeById red player card.id hand
-
-        Action.PutOnBottom { player, card, count } ->
-            case card of
-                Just c ->
-                    removeById red player c.id hand
-
-                Nothing ->
-                    removeN red player (Maybe.withDefault 1 count) hand
-
-        _ ->
-            hand
-
-
-applyDetailAction : String -> HandState -> Action.DetailAction -> HandState
-applyDetailAction red hand detail =
-    case detail.action of
-        Action.DrewCount { player, count } ->
-            let
-                known =
-                    detailCardList detail
-            in
-            if List.isEmpty known then
-                addUnknowns red player count hand
-            else
-                addKnownCards red player known hand
-
-        Action.Drew { player, card } ->
-            addCard red player card hand
-
-        Action.DrewCard { player, card, andPlayed } ->
-            case andPlayed of
-                Nothing ->
-                    addCard red player (Just card) hand
-
-                Just _ ->
-                    hand
-
-        Action.CardAddedToHand { card, player } ->
-            addCard red player card hand
-
-        Action.MovedToHand { player, card, count } ->
-            case card of
-                Just c ->
-                    addCard red player (Just c) hand
-
-                Nothing ->
-                    addUnknowns red player (Maybe.withDefault 1 count) hand
-
-        Action.Attached { player, item } ->
-            removeById red player item.id hand
-
-        Action.DiscardedCard { player, card } ->
-            -- Only remove from hand if the card is actually tracked there.
-            -- If not found, the card came from the deck, not the hand.
-            if cardIsInHand red player card.id hand then
-                removeById red player card.id hand
-
-            else
-                hand
-
-        Action.Discarded { player, count } ->
-            let
-                known =
-                    detailCardList detail
-            in
-            if List.isEmpty known then
-                removeN red player count hand
-
-            else
-                List.foldl (\card h -> removeById red player card.id h) hand known
-
-        Action.ShuffledInto { player, card, count } ->
-            case card of
-                Just c ->
-                    removeById red player c.id hand
-
-                Nothing ->
-                    let
-                        known =
-                            detailCardList detail
-                    in
-                    if List.isEmpty known then
-                        removeN red player (Maybe.withDefault 1 count) hand
-
-                    else
-                        List.foldl (\c h -> removeById red player c.id h) hand known
-
-        Action.PutOnTop { player, card } ->
-            removeById red player card.id hand
-
-        Action.PutOnBottom { player, card, count } ->
-            case card of
-                Just c ->
-                    removeById red player c.id hand
-
-                Nothing ->
-                    removeN red player (Maybe.withDefault 1 count) hand
-
-        Action.PlayedPokemon { player, card } ->
-            removeById red player card.id hand
-
-        Action.PlayedTrainer { player, card } ->
-            removeById red player card.id hand
-
-        Action.Evolved { player, to } ->
-            -- Rare Candy and similar effects trigger Evolved as a detail of PlayedTrainer.
-            removeById red player to.id hand
-
-        Action.MovedToDiscard { owner, count } ->
-            let
-                known =
-                    detailCardList detail
-            in
-            if List.isEmpty known then
-                removeN red owner count hand
-
-            else
-                List.foldl (\card h -> removeById red owner card.id h) hand known
-
-        _ ->
-            hand
-
-
-{-| True when the group represents a Pokémon ability (e.g. Dudunsparce
-"Run Away Draw") where the ability card ID appears in a ShuffledInto CardList.
-Logged as either PlayedTrainer or UsedAttack depending on game version; in both
-cases the card was on the bench (not in hand) and shuffled cards come from
-bench/evo-buried rather than hand.
-
-For PlayedTrainer groups we additionally require that the draw comes BEFORE
-the shuffle in the details list. Pokémon abilities draw first then shuffle the
-Pokémon back (Dudunsparce: "drew 3, shuffled Dudunsparce+Dunsparce"). Trainer
-cards like Lillie's Determination do the opposite (shuffle hand first, then
-draw), so they are never mistaken for abilities even when a second copy of the
-trainer happens to appear in the ShuffledInto CardList.
--}
-isPokemonAbilityGroup : Action.ActionGroup -> Bool
-isPokemonAbilityGroup group =
-    case pokemonAbilityPlayedCardId group of
-        Nothing ->
-            False
-
-        Just cardId ->
-            let
-                hasMatchingShuffleBack =
-                    List.any
-                        (\d ->
-                            case d.action of
-                                Action.ShuffledInto info ->
-                                    info.card
-                                        == Nothing
-                                        && List.any
-                                            (\b ->
-                                                case b.action of
-                                                    Action.CardList cards ->
-                                                        List.any (\c -> c.id == cardId) cards
-
-                                                    _ ->
-                                                        False
-                                            )
-                                            d.bullets
-
-                                _ ->
-                                    False
-                        )
-                        group.details
-
-                -- For PlayedTrainer groups, verify draw-before-shuffle order to
-                -- avoid false positives when a second copy of a trainer card
-                -- appears in the hand being shuffled back (e.g. Lillie's Det.).
-                orderIsAbility =
-                    case group.action of
-                        Action.PlayedTrainer _ ->
-                            let
-                                indexed =
-                                    List.indexedMap Tuple.pair group.details
-
-                                firstDrewIndex =
-                                    indexed
-                                        |> List.filterMap
-                                            (\( i, d ) ->
-                                                case d.action of
-                                                    Action.DrewCount _ ->
-                                                        Just i
-
-                                                    _ ->
-                                                        Nothing
-                                            )
-                                        |> List.head
-
-                                firstShuffleIndex =
-                                    indexed
-                                        |> List.filterMap
-                                            (\( i, d ) ->
-                                                case d.action of
-                                                    Action.ShuffledInto _ ->
-                                                        Just i
-
-                                                    _ ->
-                                                        Nothing
-                                            )
-                                        |> List.head
-                            in
-                            case ( firstDrewIndex, firstShuffleIndex ) of
-                                ( Just di, Just si ) ->
-                                    di < si
-
-                                _ ->
-                                    -- No DrewCount or no ShuffledInto — order
-                                    -- constraint doesn't apply.
-                                    True
-
-                        _ ->
-                            True
-            in
-            hasMatchingShuffleBack && orderIsAbility
-
-
-{-| Returns the card ID of the ability Pokémon for PlayedTrainer or UsedAttack
-top actions, Nothing otherwise.
--}
-pokemonAbilityPlayedCardId : Action.ActionGroup -> Maybe String
-pokemonAbilityPlayedCardId group =
-    case group.action of
-        Action.PlayedTrainer { card } ->
-            Just card.id
-
-        Action.UsedAttack { attacker } ->
-            Just attacker.card.id
-
-        _ ->
-            Nothing
-
-
-{-| True for a PlayedTrainer group that shuffles specific cards from the
-discard pile into the deck (e.g. Energy Recycler). Signature: exactly one
-anonymous ShuffledInto with a CardList bullet and no DrewCount details.
--}
-isDiscardShuffleGroup : Action.ActionGroup -> Bool
-isDiscardShuffleGroup group =
-    -- Energy Recycler is the only trainer that shuffles cards from the discard
-    -- pile into the deck. All other shuffle effects come from hand.
-    case group.action of
-        Action.PlayedTrainer { card } ->
-            card.name == "Energy Recycler"
-
-        _ ->
-            False
-
-
-{-| True when the group is a Pokémon ability that attaches energy from the deck
-(as opposed to from the hand). Add ability move names here as needed.
--}
-isDeckAttachAbilityGroup : Action.ActionGroup -> Bool
-isDeckAttachAbilityGroup group =
-    case group.action of
-        Action.UsedAttack { move } ->
-            move == "Metal Maker"
-
-        _ ->
-            False
-
-
+{-| Hand tracker: applies only the explicit moves in the group (see Enrich). -}
 applyGroupToHand : String -> HandState -> Action.ActionGroup -> HandState
 applyGroupToHand red hand group =
+    List.foldl (applyMoveToHand red) hand group.moves
+
+
+applyMoveToHand : String -> Action.Move -> HandState -> HandState
+applyMoveToHand red m hand =
     let
-        isPokemonAbility =
-            isPokemonAbilityGroup group
+        afterRemove =
+            if m.from == Action.ZHand then
+                if List.isEmpty m.cards then
+                    removeN red m.player m.count hand
 
-        isDiscardShuffle =
-            isDiscardShuffleGroup group
+                else
+                    List.foldl (\c h -> removeById red m.player c.id h) hand m.cards
 
-        hand1 =
-            if isPokemonAbility then
-                -- Card was on bench, not in hand — skip the hand removal.
+            else
                 hand
-
-            else
-                applyTopAction red hand group
-
-        details =
-            case group.action of
-                Action.PlayedStadium _ ->
-                    -- DiscardedCard details under PlayedStadium are displaced stadiums
-                    -- leaving the stadium zone, not hand — skip them for hand tracking.
-                    List.filter
-                        (\d ->
-                            case d.action of
-                                Action.DiscardedCard _ ->
-                                    False
-
-                                _ ->
-                                    True
-                        )
-                        group.details
-
-                _ ->
-                    group.details
-
-        -- Attached items come from the deck when the group is a named deck-search
-        -- ability (e.g. Metal Maker) or contains a ShuffledDeck detail (deck-search
-        -- trainer e.g. Crispin).
-        deckAttachPlayers =
-            if isDeckAttachAbilityGroup group then
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.Attached { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
-
-            else
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.ShuffledDeck { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
     in
-    List.foldl
-        (\detail h ->
-            case detail.action of
-                Action.Attached { player } ->
-                    if List.member player deckAttachPlayers then
-                        h
+    if m.to == Action.ZHand then
+        if List.isEmpty m.cards then
+            addUnknowns red m.player m.count afterRemove
 
-                    else
-                        applyDetailAction red h detail
+        else
+            addKnownCards red m.player m.cards afterRemove
 
-                Action.ShuffledInto _ ->
-                    if isPokemonAbility || isDiscardShuffle then
-                        -- Cards come from bench/evo-buried (ability) or discard pile
-                        -- (Energy Recycler-like trainers), not from hand.
-                        h
-
-                    else
-                        applyDetailAction red h detail
-
-                _ ->
-                    applyDetailAction red h detail
-        )
-        hand1
-        details
+    else
+        afterRemove
 
 
-collectAllGroups : Replay.Replay -> Int -> Int -> List Action.ActionGroup
+{-| Every group up to (sectionIndex, groupIndex), each flagged with whether it is
+in the Setup section. -}
+collectAllGroups : Replay.Replay -> Int -> Int -> List ( Bool, Action.ActionGroup )
 collectAllGroups replay sectionIndex groupIndex =
     replay.sections
         |> List.indexedMap
             (\si section ->
                 let
+                    isSetup =
+                        case section of
+                            Replay.SetupSection _ ->
+                                True
+
+                            _ ->
+                                False
+
                     groups =
-                        Action.groupLines (sectionLines section)
-                in
-                if si < sectionIndex then
-                    groups
+                        Enrich.groupSection (sectionLines section)
 
-                else if si == sectionIndex then
-                    List.take (groupIndex + 1) groups
+                    wanted =
+                        if si < sectionIndex then
+                            groups
 
-                else
-                    []
-            )
-        |> List.concat
-
-
-{-| Fix detail lines where the player is wrongly attributed to the local recorder
-(players.red) when no revealed cards exist. Count-only draw/shuffle lines without
-a CardList bullet always belong to the opponent (players.blue). This correction is
-idempotent: if a future log already has the correct player, nothing changes.
--}
-correctDetailPlayer : Replay.Players -> Action.DetailAction -> Action.DetailAction
-correctDetailPlayer players detail =
-    let
-        hasRevealedCards =
-            List.any
-                (\b ->
-                    case b.action of
-                        Action.CardList _ ->
-                            True
-
-                        _ ->
-                            False
-                )
-                detail.bullets
-
-        -- Lines with revealed cards belong to the local recorder; count-only lines to the opponent.
-        correctPlayer =
-            if hasRevealedCards then
-                players.red
-
-            else
-                players.blue
-
-        replacePlayer : String -> String -> String -> String
-        replacePlayer from to raw =
-            if String.startsWith (from ++ " ") raw then
-                to ++ String.dropLeft (String.length from) raw
-
-            else
-                raw
-    in
-    case detail.action of
-        Action.DrewCount { player, count } ->
-            if player /= correctPlayer then
-                { detail
-                    | action = Action.DrewCount { player = correctPlayer, count = count }
-                    , raw = replacePlayer player correctPlayer detail.raw
-                }
-
-            else
-                detail
-
-        Action.ShuffledInto { player, card, count } ->
-            case card of
-                Nothing ->
-                    if player /= correctPlayer then
-                        { detail
-                            | action = Action.ShuffledInto { player = correctPlayer, card = Nothing, count = count }
-                            , raw = replacePlayer player correctPlayer detail.raw
-                        }
-
-                    else
-                        detail
-
-                Just _ ->
-                    detail
-
-        Action.PutOnBottom { player, card, count } ->
-            case card of
-                Nothing ->
-                    if player /= correctPlayer then
-                        { detail
-                            | action = Action.PutOnBottom { player = correctPlayer, card = Nothing, count = count }
-                            , raw =
-                                detail.raw
-                                    |> replacePlayer player correctPlayer
-                                    |> String.replace (player ++ "'s") (correctPlayer ++ "'s")
-                        }
-
-                    else
-                        detail
-
-                Just _ ->
-                    detail
-
-        _ ->
-            detail
-
-
-correctGroupPlayers : Replay.Players -> InstanceState -> Action.ActionGroup -> Action.ActionGroup
-correctGroupPlayers players instanceState group =
-    let
-        shuffleDeckPlayer =
-            group.details
-                |> List.filterMap
-                    (\d ->
-                        case d.action of
-                            Action.ShuffledDeck { player } ->
-                                Just player
-
-                            _ ->
-                                Nothing
-                    )
-                |> List.head
-
-        -- If there is exactly one DrewCount in the group, record its player.
-        -- A single-player draw (e.g. Dudunsparce Run Away Draw) means the raw
-        -- attribution is trustworthy; a multi-player draw (e.g. Judge) means
-        -- both players' actions are logged under the card player's name and
-        -- need correctDetailPlayer.
-        singleDrewPlayer =
-            let
-                drewDetails =
-                    List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.DrewCount { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
-                        group.details
-            in
-            case drewDetails of
-                [ p ] ->
-                    Just p
-
-                _ ->
-                    Nothing
-
-        -- If the group has exactly one anonymous ShuffledInto detail, its player
-        -- is recorded here. A single shuffle is trustworthy as-is (e.g. Energy
-        -- Recycler) — only multi-player groups (e.g. Judge) need reattribution.
-        singleShuffledIntoPlayer =
-            let
-                shufflePlayers =
-                    List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.ShuffledInto { player, card } ->
-                                    if card == Nothing then
-                                        Just player
-
-                                    else
-                                        Nothing
-
-                                _ ->
-                                    Nothing
-                        )
-                        group.details
-            in
-            case shufflePlayers of
-                [ p ] ->
-                    Just p
-
-                _ ->
-                    Nothing
-
-        -- Given a player name, return the other player.
-        otherPlayer p =
-            if p == players.red then players.blue else players.red
-
-        -- Player attributed by the first Attached detail in this group, if any.
-        groupAttachPlayer =
-            group.details
-                |> List.filterMap
-                    (\d ->
-                        case d.action of
-                            Action.Attached { player } ->
-                                Just player
-
-                            _ ->
-                                Nothing
-                    )
-                |> List.head
-
-        playerHasPokemonOnBench p cardId =
-            Dict.get ( p, cardId ) instanceState.bench
-                |> Maybe.map (not << List.isEmpty)
-                |> Maybe.withDefault False
-
-        playerHasPokemonActive p cardId =
-            Dict.get ( p, cardId ) instanceState.activeSpot
-                |> Maybe.andThen identity
-                |> Maybe.map (\_ -> True)
-                |> Maybe.withDefault False
-
-        -- True when the group has a ShuffledInto with a CardList bullet for
-        -- the given player — confirms the player is the recorder (cards visible).
-        hasRevealedShuffleFor player =
-            List.any
-                (\d ->
-                    case d.action of
-                        Action.ShuffledInto info ->
-                            info.player
-                                == player
-                                && List.any
-                                    (\b ->
-                                        case b.action of
-                                            Action.CardList _ ->
-                                                True
-
-                                            _ ->
-                                                False
-                                    )
-                                    d.bullets
-
-                        _ ->
-                            False
-                )
-                group.details
-
-        correctDetail detail =
-            case detail.action of
-                Action.DrewCount { player, count } ->
-                    case shuffleDeckPlayer of
-                        Just sp ->
-                            if player /= sp then
-                                let
-                                    raw =
-                                        detail.raw
-                                            |> String.replace (player ++ " drew") (sp ++ " drew")
-                                in
-                                { detail | action = Action.DrewCount { player = sp, count = count }, raw = raw }
-
-                            else
-                                detail
-
-                        Nothing ->
-                            -- Single player drew AND has a revealed shuffle (Dudunsparce
-                            -- ability): the raw attribution is correct, don't reassign.
-                            if singleDrewPlayer == Just player && hasRevealedShuffleFor player then
-                                detail
-
-                            else
-                                correctDetailPlayer players detail
-
-                Action.ShuffledInto { player, card } ->
-                    if card == Nothing then
-                        -- Single-player draw+shuffle (Dudunsparce) or single discard
-                        -- shuffle (Energy Recycler): the raw attribution is correct.
-                        -- Multi-player groups (e.g. Judge): both shuffles are logged under
-                        -- the card player but belong to different players — run
-                        -- correctDetailPlayer to fix that.
-                        if singleDrewPlayer == Just player && hasRevealedShuffleFor player then
-                            detail
-
-                        else if singleShuffledIntoPlayer == Just player then
-                            detail
+                        else if si == sectionIndex then
+                            List.take (groupIndex + 1) groups
 
                         else
-                            correctDetailPlayer players detail
-
-                    else
-                        detail
-
-                Action.PutOnBottom { card } ->
-                    if card == Nothing then
-                        correctDetailPlayer players detail
-
-                    else
-                        detail
-
-                Action.ShuffledDeck { player } ->
-                    case groupAttachPlayer of
-                        Just ap ->
-                            if ap /= player then
-                                { detail
-                                    | action = Action.ShuffledDeck { player = ap }
-                                    , raw = String.replace (player ++ " shuffled") (ap ++ " shuffled") detail.raw
-                                }
-
-                            else
-                                detail
-
-                        Nothing ->
-                            detail
-
-                Action.ShuffledCards { player } ->
-                    let
-                        correctPlayer =
-                            case groupAttachPlayer of
-                                Just ap ->
-                                    Just ap
-
-                                Nothing ->
-                                    if isDeckAttachAbilityGroup group then
-                                        case group.action of
-                                            Action.UsedAttack { attacker } ->
-                                                Just attacker.player
-
-                                            _ ->
-                                                Nothing
-
-                                    else
-                                        Nothing
-                    in
-                    case correctPlayer of
-                        Just ap ->
-                            if ap /= player then
-                                { detail
-                                    | action = Action.ShuffledCards { player = ap }
-                                    , raw = String.replace (player ++ " shuffled") (ap ++ " shuffled") detail.raw
-                                }
-
-                            else
-                                detail
-
-                        Nothing ->
-                            detail
-
-                Action.MovedDamageCounters { player, count, from, to } ->
-                    let
-                        correctPokemon pokemon =
-                            let
-                                other =
-                                    otherPlayer pokemon.player
-                            in
-                            if playerHasPokemonOnBench pokemon.player pokemon.card.id then
-                                pokemon
-
-                            else if playerHasPokemonActive pokemon.player pokemon.card.id then
-                                pokemon
-
-                            else if playerHasPokemonOnBench other pokemon.card.id then
-                                { pokemon | player = other }
-
-                            else if playerHasPokemonActive other pokemon.card.id then
-                                { pokemon | player = other }
-
-                            else
-                                pokemon
-
-                        correctedFrom =
-                            correctPokemon from
-
-                        correctedTo =
-                            correctPokemon to
-
-                        correctedRaw =
-                            detail.raw
-                                |> (if correctedFrom.player /= from.player then
-                                        String.replace (" from " ++ from.player ++ "'s") (" from " ++ correctedFrom.player ++ "'s")
-
-                                    else
-                                        identity
-                                   )
-                                |> (if correctedTo.player /= to.player then
-                                        String.replace (" to " ++ to.player ++ "'s") (" to " ++ correctedTo.player ++ "'s")
-
-                                    else
-                                        identity
-                                   )
-                    in
-                    if correctedFrom == from && correctedTo == to then
-                        detail
-
-                    else
-                        { detail
-                            | action = Action.MovedDamageCounters { player = player, count = count, from = correctedFrom, to = correctedTo }
-                            , raw = correctedRaw
-                        }
-
-                Action.PlacedDamageCounters { player, pokemon, count } ->
-                    let
-                        other =
-                            otherPlayer pokemon.player
-
-                        correctedPlayer =
-                            if playerHasPokemonOnBench pokemon.player pokemon.card.id then
-                                pokemon.player
-
-                            else if playerHasPokemonActive pokemon.player pokemon.card.id then
-                                pokemon.player
-
-                            else if playerHasPokemonOnBench other pokemon.card.id then
-                                other
-
-                            else if playerHasPokemonActive other pokemon.card.id then
-                                other
-
-                            else
-                                pokemon.player
-                    in
-                    if correctedPlayer == pokemon.player then
-                        detail
-
-                    else
-                        { detail
-                            | action = Action.PlacedDamageCounters { player = player, pokemon = { pokemon | player = correctedPlayer }, count = count }
-                            , raw =
-                                String.replace
-                                    (" on " ++ pokemon.player ++ "'s")
-                                    (" on " ++ correctedPlayer ++ "'s")
-                                    detail.raw
-                        }
-
-                _ ->
-                    detail
-    in
-    { group | details = List.map correctDetail group.details }
-
-
-actionPlayer : Action.Action -> String
-actionPlayer action =
-    case action of
-        Action.DrewCount { player } ->
-            player
-
-        Action.ShuffledInto { player } ->
-            player
-
-        Action.PutOnBottom { player } ->
-            player
-
-        _ ->
-            ""
+                            []
+                in
+                List.map (\g -> ( isSetup, g )) wanted
+            )
+        |> List.concat
 
 
 collectAndCorrectGroups : Replay.Players -> Replay.Replay -> Int -> Int -> List Action.ActionGroup
 collectAndCorrectGroups players replay sectionIndex groupIndex =
     collectAllGroups replay sectionIndex groupIndex
         |> List.foldl
-            (\group ( state, acc ) ->
+            (\( isSetup, group ) ( known, acc ) ->
                 let
-                    corrected =
-                        correctGroupPlayers players state group
-
-                    newState =
-                        applyGroupToInstances corrected state
+                    ( enriched, nextKnown ) =
+                        enrichStep players isSetup known group
                 in
-                ( newState, corrected :: acc )
+                ( nextKnown, enriched :: acc )
             )
-            ( emptyInstances, [] )
+            ( emptyKnown, [] )
         |> Tuple.second
         |> List.reverse
 
 
-computeHand : Replay.Players -> Replay.Replay -> Int -> Int -> HandState
-computeHand players replay sectionIndex groupIndex =
+{-| What has been worked out about the game so far, which Enrich needs in order to
+resolve the next group. -}
+type alias Known =
+    { instances : InstanceState
+    , hand : HandState
+    , discard : DiscardState
+    , preEvo : Set String
+    , attachments : AttachmentState
+    , stadium : Maybe String
+    , deckTop : Dict String String
+    }
+
+
+emptyKnown : Known
+emptyKnown =
+    { instances = emptyInstances
+    , hand = emptyHand
+    , discard = emptyDiscard
+    , preEvo = Set.empty
+    , attachments = emptyAttachments
+    , stadium = Nothing
+    , deckTop = Dict.empty
+    }
+
+
+{-| Enrich one raw group against what is known so far, and learn from the result. -}
+enrichStep : Replay.Players -> Bool -> Known -> Action.ActionGroup -> ( Action.ActionGroup, Known )
+enrichStep players isSetup known raw =
+    let
+        enriched =
+            Enrich.enrichGroup (enrichContext players isSetup known) raw
+
+        instances =
+            applyGroupToInstances enriched known.instances
+    in
+    ( enriched
+    , { instances = instances
+      , hand = applyGroupToHand players.red known.hand enriched
+      , discard = applyGroupToDiscard players.red known.discard enriched
+      , preEvo = List.foldl Set.insert known.preEvo (Enrich.preEvolutionsIn enriched)
+      , attachments = applyGroupToAttachments enriched known.attachments
+      , stadium = Enrich.stadiumAfter known.stadium enriched
+      , deckTop = Enrich.deckTopAfter known.deckTop enriched
+      }
+    )
+
+
+enrichContext : Replay.Players -> Bool -> Known -> Enrich.Context
+enrichContext players isSetup known =
+    let
+        red =
+            players.red
+
+        handOf player =
+            if player == red then
+                known.hand.red
+
+            else
+                known.hand.blue
+
+        discardOf player =
+            if player == red then
+                known.discard.red
+
+            else
+                known.discard.blue
+    in
+    { players = players
+    , instances = known.instances
+    , attachmentCount =
+        \iid cardId ->
+            known.attachments
+                |> List.filter (\e -> e.instanceId == iid)
+                |> List.concatMap .items
+                |> List.filter (\c -> c.id == cardId)
+                |> List.length
+    , isSetup = isSetup
+    , handHas = \player cardId -> cardIsInHand red player cardId known.hand
+    , handSize = \player -> List.length (handOf player)
+    , handIdByName =
+        \player name ->
+            handOf player
+                |> List.filterMap identity
+                |> List.filter (\c -> c.name == name && c.id /= c.name)
+                |> List.head
+                |> Maybe.map .id
+    , discardHas = \player cardId -> List.any (\c -> c.id == cardId) (discardOf player)
+    , isPreEvo = \cardId -> Set.member cardId known.preEvo
+    , stadiumName = known.stadium
+    , deckTop = \player -> Dict.get player known.deckTop
+    }
+
+
+computeHand : Replay.Players -> List Action.ActionGroup -> HandState
+computeHand players groups =
     List.foldl (\group h -> applyGroupToHand players.red h group) emptyHand
-        (collectAndCorrectGroups players replay sectionIndex groupIndex)
+        groups
 
 
 -- PILE STATE
@@ -2317,12 +1530,25 @@ type alias PileState =
     , discardBlue : Int
     , prizesRed : Int
     , prizesBlue : Int
+    , buriedRed : Int
+    , buriedBlue : Int
     }
 
 
 emptyPiles : PileState
 emptyPiles =
-    { deckRed = 60, deckBlue = 60, discardRed = 0, discardBlue = 0, prizesRed = 0, prizesBlue = 0 }
+    { deckRed = 60, deckBlue = 60, discardRed = 0, discardBlue = 0, prizesRed = 0, prizesBlue = 0, buriedRed = 0, buriedBlue = 0 }
+
+
+{-| Cards buried underneath evolved Pokémon (in play, but not on top). Never
+negative. -}
+pilesBuriedDelta : String -> String -> Int -> PileState -> PileState
+pilesBuriedDelta red player delta piles =
+    if player == red then
+        { piles | buriedRed = max 0 (piles.buriedRed + delta) }
+
+    else
+        { piles | buriedBlue = max 0 (piles.buriedBlue + delta) }
 
 
 pilesDeckDelta : String -> String -> Int -> PileState -> PileState
@@ -2352,254 +1578,50 @@ pilesDiscardDelta red player delta piles =
         { piles | discardBlue = piles.discardBlue + delta }
 
 
-applyActionToPiles : String -> Bool -> Action.Action -> PileState -> PileState
-applyActionToPiles red isSetup action piles =
-    case action of
-        Action.OpeningDraw { player, count } ->
-            pilesDeckDelta red player -count piles
-
-        Action.MulliganBonus _ ->
-            -- DrewCount detail handles the deck change (avoids double-counting).
-            piles
-
-        Action.Drew { player } ->
-            pilesDeckDelta red player -1 piles
-
-        Action.DrewCount { player, count } ->
-            pilesDeckDelta red player -count piles
-
-        Action.DrewCard { player } ->
-            pilesDeckDelta red player -1 piles
-
-        Action.DrewAndPlayed { player, count } ->
-            pilesDeckDelta red player -count piles
-
-        Action.ShuffledInto { player, card, count } ->
-            pilesDeckDelta red player
-                (case card of
-                    Just _ ->
-                        1
-
-                    Nothing ->
-                        Maybe.withDefault 1 count
-                )
-                piles
-
-        Action.PutOnTop { player } ->
-            pilesDeckDelta red player 1 piles
-
-        Action.PutOnBottom { player, card, count } ->
-            pilesDeckDelta red player
-                (case card of
-                    Just _ ->
-                        1
-
-                    Nothing ->
-                        Maybe.withDefault 1 count
-                )
-                piles
-
-        Action.PlayedPokemon { player, position } ->
-            -- During setup each player's first Active Spot play also selects 6
-            -- prize cards from their deck.
-            if isSetup && position == Action.ActiveSpot then
-                piles
-                    |> pilesDeckDelta red player -6
-                    |> pilesPrizeDelta red player 6
-
-            else
-                piles
-
-        Action.PlayedTrainer { player } ->
-            pilesDiscardDelta red player 1 piles
-
-        Action.CardDiscardedFrom { pokemon } ->
-            pilesDiscardDelta red pokemon.player 1 piles
-
-        Action.NCardsDiscardedFrom { pokemon, count } ->
-            pilesDiscardDelta red pokemon.player count piles
-
-        Action.Discarded { player, count } ->
-            pilesDiscardDelta red player count piles
-
-        Action.DiscardedCard { player } ->
-            pilesDiscardDelta red player 1 piles
-
-        Action.TookPrize { player, count } ->
-            pilesPrizeDelta red player -count piles
-
-        Action.KnockedOut { pokemon } ->
-            pilesDiscardDelta red pokemon.player 1 piles
-
-        Action.MovedToHand { player, count } ->
-            -- Card retrieved from discard to hand (e.g. Night Stretcher, Brock's Scouting).
-            -- When count is Nothing a single card was moved.
-            pilesDiscardDelta red player -(Maybe.withDefault 1 count) piles
-
-        Action.MovedToDiscard { owner, count } ->
-            pilesDiscardDelta red owner count piles
-
-        _ ->
-            piles
+{-| Pile-count tracker: applies only the explicit moves in the group. -}
+applyGroupToPiles : String -> PileState -> Action.ActionGroup -> PileState
+applyGroupToPiles red piles group =
+    List.foldl (applyMoveToPiles red) piles group.moves
 
 
-applyGroupToPiles : String -> Bool -> PileState -> Action.ActionGroup -> PileState
-applyGroupToPiles red isSetup piles group =
+applyMoveToPiles : String -> Action.Move -> PileState -> PileState
+applyMoveToPiles red m piles =
     let
-        piles1 =
-            if isPokemonAbilityGroup group then
-                -- The played card was on bench (not a trainer going to discard);
-                -- deck changes are handled entirely by the ShuffledInto detail.
-                piles
+        delta zone =
+            (if m.to == zone then
+                m.count
 
-            else
-                applyActionToPiles red isSetup group.action piles
+             else
+                0
+            )
+                - (if m.from == zone then
+                    m.count
 
-        deckAttachPlayers =
-            if isDeckAttachAbilityGroup group then
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.Attached { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
-
-            else
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                Action.ShuffledDeck { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
+                   else
+                    0
+                  )
     in
-    List.foldl
-        (\detail p ->
-            let
-                p1 =
-                    case detail.action of
-                        Action.Attached { player } ->
-                            if List.member player deckAttachPlayers then
-                                pilesDeckDelta red player -1 p
-
-                            else
-                                applyActionToPiles red isSetup detail.action p
-
-                        _ ->
-                            applyActionToPiles red isSetup detail.action p
-
-                -- For discard-shuffle groups (e.g. Energy Recycler), the shuffled
-                -- cards come from the discard pile, so also decrement discard.
-                p2 =
-                    if isDiscardShuffleGroup group then
-                        case detail.action of
-                            Action.ShuffledInto { player, card, count } ->
-                                pilesDiscardDelta red player
-                                    -(case card of
-                                        Just _ ->
-                                            1
-
-                                        Nothing ->
-                                            Maybe.withDefault 1 count
-                                     )
-                                    p1
-
-                            _ ->
-                                p1
-
-                    else
-                        p1
-            in
-            List.foldl
-                (\bullet bp -> applyActionToPiles red isSetup bullet.action bp)
-                p2
-                detail.bullets
-        )
-        piles1
-        group.details
+    piles
+        |> pilesDeckDelta red m.player (delta Action.ZDeck)
+        |> pilesDiscardDelta red m.player (delta Action.ZDiscard)
+        |> pilesPrizeDelta red m.player (delta Action.ZPrizes)
+        |> pilesBuriedDelta red m.player (delta Action.ZBuried)
 
 
--- Adjusts pile state for DiscardedCard details that came from the deck (not hand).
--- applyGroupToPiles already adds +1 to discard for each DiscardedCard, but does not
--- decrement the deck. When the card was not in hand, it must have come from the deck.
-applyDeckDiscardCorrection : String -> HandState -> Action.ActionGroup -> PileState -> PileState
-applyDeckDiscardCorrection red hand group piles =
-    List.foldl
-        (\detail p ->
-            case detail.action of
-                Action.DiscardedCard { player, card } ->
-                    if not (cardIsInHand red player card.id hand) then
-                        pilesDeckDelta red player -1 p
-
-                    else
-                        p
-
-                _ ->
-                    p
-        )
-        piles
-        group.details
+isPokemonAbilityGroup : Action.ActionGroup -> Bool
+isPokemonAbilityGroup =
+    Enrich.isPokemonAbilityGroup
 
 
-computePiles : Replay.Players -> Replay.Replay -> Int -> Int -> PileState
-computePiles players replay sectionIndex groupIndex =
-    let
-        groupPairs =
-            replay.sections
-                |> List.indexedMap
-                    (\si section ->
-                        let
-                            isSetup =
-                                case section of
-                                    Replay.SetupSection _ ->
-                                        True
+pokemonAbilityPlayedCardId : Action.ActionGroup -> Maybe String
+pokemonAbilityPlayedCardId =
+    Enrich.pokemonAbilityPlayedCardId
 
-                                    _ ->
-                                        False
 
-                            groups =
-                                Action.groupLines (sectionLines section)
-
-                            trimmed =
-                                if si < sectionIndex then
-                                    groups
-
-                                else if si == sectionIndex then
-                                    List.take (groupIndex + 1) groups
-
-                                else
-                                    []
-                        in
-                        List.map (\g -> ( isSetup, correctGroupPlayers players emptyInstances g )) trimmed
-                    )
-                |> List.concat
-    in
-    -- Hand state is tracked alongside piles so we can detect DiscardedCard
-    -- details that came from the deck (card not in hand) vs from hand.
-    List.foldl
-        (\( isSetup, group ) ( h, p ) ->
-            let
-                p1 =
-                    applyGroupToPiles players.red isSetup p group
-
-                p2 =
-                    applyDeckDiscardCorrection players.red h group p1
-
-                h1 =
-                    applyGroupToHand players.red h group
-            in
-            ( h1, p2 )
-        )
-        ( emptyHand, emptyPiles )
-        groupPairs
-        |> Tuple.second
+computePiles : Replay.Players -> List Action.ActionGroup -> PileState
+computePiles players groups =
+    groups
+        |> List.foldl (\group p -> applyGroupToPiles players.red p group) emptyPiles
 
 
 -- DISCARD STATE
@@ -2646,102 +1668,32 @@ discardRemove red player cards state =
         { state | blue = removeAll state.blue }
 
 
-bulletCardRefs : List Action.BulletAction -> List Action.CardRef
-bulletCardRefs bullets =
-    List.concatMap
-        (\b ->
-            case b.action of
-                Action.CardList cards ->
-                    cards
-
-                _ ->
-                    []
-        )
-        bullets
-
-
-{-| bulletCards are the cards listed in the bullets under this action's line. -}
-applyActionToDiscard : String -> List Action.CardRef -> Action.Action -> DiscardState -> DiscardState
-applyActionToDiscard red bulletCards action state =
-    case action of
-        Action.PlayedTrainer { player, card } ->
-            discardAdd red player [ card ] state
-
-        Action.CardDiscardedFrom { card, pokemon } ->
-            discardAdd red pokemon.player [ card ] state
-
-        Action.NCardsDiscardedFrom { pokemon } ->
-            discardAdd red pokemon.player bulletCards state
-
-        Action.Discarded { player } ->
-            discardAdd red player bulletCards state
-
-        Action.DiscardedCard { player, card } ->
-            discardAdd red player [ card ] state
-
-        Action.KnockedOut { pokemon } ->
-            discardAdd red pokemon.player [ pokemon.card ] state
-
-        Action.MovedToHand { player, card } ->
-            case card of
-                Just c ->
-                    discardRemove red player [ c ] state
-
-                Nothing ->
-                    discardRemove red player bulletCards state
-
-        Action.MovedToDiscard { owner } ->
-            discardAdd red owner bulletCards state
-
-        _ ->
-            state
-
-
+{-| Discard-pile card tracker: applies only the explicit moves in the group. -}
 applyGroupToDiscard : String -> DiscardState -> Action.ActionGroup -> DiscardState
 applyGroupToDiscard red discard group =
-    let
-        -- Same guard as applyGroupToPiles: for a Pokémon ability the "played"
-        -- card is on the bench, not a trainer going to the discard pile.
-        d1 =
-            if isPokemonAbilityGroup group then
-                discard
-
-            else
-                applyActionToDiscard red [] group.action discard
-    in
     List.foldl
-        (\detail d ->
+        (\m d ->
             let
-                cards =
-                    bulletCardRefs detail.bullets
+                afterRemove =
+                    if m.from == Action.ZDiscard then
+                        discardRemove red m.player m.cards d
 
-                d2 =
-                    applyActionToDiscard red cards detail.action d
+                    else
+                        d
             in
-            -- Energy Recycler shuffles specific cards from the discard into the deck.
-            if isDiscardShuffleGroup group then
-                case detail.action of
-                    Action.ShuffledInto { player, card } ->
-                        case card of
-                            Just c ->
-                                discardRemove red player [ c ] d2
-
-                            Nothing ->
-                                discardRemove red player cards d2
-
-                    _ ->
-                        d2
+            if m.to == Action.ZDiscard then
+                discardAdd red m.player m.cards afterRemove
 
             else
-                d2
+                afterRemove
         )
-        d1
-        group.details
+        discard
+        group.moves
 
 
-computeDiscard : Replay.Players -> Replay.Replay -> Int -> Int -> DiscardState
-computeDiscard players replay sectionIndex groupIndex =
-    collectAndCorrectGroups players replay sectionIndex groupIndex
+computeDiscard : Replay.Players -> List Action.ActionGroup -> DiscardState
+computeDiscard players groups =
+    groups
         |> List.foldl (\group d -> applyGroupToDiscard players.red d group) emptyDiscard
 
 
@@ -2795,9 +1747,9 @@ applyGroupToPrizeCards red state group =
             state
 
 
-computePrizeCards : Replay.Players -> Replay.Replay -> Int -> Int -> PrizeCards
-computePrizeCards players replay sectionIndex groupIndex =
-    collectAndCorrectGroups players replay sectionIndex groupIndex
+computePrizeCards : Replay.Players -> List Action.ActionGroup -> PrizeCards
+computePrizeCards players groups =
+    groups
         |> List.foldl (\group st -> applyGroupToPrizeCards players.red st group) emptyPrizeCards
 
 
@@ -2824,222 +1776,7 @@ prizeCardsFor player state players =
 -- BENCH STATE
 
 
--- When a Pokémon retreats or is switched to the bench, put it at the front
--- (True) or back (False) of the bench list.
-retreatToFront : Bool
-retreatToFront =
-    True
 
-
-
-addToBench : String -> String -> Action.CardRef -> BenchState -> BenchState
-addToBench red player card bench =
-    if player == red then
-        { bench | red = bench.red ++ [ card ] }
-
-    else
-        { bench | blue = bench.blue ++ [ card ] }
-
-
-prependToBench : String -> String -> Action.CardRef -> BenchState -> BenchState
-prependToBench red player card bench =
-    if player == red then
-        { bench | red = card :: bench.red }
-
-    else
-        { bench | blue = card :: bench.blue }
-
-
-retreatToBench : String -> String -> Action.CardRef -> BenchState -> BenchState
-retreatToBench red player card bench =
-    if retreatToFront then
-        prependToBench red player card bench
-
-    else
-        addToBench red player card bench
-
-
-removeFromBench : String -> String -> String -> BenchState -> BenchState
-removeFromBench red player cardId bench =
-    let
-        removeFirst list =
-            case list of
-                [] ->
-                    []
-
-                x :: rest ->
-                    if x.id == cardId then
-                        rest
-
-                    else
-                        x :: removeFirst rest
-    in
-    if player == red then
-        { bench | red = removeFirst bench.red }
-
-    else
-        { bench | blue = removeFirst bench.blue }
-
-
-replaceOnBench : String -> String -> String -> Action.CardRef -> BenchState -> BenchState
-replaceOnBench red player fromId to bench =
-    let
-        replaceFirst list =
-            case list of
-                [] ->
-                    []
-
-                x :: rest ->
-                    if x.id == fromId then
-                        to :: rest
-
-                    else
-                        x :: replaceFirst rest
-    in
-    if player == red then
-        { bench | red = replaceFirst bench.red }
-
-    else
-        { bench | blue = replaceFirst bench.blue }
-
-
-applyActionToBench : String -> ActiveState -> Action.Action -> BenchState -> BenchState
-applyActionToBench red active action bench =
-    case action of
-        Action.PlayedPokemon { player, card, position } ->
-            case position of
-                Action.BenchSpot ->
-                    addToBench red player card bench
-
-                _ ->
-                    bench
-
-        Action.DrewCard { player, card, andPlayed } ->
-            case andPlayed of
-                Just Action.BenchSpot ->
-                    addToBench red player card bench
-
-                _ ->
-                    bench
-
-        Action.Evolved { player, from, to, position } ->
-            case position of
-                Action.BenchSpot ->
-                    replaceOnBench red player from.id to bench
-
-                _ ->
-                    bench
-
-        Action.KnockedOut { pokemon } ->
-            let
-                isActive =
-                    (if pokemon.player == red then active.red else active.blue)
-                        |> Maybe.map .id
-                        |> (==) (Just pokemon.card.id)
-            in
-            if isActive then
-                bench
-
-            else
-                removeFromBench red pokemon.player pokemon.card.id bench
-
-        Action.MovedToActive { pokemon } ->
-            -- Guard: if the pokemon is already in the active spot (set by a Switched
-            -- action earlier in this same fold pass), skip the removal so we don't
-            -- accidentally remove a second bench pokemon with the same card id.
-            let
-                alreadyActive =
-                    (if pokemon.player == red then active.red else active.blue)
-                        |> Maybe.map .id
-                        |> (==) (Just pokemon.card.id)
-            in
-            if alreadyActive then
-                bench
-
-            else
-                removeFromBench red pokemon.player pokemon.card.id bench
-
-        Action.Retreated { player, card } ->
-            retreatToBench red player card bench
-
-        Action.Switched { player, from, to } ->
-            -- `from` leaves the bench to become active; `to` leaves active to join bench
-            bench
-                |> removeFromBench red player from.id
-                |> (if String.isEmpty to.id then identity else retreatToBench red player to)
-
-        _ ->
-            bench
-
-
-applyGroupToBench : String -> ActiveState -> BenchState -> Action.ActionGroup -> BenchState
-applyGroupToBench red active bench group =
-    -- `active` is the accumulated state *before* this group. Switched and
-    -- MovedToActive always appear in separate groups, so checking the incoming
-    -- active state is the right guard: if the pokemon was already made active
-    -- by a prior group's Switched, MovedToActive here is a redundant
-    -- confirmation and should not touch the bench.
-    let
-        -- For a Pokemon ability group, record the played card so the ShuffledInto
-        -- detail knows which bench slot to remove.
-        pokemonAbilityCardId =
-            if isPokemonAbilityGroup group then
-                pokemonAbilityPlayedCardId group
-
-            else
-                Nothing
-
-        bench1 =
-            applyActionToBench red active group.action bench
-    in
-    List.foldl
-        (\detail b ->
-            let
-                -- DrewAndPlayed as a detail: cards go straight to bench via bullet CardList
-                b1 =
-                    case detail.action of
-                        Action.DrewAndPlayed { player, position } ->
-                            case position of
-                                Action.BenchSpot ->
-                                    List.foldl (addToBench red player) b
-                                        (detailCardList detail)
-
-                                _ ->
-                                    b
-
-                        Action.ShuffledInto { player } ->
-                            case pokemonAbilityCardId of
-                                Just cardId ->
-                                    -- Only the evolved Pokémon (played card) leaves the bench.
-                                    -- The evo-buried pre-evo is tracked in evolution state, not bench.
-                                    removeFromBench red player cardId b
-
-                                Nothing ->
-                                    applyActionToBench red active detail.action b
-
-                        _ ->
-                            applyActionToBench red active detail.action b
-            in
-            List.foldl
-                (\bullet bb -> applyActionToBench red active bullet.action bb)
-                b1
-                detail.bullets
-        )
-        bench1
-        group.details
-
-
-computeBench : Replay.Players -> Replay.Replay -> Int -> Int -> BenchState
-computeBench players replay sectionIndex groupIndex =
-    List.foldl
-        (\group ( b, a ) ->
-            ( applyGroupToBench players.red a b group
-            , applyGroupToActive players.red a group
-            )
-        )
-        ( emptyBench, emptyActive )
-        (collectAndCorrectGroups players replay sectionIndex groupIndex)
-        |> Tuple.first
 
 
 -- ACTIVE STATE
@@ -3056,128 +1793,20 @@ emptyActive =
     { red = Nothing, blue = Nothing }
 
 
-setActive : String -> String -> Action.CardRef -> ActiveState -> ActiveState
-setActive red player card active =
-    if player == red then
-        { active | red = Just card }
-
-    else
-        { active | blue = Just card }
-
-
-applyActionToActive : String -> Action.Action -> ActiveState -> ActiveState
-applyActionToActive red action active =
-    case action of
-        Action.PlayedPokemon { player, card, position } ->
-            case position of
-                Action.ActiveSpot ->
-                    setActive red player card active
-
-                _ ->
-                    active
-
-        Action.DrewCard { player, card, andPlayed } ->
-            case andPlayed of
-                Just Action.ActiveSpot ->
-                    setActive red player card active
-
-                _ ->
-                    active
-
-        Action.Evolved { player, from, to, position } ->
-            case position of
-                Action.ActiveSpot ->
-                    let
-                        matches side =
-                            case side of
-                                Just c ->
-                                    c.id == from.id
-
-                                Nothing ->
-                                    False
-                    in
-                    if player == red && matches active.red then
-                        { active | red = Just to }
-
-                    else if player /= red && matches active.blue then
-                        { active | blue = Just to }
-
-                    else
-                        active
-
-                _ ->
-                    active
-
-        Action.KnockedOut { pokemon } ->
-            let
-                matches side =
-                    case side of
-                        Just c ->
-                            c.id == pokemon.card.id
-
-                        Nothing ->
-                            False
-            in
-            if pokemon.player == red && matches active.red then
-                { active | red = Nothing }
-
-            else if pokemon.player /= red && matches active.blue then
-                { active | blue = Nothing }
-
-            else
-                active
-
-        Action.MovedToActive { pokemon } ->
-            setActive red pokemon.player pokemon.card active
-
-        Action.Switched { player, from } ->
-            -- `from` is the Pokémon coming from the bench to become the new active
-            setActive red player from active
-
-        Action.Retreated { player, card } ->
-            let
-                matches side =
-                    case side of
-                        Just c ->
-                            c.id == card.id
-
-                        Nothing ->
-                            False
-            in
-            if player == red && matches active.red then
-                { active | red = Nothing }
-
-            else if player /= red && matches active.blue then
-                { active | blue = Nothing }
-
-            else
-                active
-
-        _ ->
-            active
+{-| The Bench and Active Spot as plain card lists, read from the instances
+(which are the single source of truth for where each Pokémon is). -}
+benchStateOf : Replay.Players -> InstanceState -> BenchState
+benchStateOf players instances =
+    { red = List.map .card (benchSlots instances players.red)
+    , blue = List.map .card (benchSlots instances players.blue)
+    }
 
 
-applyGroupToActive : String -> ActiveState -> Action.ActionGroup -> ActiveState
-applyGroupToActive red active group =
-    let
-        active1 =
-            applyActionToActive red group.action active
-    in
-    List.foldl
-        (\detail a ->
-            List.foldl
-                (\bullet ba -> applyActionToActive red bullet.action ba)
-                (applyActionToActive red detail.action a)
-                detail.bullets
-        )
-        active1
-        group.details
-
-
-computeActive : Replay.Players -> Replay.Replay -> Int -> Int -> ActiveState
-computeActive players replay sectionIndex groupIndex =
-    List.foldl (\group a -> applyGroupToActive players.red a group) emptyActive
-        (collectAndCorrectGroups players replay sectionIndex groupIndex)
+activeStateOf : Replay.Players -> InstanceState -> ActiveState
+activeStateOf players instances =
+    { red = Maybe.map .card (activeSlot instances players.red)
+    , blue = Maybe.map .card (activeSlot instances players.blue)
+    }
 
 
 -- STADIUM STATE
@@ -3191,457 +1820,60 @@ type alias StadiumState =
 
 applyGroupToStadium : Maybe StadiumState -> Action.ActionGroup -> Maybe StadiumState
 applyGroupToStadium stadium group =
-    let
-        applyAction action st =
-            case action of
-                Action.PlayedStadium { player, card } ->
-                    Just { player = player, card = card }
-
-                _ ->
-                    st
-    in
     List.foldl
-        (\detail st ->
-            List.foldl (\bullet bs -> applyAction bullet.action bs) (applyAction detail.action st) detail.bullets
-        )
-        (applyAction group.action stadium)
-        group.details
+        (\m st ->
+            if m.to == Action.ZStadium then
+                List.head m.cards |> Maybe.map (\card -> { player = m.player, card = card }) |> orElseMaybe st
 
+            else if m.from == Action.ZStadium then
+                -- The Stadium in play leaves (discarded by an effect). A move for
+                -- the card a new Stadium just replaced must not clear the new one.
+                case ( st, List.head m.cards ) of
+                    ( Just current, Just card ) ->
+                        if current.card.id == card.id then
+                            Nothing
 
-computeStadium : Replay.Players -> Replay.Replay -> Int -> Int -> Maybe StadiumState
-computeStadium players replay sectionIndex groupIndex =
-    List.foldl (\group st -> applyGroupToStadium st group) Nothing
-        (collectAndCorrectGroups players replay sectionIndex groupIndex)
-
-
--- INSTANCE STATE
-
-
-type alias InstanceId =
-    Int
-
-
-type alias InstanceState =
-    { nextId : InstanceId
-    , bench : Dict ( String, String ) (List InstanceId)
-    , activeSpot : Dict ( String, String ) (Maybe InstanceId)
-    , lastMoved : Dict ( String, String ) InstanceId
-    }
-
-
-emptyInstances : InstanceState
-emptyInstances =
-    { nextId = 0, bench = Dict.empty, activeSpot = Dict.empty, lastMoved = Dict.empty }
-
-
-assignInstance : String -> String -> InstanceState -> ( InstanceState, InstanceId )
-assignInstance player cardId state =
-    ( { state | nextId = state.nextId + 1 }, state.nextId )
-
-
-addToBenchInstances : String -> String -> InstanceId -> InstanceState -> InstanceState
-addToBenchInstances player cardId iid state =
-    { state | bench = Dict.update ( player, cardId ) (\ex -> Just (Maybe.withDefault [] ex ++ [ iid ])) state.bench }
-
-
-setActiveInstance : String -> String -> InstanceId -> InstanceState -> InstanceState
-setActiveInstance player cardId iid state =
-    { state | activeSpot = Dict.insert ( player, cardId ) (Just iid) state.activeSpot }
-
-
-firstInstance : String -> String -> InstanceState -> Maybe InstanceId
-firstInstance player cardId state =
-    nthInstance player cardId 0 state
-
-
-nthInstance : String -> String -> Int -> InstanceState -> Maybe InstanceId
-nthInstance player cardId n state =
-    let
-        active =
-            Dict.get ( player, cardId ) state.activeSpot
-                |> Maybe.andThen identity
-                |> Maybe.map List.singleton
-                |> Maybe.withDefault []
-
-        bench =
-            Dict.get ( player, cardId ) state.bench
-                |> Maybe.withDefault []
-    in
-    List.drop n (active ++ bench) |> List.head
-
-
-nthBenchInstance : String -> String -> Int -> InstanceState -> Maybe InstanceId
-nthBenchInstance player cardId n state =
-    let
-        bench =
-            Dict.get ( player, cardId ) state.bench
-                |> Maybe.withDefault []
-
-        active =
-            Dict.get ( player, cardId ) state.activeSpot
-                |> Maybe.andThen identity
-                |> Maybe.map List.singleton
-                |> Maybe.withDefault []
-    in
-    List.drop n (bench ++ active) |> List.head
-
-
-retireFirstInstance : String -> String -> InstanceState -> InstanceState
-retireFirstInstance player cardId state =
-    let
-        key =
-            ( player, cardId )
-
-        activeIid =
-            Dict.get key state.activeSpot |> Maybe.andThen identity
-    in
-    case activeIid of
-        Just _ ->
-            { state | activeSpot = Dict.insert key Nothing state.activeSpot }
-
-        Nothing ->
-            { state | bench = Dict.update key (Maybe.map (List.drop 1)) state.bench }
-
-
-transferFirstInstanceBench : String -> String -> String -> InstanceState -> InstanceState
-transferFirstInstanceBench player fromId toId state =
-    let
-        fromKey =
-            ( player, fromId )
-
-        toKey =
-            ( player, toId )
-
-        maybeIid =
-            Dict.get fromKey state.bench |> Maybe.andThen List.head
-    in
-    case maybeIid of
-        Nothing ->
-            state
-
-        Just iid ->
-            { state
-                | bench =
-                    state.bench
-                        |> Dict.update fromKey (Maybe.map (List.drop 1))
-                        |> Dict.update toKey (\ex -> Just (Maybe.withDefault [] ex ++ [ iid ]))
-            }
-
-
-transferFirstInstanceActive : String -> String -> String -> InstanceState -> InstanceState
-transferFirstInstanceActive player fromId toId state =
-    let
-        fromKey =
-            ( player, fromId )
-
-        toKey =
-            ( player, toId )
-
-        maybeIid =
-            Dict.get fromKey state.activeSpot |> Maybe.andThen identity
-    in
-    case maybeIid of
-        Nothing ->
-            state
-
-        Just iid ->
-            { state
-                | activeSpot =
-                    state.activeSpot
-                        |> Dict.insert fromKey Nothing
-                        |> Dict.insert toKey (Just iid)
-            }
-
-
-applyActionToInstances : Action.Action -> InstanceState -> InstanceState
-applyActionToInstances action state =
-    case action of
-        Action.PlayedPokemon { player, card, position } ->
-            let
-                ( s1, iid ) =
-                    assignInstance player card.id state
-            in
-            case position of
-                Action.BenchSpot ->
-                    addToBenchInstances player card.id iid s1
-
-                _ ->
-                    setActiveInstance player card.id iid s1
-
-        Action.DrewCard { player, card, andPlayed } ->
-            case andPlayed of
-                Just pos ->
-                    let
-                        ( s1, iid ) =
-                            assignInstance player card.id state
-                    in
-                    case pos of
-                        Action.BenchSpot ->
-                            addToBenchInstances player card.id iid s1
-
-                        _ ->
-                            setActiveInstance player card.id iid s1
-
-                Nothing ->
-                    state
-
-        Action.KnockedOut { pokemon } ->
-            retireFirstInstance pokemon.player pokemon.card.id state
-
-        Action.Evolved { player, from, to, position } ->
-            case position of
-                Action.BenchSpot ->
-                    transferFirstInstanceBench player from.id to.id state
-
-                _ ->
-                    transferFirstInstanceActive player from.id to.id state
-
-        Action.MovedToActive { pokemon } ->
-            let
-                key =
-                    ( pokemon.player, pokemon.card.id )
-            in
-            -- Skip if a preceding Switched already moved this pokemon to the active spot.
-            case Dict.get key state.activeSpot |> Maybe.andThen identity of
-                Just _ ->
-                    state
-
-                Nothing ->
-                    let
-                        benchList =
-                            Dict.get key state.bench |> Maybe.withDefault []
-
-                        -- Exclude the instance that just retreated/switched out so we
-                        -- don't immediately promote it back when two copies of the same
-                        -- card are in play. This is independent of bench display order.
-                        -- Exclude the instance that just retreated/switched out so we
-                        -- don't immediately promote it back when two copies of the same
-                        -- card are in play. This is independent of bench display order.
-                        excludeIid =
-                            Dict.get key state.lastMoved
-
-                        maybeIid =
-                            case excludeIid of
-                                Just rid ->
-                                    case List.filter (\iid -> iid /= rid) benchList of
-                                        first :: _ ->
-                                            Just first
-
-                                        [] ->
-                                            List.head benchList
-
-                                Nothing ->
-                                    List.head benchList
-                    in
-                    case maybeIid of
-                        Nothing ->
-                            state
-
-                        Just iid ->
-                            { state
-                                | bench =
-                                    Dict.update key
-                                        (Maybe.map (List.filter (\i -> i /= iid)))
-                                        state.bench
-                                , activeSpot = Dict.insert key (Just iid) state.activeSpot
-                                , lastMoved = Dict.remove key state.lastMoved
-                            }
-
-        Action.Switched { player, from, to } ->
-            if from.id == to.id && not (String.isEmpty from.id) then
-                -- Same-card switch: both keys are equal, so the generic update
-                -- would overwrite itself. Swap active ↔ first bench instance directly.
-                let
-                    key =
-                        ( player, from.id )
-
-                    activeIid =
-                        Dict.get key state.activeSpot |> Maybe.andThen identity
-
-                    benchHead =
-                        Dict.get key state.bench |> Maybe.andThen List.head
-                in
-                case ( activeIid, benchHead ) of
-                    ( Just aIid, Just bIid ) ->
-                        { state
-                            | bench =
-                                Dict.update key
-                                    (Maybe.map
-                                        (\lst ->
-                                            let
-                                                tail =
-                                                    List.drop 1 lst
-                                            in
-                                            if retreatToFront then
-                                                aIid :: tail
-
-                                            else
-                                                tail ++ [ aIid ]
-                                        )
-                                    )
-                                    state.bench
-                            , activeSpot = Dict.insert key (Just bIid) state.activeSpot
-                            , lastMoved = Dict.insert key aIid state.lastMoved
-                        }
+                        else
+                            st
 
                     _ ->
-                        state
+                        st
 
             else
-                let
-                    fromKey =
-                        ( player, from.id )
-
-                    toKey =
-                        ( player, to.id )
-
-                    fromIid =
-                        Dict.get fromKey state.bench |> Maybe.andThen List.head
-
-                    toIid =
-                        Dict.get toKey state.activeSpot |> Maybe.andThen identity
-                in
-                { state
-                    | bench =
-                        state.bench
-                            |> Dict.update fromKey (Maybe.map (List.drop 1))
-                            |> (if String.isEmpty to.id then
-                                    identity
-
-                                else
-                                    case toIid of
-                                        Just iid ->
-                                            Dict.update toKey
-                                                (\ex ->
-                                                    let lst = Maybe.withDefault [] ex
-                                                    in Just (if retreatToFront then iid :: lst else lst ++ [ iid ])
-                                                )
-
-                                        Nothing ->
-                                            identity
-                               )
-                    , activeSpot =
-                        state.activeSpot
-                            |> (case fromIid of
-                                    Just iid ->
-                                        Dict.insert fromKey (Just iid)
-
-                                    Nothing ->
-                                        identity
-                               )
-                            |> (if String.isEmpty to.id then
-                                    identity
-
-                                else
-                                    Dict.insert toKey Nothing
-                               )
-                    , lastMoved =
-                        case toIid of
-                            Just iid ->
-                                Dict.insert toKey iid state.lastMoved
-
-                            Nothing ->
-                                state.lastMoved
-                }
-
-        Action.Retreated { player, card } ->
-            let
-                key =
-                    ( player, card.id )
-
-                maybeIid =
-                    Dict.get key state.activeSpot |> Maybe.andThen identity
-            in
-            case maybeIid of
-                Nothing ->
-                    state
-
-                Just iid ->
-                    { state
-                        | activeSpot = Dict.insert key Nothing state.activeSpot
-                        , bench =
-                            Dict.update key
-                                (\ex ->
-                                    let lst = Maybe.withDefault [] ex
-                                    in Just (if retreatToFront then iid :: lst else lst ++ [ iid ])
-                                )
-                                state.bench
-                        , lastMoved = Dict.insert key iid state.lastMoved
-                    }
-
-        _ ->
-            state
-
-
-applyDetailToInstances : Action.DetailAction -> InstanceState -> InstanceState
-applyDetailToInstances detail state =
-    case detail.action of
-        Action.DrewAndPlayed { player, position } ->
-            case position of
-                Action.BenchSpot ->
-                    List.foldl
-                        (\card s ->
-                            let
-                                ( s1, iid ) =
-                                    assignInstance player card.id s
-                            in
-                            addToBenchInstances player card.id iid s1
-                        )
-                        state
-                        (detailCardList detail)
-
-                _ ->
-                    state
-
-        _ ->
-            applyActionToInstances detail.action state
-
-
-applyGroupToInstances : Action.ActionGroup -> InstanceState -> InstanceState
-applyGroupToInstances group state =
-    let
-        s1 =
-            applyActionToInstances group.action state
-    in
-    List.foldl
-        (\detail s ->
-            let
-                s2 =
-                    applyDetailToInstances detail s
-            in
-            List.foldl (\bullet bs -> applyActionToInstances bullet.action bs) s2 detail.bullets
+                st
         )
-        s1
-        group.details
+        stadium
+        group.moves
 
 
-instanceIdForField : InstanceState -> String -> String -> Int -> Maybe InstanceId
-instanceIdForField instances player cardId fieldOrdinal =
-    Dict.get ( player, cardId ) instances.bench
-        |> Maybe.andThen (List.drop fieldOrdinal >> List.head)
+orElseMaybe : Maybe a -> Maybe a -> Maybe a
+orElseMaybe fallback primary =
+    case primary of
+        Just _ ->
+            primary
+
+        Nothing ->
+            fallback
+
+
+computeStadium : Replay.Players -> List Action.ActionGroup -> Maybe StadiumState
+computeStadium players groups =
+    List.foldl (\group st -> applyGroupToStadium st group) Nothing
+        groups
 
 
 -- ATTACHMENT STATE
+--
+-- What is attached to each Pokémon instance. Enrich has already resolved which
+-- instance every line refers to, so this only applies explicit instances.
 
 
-{-| One attachment-list entry per pokemon instance.
-Two Staryus on the bench produce two separate entries both with cardId="sv4_123"
-and position=BenchSpot; their ordinal within the bench list disambiguates them
-at render time.
--}
 type alias AttachmentEntry =
     { instanceId : InstanceId
-    , player : String
-    , cardId : String
-    , position : Action.Position
     , items : List Action.CardRef
     }
 
 
-{-| Ordered list of per-instance attachment entries. Order matters: the Nth
-entry with a given (player, cardId, position) triple corresponds to the Nth
-pokemon with that card id at that position for that player.
--}
 type alias AttachmentState =
     List AttachmentEntry
 
@@ -3649,40 +1881,6 @@ type alias AttachmentState =
 emptyAttachments : AttachmentState
 emptyAttachments =
     []
-
-
-{-| Index of the first entry matching the given player, card id and position. -}
-findEntryIndex : String -> String -> Action.Position -> AttachmentState -> Maybe Int
-findEntryIndex player cardId position state =
-    state
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, e ) -> e.player == player && e.cardId == cardId && e.position == position)
-        |> List.head
-        |> Maybe.map Tuple.first
-
-
-{-| Index of the first entry matching the given instanceId. -}
-findEntryByInstance : InstanceId -> AttachmentState -> Maybe Int
-findEntryByInstance iid state =
-    state
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, e ) -> e.instanceId == iid)
-        |> List.head
-        |> Maybe.map Tuple.first
-
-
-{-| Update the element at the given index in a list. -}
-updateAt : Int -> (a -> a) -> List a -> List a
-updateAt idx f list =
-    List.indexedMap
-        (\i x ->
-            if i == idx then
-                f x
-
-            else
-                x
-        )
-        list
 
 
 {-| Return the items attached to the pokemon with the given instanceId. -}
@@ -3693,176 +1891,6 @@ lookupAttachments state iid =
         |> List.head
         |> Maybe.map .items
         |> Maybe.withDefault []
-
-
-{-| Move the first attachment entry for the given player's card from one
-position to another, e.g. BenchSpot → ActiveSpot when a pokemon becomes Active. -}
-moveAttachments : String -> String -> Action.Position -> Action.Position -> AttachmentState -> AttachmentState
-moveAttachments player cardId fromPos toPos state =
-    case findEntryIndex player cardId fromPos state of
-        Just idx ->
-            updateAt idx (\e -> { e | position = toPos }) state
-
-        Nothing ->
-            state
-
-
-applyActionToAttachments : InstanceState -> InstanceState -> Action.Action -> AttachmentState -> AttachmentState
-applyActionToAttachments preInstances postInstances action state =
-    case action of
-        Action.Attached { player, item, target, position } ->
-            let
-                maybeIid =
-                    case position of
-                        Action.BenchSpot ->
-                            nthBenchInstance player target.card.id 0 postInstances
-
-                        _ ->
-                            firstInstance player target.card.id postInstances
-            in
-            case maybeIid of
-                Nothing ->
-                    state
-
-                Just iid ->
-                    case findEntryByInstance iid state of
-                        Just idx ->
-                            updateAt idx (\e -> { e | items = item :: e.items }) state
-
-                        Nothing ->
-                            state ++ [ { instanceId = iid, player = player, cardId = target.card.id, position = position, items = [ item ] } ]
-
-        Action.KnockedOut { pokemon } ->
-            -- Remove by the specific instance that was active (from preInstances),
-            -- so we don't accidentally wipe a bench copy of the same card.
-            let
-                removeIdx idx st =
-                    List.take idx st ++ List.drop (idx + 1) st
-
-                maybeIid =
-                    Dict.get ( pokemon.player, pokemon.card.id ) preInstances.activeSpot
-                        |> Maybe.andThen identity
-            in
-            case maybeIid |> Maybe.andThen (\iid -> findEntryByInstance iid state) of
-                Just idx ->
-                    removeIdx idx state
-
-                Nothing ->
-                    -- Fallback: position-based (handles bench KO edge cases)
-                    case findEntryIndex pokemon.player pokemon.card.id Action.ActiveSpot state of
-                        Just idx ->
-                            removeIdx idx state
-
-                        Nothing ->
-                            case findEntryIndex pokemon.player pokemon.card.id Action.BenchSpot state of
-                                Just idx ->
-                                    removeIdx idx state
-
-                                Nothing ->
-                                    state
-
-        Action.Evolved { player, to } ->
-            -- Use the post-group instance state to find which instance evolved.
-            -- findEntryIndex would pick the first attachment entry by cardId, which
-            -- may be a different instance than the one transferFirstInstance chose.
-            case firstInstance player to.id postInstances of
-                Nothing ->
-                    state
-
-                Just iid ->
-                    case findEntryByInstance iid state of
-                        Nothing ->
-                            state
-
-                        Just idx ->
-                            updateAt idx (\e -> { e | cardId = to.id }) state
-
-        Action.CardDiscardedFrom { card, pokemon } ->
-            -- No position: try active first, then bench.
-            let
-                tryRemove pos =
-                    case findEntryIndex pokemon.player pokemon.card.id pos state of
-                        Just idx ->
-                            let
-                                entry =
-                                    List.drop idx state |> List.head
-                            in
-                            case entry of
-                                Just e ->
-                                    if List.any (\c -> c.id == card.id) e.items then
-                                        Just (updateAt idx (\en -> { en | items = removeFirstById card.id en.items }) state)
-
-                                    else
-                                        Nothing
-
-                                Nothing ->
-                                    Nothing
-
-                        Nothing ->
-                            Nothing
-            in
-            case tryRemove Action.ActiveSpot of
-                Just updated ->
-                    updated
-
-                Nothing ->
-                    case tryRemove Action.BenchSpot of
-                        Just updated ->
-                            updated
-
-                        Nothing ->
-                            state
-
-        -- Bench ↔ Active movements: carry attachments along with the pokemon.
-        Action.Switched { player, from, to } ->
-            state
-                |> moveAttachments player from.id Action.BenchSpot Action.ActiveSpot
-                |> (if String.isEmpty to.id then
-                        identity
-
-                    else
-                        moveAttachments player to.id Action.ActiveSpot Action.BenchSpot
-                   )
-
-        Action.MovedToActive { pokemon } ->
-            -- Skip if a preceding Switched already put this pokemon in the active spot.
-            -- Use postInstances to identify the SPECIFIC instance that became active,
-            -- so we don't accidentally tag the wrong copy when two instances of the same
-            -- card are both on the bench (e.g. after a same-card retreat).
-            case Dict.get ( pokemon.player, pokemon.card.id ) preInstances.activeSpot |> Maybe.andThen identity of
-                Just _ ->
-                    state
-
-                Nothing ->
-                    case firstInstance pokemon.player pokemon.card.id postInstances of
-                        Just iid ->
-                            case findEntryByInstance iid state of
-                                Just idx ->
-                                    updateAt idx (\e -> { e | position = Action.ActiveSpot }) state
-
-                                Nothing ->
-                                    state
-
-                        Nothing ->
-                            moveAttachments pokemon.player pokemon.card.id Action.BenchSpot Action.ActiveSpot state
-
-        Action.Retreated { player, card } ->
-            -- Use preInstances to tag the SPECIFIC retreating instance as BenchSpot,
-            -- rather than the first ActiveSpot entry (which could be a different copy).
-            case Dict.get ( player, card.id ) preInstances.activeSpot |> Maybe.andThen identity of
-                Just iid ->
-                    case findEntryByInstance iid state of
-                        Just idx ->
-                            updateAt idx (\e -> { e | position = Action.BenchSpot }) state
-
-                        Nothing ->
-                            state
-
-                Nothing ->
-                    moveAttachments player card.id Action.ActiveSpot Action.BenchSpot state
-
-        _ ->
-            state
 
 
 {-| Remove the first occurrence of a card with the given id from a list. -}
@@ -3880,97 +1908,86 @@ removeFirstById targetId list =
                 c :: removeFirstById targetId rest
 
 
-applyGroupToAttachments : InstanceState -> InstanceState -> Action.ActionGroup -> AttachmentState -> AttachmentState
-applyGroupToAttachments preInstances postInstances group state =
+applyActionToAttachments : Action.Action -> AttachmentState -> AttachmentState
+applyActionToAttachments action state =
+    case action of
+        Action.Attached { item, target } ->
+            case target.instance of
+                Just iid ->
+                    if List.any (\e -> e.instanceId == iid) state then
+                        List.map
+                            (\e ->
+                                if e.instanceId == iid then
+                                    { e | items = item :: e.items }
+
+                                else
+                                    e
+                            )
+                            state
+
+                    else
+                        state ++ [ { instanceId = iid, items = [ item ] } ]
+
+                Nothing ->
+                    state
+
+        -- Everything attached to a knocked out Pokémon goes with it.
+        Action.KnockedOut { pokemon } ->
+            case pokemon.instance of
+                Just iid ->
+                    List.filter (\e -> e.instanceId /= iid) state
+
+                Nothing ->
+                    state
+
+        _ ->
+            state
+
+
+removeAttachment : InstanceId -> String -> AttachmentState -> AttachmentState
+removeAttachment iid cardId state =
+    List.map
+        (\e ->
+            if e.instanceId == iid then
+                { e | items = removeFirstById cardId e.items }
+
+            else
+                e
+        )
+        state
+
+
+applyGroupToAttachments : Action.ActionGroup -> AttachmentState -> AttachmentState
+applyGroupToAttachments group state =
     let
-        state1 =
-            applyActionToAttachments preInstances postInstances group.action state
-    in
-    List.foldl
-        (\detail s ->
-            let
-                s1 =
-                    applyActionToAttachments preInstances postInstances detail.action s
-
-                s2 =
-                    List.foldl (\bullet bs -> applyActionToAttachments preInstances postInstances bullet.action bs) s1 detail.bullets
-            in
-            case detail.action of
-                Action.NCardsDiscardedFrom { pokemon } ->
-                    -- Bullets list the individual cards discarded from a pokemon.
-                    -- The source is always the pokemon that was active before this group
-                    -- (retreat cost, KO discard, etc.). Look it up by instance ID from
-                    -- preInstances so we don't accidentally strip a bench copy of the same card.
-                    let
-                        sourceIid =
-                            Dict.get ( pokemon.player, pokemon.card.id ) preInstances.activeSpot
-                                |> Maybe.andThen identity
-
-                        removeFromSource card bs =
-                            case sourceIid of
-                                Just iid ->
-                                    case findEntryByInstance iid bs of
-                                        Just idx ->
-                                            case List.drop idx bs |> List.head of
-                                                Just e ->
-                                                    if List.any (\c -> c.id == card.id) e.items then
-                                                        updateAt idx (\en -> { en | items = removeFirstById card.id en.items }) bs
-                                                    else
-                                                        bs
-
-                                                Nothing ->
-                                                    bs
-
-                                        Nothing ->
-                                            -- The source instance's whole entry was already removed
-                                            -- (e.g. by a preceding KnockedOut in the same group).
-                                            -- Nothing left to strip — leave other instances alone.
-                                            bs
-
-                                Nothing ->
-                                    -- Couldn't determine the source instance at all: fall back to
-                                    -- position-based removal as a last resort.
-                                    applyActionToAttachments
-                                        preInstances
-                                        postInstances
-                                        (Action.CardDiscardedFrom { card = card, pokemon = pokemon })
-                                        bs
-                    in
-                    List.foldl
-                        (\bullet bs ->
-                            List.foldl
-                                (\card bbs -> removeFromSource card bbs)
-                                bs
-                                (bullet.raw |> String.split ", " |> List.filterMap Action.parseCardRef)
-                        )
-                        s2
+        afterActions =
+            List.foldl
+                (\detail s ->
+                    List.foldl (\bullet bs -> applyActionToAttachments bullet.action bs)
+                        (applyActionToAttachments detail.action s)
                         detail.bullets
+                )
+                (applyActionToAttachments group.action state)
+                group.details
+    in
+    -- Discards: Enrich has worked out which Pokémon each card actually left.
+    List.foldl
+        (\effect st ->
+            case effect of
+                Action.CardDetached iid card ->
+                    removeAttachment iid card.id st
 
                 _ ->
-                    s2
+                    st
         )
-        state1
-        group.details
+        afterActions
+        group.effects
 
 
-computeAttachments : Replay.Players -> Replay.Replay -> Int -> Int -> AttachmentState
-computeAttachments players replay sectionIndex groupIndex =
-    let
-        groups =
-            collectAndCorrectGroups players replay sectionIndex groupIndex
-    in
-    Tuple.second
-        (List.foldl
-            (\group ( inst, atts ) ->
-                let
-                    newInst =
-                        applyGroupToInstances group inst
-                in
-                ( newInst, applyGroupToAttachments inst newInst group atts )
-            )
-            ( emptyInstances, emptyAttachments )
-            groups
-        )
+computeAttachments : Replay.Players -> List Action.ActionGroup -> AttachmentState
+computeAttachments players groups =
+    groups
+        |> List.foldl applyGroupToAttachments emptyAttachments
 
 
 -- CONDITION STATE
@@ -3998,22 +2015,11 @@ lookupConditions state iid =
     Dict.get iid state |> Maybe.withDefault []
 
 
-{-| The Active instance for (player, cardId) just before this action, if any.
-Conditions only ever apply to the Active Pokémon, so every lookup below goes
-through this. -}
-activeInstanceFor : String -> String -> InstanceState -> Maybe InstanceId
-activeInstanceFor player cardId preInstances =
-    Dict.get ( player, cardId ) preInstances.activeSpot |> Maybe.andThen identity
-
-
-applyActionToConditions : InstanceState -> InstanceState -> Action.Action -> ConditionState -> ConditionState
-applyActionToConditions preInstances postInstances action state =
+applyActionToConditions : Action.Action -> ConditionState -> ConditionState
+applyActionToConditions action state =
     case action of
-        -- Apply/Remove use postInstances: when this is a detail of an Evolved
-        -- group (e.g. "X is no longer Confused" right after evolving), the
-        -- pokemon's card id has already changed and only exists post-evolution.
         Action.ConditionApplied { pokemon, condition } ->
-            case activeInstanceFor pokemon.player pokemon.card.id postInstances of
+            case pokemon.instance of
                 Just iid ->
                     Dict.update iid
                         (\ex -> Just (condition :: (Maybe.withDefault [] ex |> List.filter ((/=) condition))))
@@ -4023,37 +2029,9 @@ applyActionToConditions preInstances postInstances action state =
                     state
 
         Action.ConditionRemoved { pokemon, condition } ->
-            case activeInstanceFor pokemon.player pokemon.card.id postInstances of
+            case pokemon.instance of
                 Just iid ->
                     Dict.update iid (Maybe.map (List.filter ((/=) condition))) state
-
-                Nothing ->
-                    state
-
-        -- Leaving the Active Spot (retreat, switch, or being knocked out while
-        -- active) clears every special condition — the log doesn't say so
-        -- explicitly for these, unlike evolution. These use preInstances: we
-        -- need to know which instance WAS active before it left/was removed.
-        Action.Retreated { player, card } ->
-            case activeInstanceFor player card.id preInstances of
-                Just iid ->
-                    Dict.remove iid state
-
-                Nothing ->
-                    state
-
-        Action.Switched { player, from } ->
-            case activeInstanceFor player from.id preInstances of
-                Just iid ->
-                    Dict.remove iid state
-
-                Nothing ->
-                    state
-
-        Action.KnockedOut { pokemon } ->
-            case activeInstanceFor pokemon.player pokemon.card.id preInstances of
-                Just iid ->
-                    Dict.remove iid state
 
                 Nothing ->
                     state
@@ -4062,42 +2040,48 @@ applyActionToConditions preInstances postInstances action state =
             state
 
 
-applyGroupToConditions : InstanceState -> InstanceState -> Action.ActionGroup -> ConditionState -> ConditionState
-applyGroupToConditions preInstances postInstances group state =
+applyGroupToConditions : Action.ActionGroup -> ConditionState -> ConditionState
+applyGroupToConditions group state =
     let
+        -- Leaving the Active Spot clears every condition; Enrich works out when
+        -- that happens (the log never says so).
+        cleared =
+            List.foldl
+                (\effect st ->
+                    case effect of
+                        Action.LeftActiveSpot pokemon ->
+                            case pokemon.instance of
+                                Just iid ->
+                                    Dict.remove iid st
+
+                                Nothing ->
+                                    st
+
+                        _ ->
+                            st
+                )
+                state
+                group.effects
+
         state1 =
-            applyActionToConditions preInstances postInstances group.action state
+            applyActionToConditions group.action cleared
     in
     List.foldl
         (\detail s ->
             let
                 s1 =
-                    applyActionToConditions preInstances postInstances detail.action s
+                    applyActionToConditions detail.action s
             in
-            List.foldl (\bullet bs -> applyActionToConditions preInstances postInstances bullet.action bs) s1 detail.bullets
+            List.foldl (\bullet bs -> applyActionToConditions bullet.action bs) s1 detail.bullets
         )
         state1
         group.details
 
 
-computeConditions : Replay.Players -> Replay.Replay -> Int -> Int -> ConditionState
-computeConditions players replay sectionIndex groupIndex =
-    let
-        groups =
-            collectAndCorrectGroups players replay sectionIndex groupIndex
-    in
-    Tuple.second
-        (List.foldl
-            (\group ( inst, conds ) ->
-                let
-                    newInst =
-                        applyGroupToInstances group inst
-                in
-                ( newInst, applyGroupToConditions inst newInst group conds )
-            )
-            ( emptyInstances, emptyConditions )
-            groups
-        )
+computeConditions : Replay.Players -> List Action.ActionGroup -> ConditionState
+computeConditions players groups =
+    groups
+        |> List.foldl applyGroupToConditions emptyConditions
 
 
 -- DAMAGE STATE
@@ -4128,8 +2112,9 @@ addDamageHp key amount state =
         Dict.insert key next state
 
 
-applyGroupToDamage : InstanceState -> InstanceState -> Action.ActionGroup -> DamageState -> DamageState
-applyGroupToDamage preInstances postInstances group state =
+{-| Damage lands on whichever instance Enrich resolved for the reference. -}
+applyGroupToDamage : Action.ActionGroup -> DamageState -> DamageState
+applyGroupToDamage group state =
     let
         -- Card IDs for which damage is explicitly prevented in this group's details
         preventedIds =
@@ -4144,204 +2129,89 @@ applyGroupToDamage preInstances postInstances group state =
                                 Nothing
                     )
 
-        -- Apply main-action damage
-        state1 =
-            case group.action of
+        add maybeIid amount st =
+            case maybeIid of
+                Just iid ->
+                    addDamageHp iid amount st
+
+                Nothing ->
+                    st
+
+        apply action st =
+            case action of
                 Action.UsedAttack { target } ->
                     case target of
                         Just { defender, damage } ->
                             if List.member defender.card.id preventedIds then
-                                state
+                                st
 
                             else
-                                case firstInstance defender.player defender.card.id postInstances of
-                                    Nothing ->
-                                        state
-
-                                    Just iid ->
-                                        addDamageHp iid damage state
+                                add defender.instance damage st
 
                         Nothing ->
-                            state
+                            st
 
                 Action.TookDamage { pokemon, amount } ->
-                    case firstInstance pokemon.player pokemon.card.id postInstances of
-                        Nothing ->
-                            state
-
-                        Just iid ->
-                            addDamageHp iid amount state
+                    add pokemon.instance amount st
 
                 Action.PoisonCheckupDamage { pokemon, counters } ->
-                    case firstInstance pokemon.player pokemon.card.id postInstances of
-                        Nothing ->
-                            state
-
-                        Just iid ->
-                            addDamageHp iid (counters * 10) state
-
-                Action.KnockedOut { pokemon } ->
-                    case firstInstance pokemon.player pokemon.card.id preInstances of
-                        Nothing ->
-                            state
-
-                        Just iid ->
-                            Dict.remove iid state
+                    add pokemon.instance (counters * 10) st
 
                 Action.HealedDamage { pokemon, amount } ->
-                    case firstInstance pokemon.player pokemon.card.id postInstances of
-                        Nothing ->
-                            state
+                    add pokemon.instance (negate amount) st
 
+                Action.PlacedDamageCounters { pokemon, count } ->
+                    add pokemon.instance (count * 10) st
+
+                Action.MovedDamageCounters { count, from, to } ->
+                    st
+                        |> add from.instance (negate (count * 10))
+                        |> add to.instance (count * 10)
+
+                -- A knocked out Pokémon's damage goes with it.
+                Action.KnockedOut { pokemon } ->
+                    case pokemon.instance of
                         Just iid ->
-                            addDamageHp iid (negate amount) state
+                            Dict.remove iid st
 
-                Action.Evolved { player, from, to } ->
-                    -- DamageState is keyed by InstanceId; transferFirstInstance keeps the same
-                    -- iid under to.id in postInstances, so the entry remains valid as-is.
-                    state
+                        Nothing ->
+                            st
 
                 _ ->
-                    state
-
-        -- Apply detail-action damage.
-        -- Track per-(player,cardId) ordinals so repeated TookDamage/KnockedOut
-        -- details for the same card (e.g. two Beldums hit) address different instances.
-        state2 =
-            List.foldl
-                (\detail ( s, counts ) ->
-                    let
-                        ordinal key =
-                            Dict.get key counts |> Maybe.withDefault 0
-
-                        bump key =
-                            Dict.insert key (ordinal key + 1) counts
-                    in
-                    case detail.action of
-                        Action.TookDamage { pokemon, amount } ->
-                            let
-                                key =
-                                    ( pokemon.player, pokemon.card.id )
-
-                                n =
-                                    ordinal key
-                            in
-                            case nthInstance pokemon.player pokemon.card.id n postInstances of
-                                Nothing ->
-                                    ( s, bump key )
-
-                                Just iid ->
-                                    ( addDamageHp iid amount s, bump key )
-
-                        Action.PlacedDamageCounters { pokemon, count } ->
-                            let
-                                key =
-                                    ( pokemon.player, pokemon.card.id )
-
-                                n =
-                                    ordinal key
-                            in
-                            case nthBenchInstance pokemon.player pokemon.card.id n postInstances of
-                                Nothing ->
-                                    ( s, bump key )
-
-                                Just iid ->
-                                    ( addDamageHp iid (count * 10) s, bump key )
-
-                        Action.MovedDamageCounters { count, from, to } ->
-                            let
-                                s1 =
-                                    case firstInstance from.player from.card.id postInstances of
-                                        Nothing ->
-                                            s
-
-                                        Just iid ->
-                                            addDamageHp iid (negate (count * 10)) s
-
-                                s2 =
-                                    case firstInstance to.player to.card.id postInstances of
-                                        Nothing ->
-                                            s1
-
-                                        Just iid ->
-                                            addDamageHp iid (count * 10) s1
-                            in
-                            ( s2, counts )
-
-                        Action.KnockedOut { pokemon } ->
-                            let
-                                key =
-                                    ( pokemon.player, pokemon.card.id )
-
-                                n =
-                                    ordinal key
-                            in
-                            case nthInstance pokemon.player pokemon.card.id n preInstances of
-                                Nothing ->
-                                    ( s, bump key )
-
-                                Just iid ->
-                                    ( Dict.remove iid s, bump key )
-
-                        Action.HealedDamage { pokemon, amount } ->
-                            case firstInstance pokemon.player pokemon.card.id postInstances of
-                                Nothing ->
-                                    ( s, counts )
-
-                                Just iid ->
-                                    ( addDamageHp iid (negate amount) s, counts )
-
-                        Action.Evolved { player, from, to } ->
-                            -- iid persists through evolution; no ordinal needed.
-                            ( s, counts )
-
-                        _ ->
-                            ( s, counts )
-                )
-                ( state1, Dict.empty )
-                group.details
-                |> Tuple.first
+                    st
     in
-    state2
+    List.foldl (\detail st -> apply detail.action st) (apply group.action state) group.details
 
 
-computeDamage : Replay.Players -> Replay.Replay -> Int -> Int -> DamageState
-computeDamage players replay sectionIndex groupIndex =
-    let
-        groups =
-            collectAndCorrectGroups players replay sectionIndex groupIndex
-    in
-    Tuple.second
-        (List.foldl
-            (\group ( inst, dmg ) ->
-                let
-                    pre =
-                        inst
-
-                    post =
-                        applyGroupToInstances group inst
-                in
-                ( post, applyGroupToDamage pre post group dmg )
-            )
-            ( emptyInstances, emptyDamage )
-            groups
-        )
+computeDamage : Replay.Players -> List Action.ActionGroup -> DamageState
+computeDamage players groups =
+    groups
+        |> List.foldl applyGroupToDamage emptyDamage
 
 
-computeInstances : Replay.Players -> Replay.Replay -> Int -> Int -> InstanceState
-computeInstances players replay sectionIndex groupIndex =
+computeInstances : Replay.Players -> List Action.ActionGroup -> InstanceState
+computeInstances players groups =
     List.foldl applyGroupToInstances emptyInstances
-        (collectAndCorrectGroups players replay sectionIndex groupIndex)
+        groups
 
 
-{-| Return the action group at the given (sectionIndex, groupIndex) position. -}
-getCurrentGroup : Replay.Replay -> Int -> Int -> Maybe Action.ActionGroup
-getCurrentGroup replay si gi =
-    replay.sections
-        |> List.drop si
-        |> List.head
-        |> Maybe.map (sectionLines >> Action.groupLines)
-        |> Maybe.andThen (List.drop gi >> List.head)
+{-| The action group at the given (sectionIndex, groupIndex) position, taken
+from the enriched groups collected up to that position. -}
+currentGroupFrom : Replay.Replay -> Int -> Int -> List Action.ActionGroup -> Maybe Action.ActionGroup
+currentGroupFrom replay si gi groups =
+    let
+        groupsInSection =
+            replay.sections
+                |> List.drop si
+                |> List.head
+                |> Maybe.map (sectionLines >> Enrich.groupSection >> List.length)
+                |> Maybe.withDefault 0
+    in
+    if gi < groupsInSection then
+        groups |> List.reverse |> List.head
+
+    else
+        Nothing
 
 
 {-| If this group represents a trainer card being played (\"played X for\"),
@@ -4354,7 +2224,7 @@ currentPlayFromGroup players group =
         Action.PlayedTrainer { player, card } ->
             let
                 correctedDetails =
-                    (correctGroupPlayers players emptyInstances group).details
+                    group.details
 
                 -- Which player owns this detail line?
                 detailOwner d =
@@ -4556,7 +2426,7 @@ currentPlayFromGroup players group =
         Action.UsedAttack { attacker } ->
             let
                 correctedDetails =
-                    (correctGroupPlayers players emptyInstances group).details
+                    group.details
 
                 extractDiscards ds =
                     List.concatMap
@@ -4614,8 +2484,8 @@ currentPlayFromGroup players group =
             Nothing
 
 
-viewHandState : Replay.Players -> Dict String CardData -> Bool -> HandState -> BenchState -> ActiveState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> PileState -> Maybe CurrentPlay -> Html Msg
-viewHandState players cache flipOpponent hand bench active maybeStadium instances attachments damageState conditions piles maybePlay =
+viewHandState : Replay.Players -> Dict String CardData -> Bool -> HandState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> PileState -> Maybe CurrentPlay -> Html Msg
+viewHandState players cache flipOpponent hand maybeStadium instances attachments damageState conditions piles maybePlay =
     let
         -- When True, drawn cards are hidden from the hand panel and shown only
         -- in the played panel below. Disabled for now.
@@ -4645,35 +2515,6 @@ viewHandState players cache flipOpponent hand bench active maybeStadium instance
 
             else
                 hand.blue
-
-        -- When True, cards benched this turn are hidden from the bench row and
-        -- shown only in the play-info "Benched" section. Disabled for now.
-        stripBenchedFromBench =
-            False
-
-        benchBlueDisplay =
-            if stripBenchedFromBench then
-                case maybePlay of
-                    Just play ->
-                        stripBenchedFromBenchSide play.blue.benched bench.blue
-
-                    Nothing ->
-                        bench.blue
-
-            else
-                bench.blue
-
-        benchRedDisplay =
-            if stripBenchedFromBench then
-                case maybePlay of
-                    Just play ->
-                        stripBenchedFromBenchSide play.red.benched bench.red
-
-                    Nothing ->
-                        bench.red
-
-            else
-                bench.red
     in
     div
         [ style "display" "flex"
@@ -4700,9 +2541,9 @@ viewHandState players cache flipOpponent hand bench active maybeStadium instance
                 , style "min-width" "0"
                 ]
                 [ viewHandRow "RED" flipOpponent "#c53030" "flex-end" blueDisplay (handCardImage cache)
-                , viewBenchRow flipOpponent cache "rgba(197, 48, 48, 0.08)" instances attachments damageState players.blue benchBlueDisplay
-                , viewActiveZone players cache flipOpponent active maybeStadium instances attachments damageState conditions maybePlay
-                , viewBenchRow False cache "rgba(44, 82, 130, 0.08)" instances attachments damageState players.red benchRedDisplay
+                , viewBenchRow flipOpponent cache "rgba(197, 48, 48, 0.08)" instances attachments damageState players.blue (benchSlots instances players.blue)
+                , viewActiveZone players cache flipOpponent maybeStadium instances attachments damageState conditions maybePlay
+                , viewBenchRow False cache "rgba(44, 82, 130, 0.08)" instances attachments damageState players.red (benchSlots instances players.red)
                 , viewHandRow "BLUE" False "#2c5282" "flex-start" redDisplay (handCardImage cache)
                 ]
             , -- Piles column: blue stacks at top, red stacks at bottom
@@ -4987,8 +2828,8 @@ viewHandCard upsideDown color imageFor maybeCard =
                 []
 
 
-viewBenchRow : Bool -> Dict String CardData -> String -> InstanceState -> AttachmentState -> DamageState -> String -> List Action.CardRef -> Html Msg
-viewBenchRow upsideDown cache bgColor instances attachments damageState player cards =
+viewBenchRow : Bool -> Dict String CardData -> String -> InstanceState -> AttachmentState -> DamageState -> String -> List Slot -> Html Msg
+viewBenchRow upsideDown cache bgColor instances attachments damageState player slots =
     div
         [ style "display" "flex"
         , style "align-items" "center"
@@ -5027,34 +2868,54 @@ viewBenchRow upsideDown cache bgColor instances attachments damageState player c
             , style "background" bgColor
             , style "border-radius" "6px"
             ]
-            (Tuple.first
-                (List.foldl
-                    (\card ( rendered, counts ) ->
-                        let
-                            ordinal =
-                                Dict.get card.id counts |> Maybe.withDefault 0
+            (List.map
+                (\slot ->
+                    let
+                        iid =
+                            slot.instance
 
-                            maybeIid =
-                                instanceIdForField instances player card.id ordinal
+                        hp =
+                            Dict.get iid damageState |> Maybe.withDefault 0
 
-                            hp =
-                                maybeIid |> Maybe.andThen (\iid -> Dict.get iid damageState) |> Maybe.withDefault 0
-
-                            atts =
-                                maybeIid |> Maybe.map (lookupAttachments attachments) |> Maybe.withDefault []
-
-                            cardHtml =
-                                viewBenchCard upsideDown cache atts hp [] card
-                        in
-                        ( rendered ++ [ cardHtml ]
-                        , Dict.insert card.id (ordinal + 1) counts
-                        )
-                    )
-                    ( [], Dict.empty )
-                    cards
+                        atts =
+                            lookupAttachments attachments iid
+                    in
+                    withInstanceMarker (Just iid) (viewBenchCard upsideDown cache atts hp [] slot.card)
                 )
+                slots
             )
         ]
+
+
+{-| Colour of a player's side of the board (also used for hover outlines). -}
+hlColorOf : Maybe Replay.Players -> String -> String
+hlColorOf players name =
+    case players of
+        Just p ->
+            if name == p.red then
+                "#2c5282"
+
+            else
+                "#c53030"
+
+        Nothing ->
+            "#ed8936"
+
+
+{-| Tags a board card with its instance id so a debug hover on a log move can
+highlight it (see the hover script in index.html). Takes no layout space. -}
+withInstanceMarker : Maybe Int -> Html Msg -> Html Msg
+withInstanceMarker maybeIid inner =
+    case maybeIid of
+        Just iid ->
+            div
+                [ Html.Attributes.attribute "data-iid" (String.fromInt iid)
+                , style "display" "contents"
+                ]
+                [ inner ]
+
+        Nothing ->
+            inner
 
 
 {-| Fallback for any known card whose image hasn't loaded yet.
@@ -5529,8 +3390,8 @@ viewBenchCard upsideDown cache cardAttachments hpDamage conditions card =
 Active spots are stacked vertically in the center. Stadium slots sit two card-widths
 out on each side: blue's on the left (upside-down), red's on the right.
 -}
-viewActiveZone : Replay.Players -> Dict String CardData -> Bool -> ActiveState -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> Maybe CurrentPlay -> Html Msg
-viewActiveZone players cache flipOpponent active maybeStadium instances attachments damageState conditions maybePlay =
+viewActiveZone : Replay.Players -> Dict String CardData -> Bool -> Maybe StadiumState -> InstanceState -> AttachmentState -> DamageState -> ConditionState -> Maybe CurrentPlay -> Html Msg
+viewActiveZone players cache flipOpponent maybeStadium instances attachments damageState conditions maybePlay =
     let
         red =
             players.red
@@ -5559,12 +3420,12 @@ viewActiveZone players cache flipOpponent active maybeStadium instances attachme
                         ]
                         []
 
-        activeCard upsideDown activePlayer maybeCard =
-            case maybeCard of
-                Just card ->
+        activeCard upsideDown activePlayer =
+            case activeSlot instances activePlayer of
+                Just { instance, card } ->
                     let
                         maybeIid =
-                            firstInstance activePlayer card.id instances
+                            Just instance
 
                         hp =
                             maybeIid |> Maybe.andThen (\iid -> Dict.get iid damageState) |> Maybe.withDefault 0
@@ -5575,7 +3436,7 @@ viewActiveZone players cache flipOpponent active maybeStadium instances attachme
                         conds =
                             maybeIid |> Maybe.map (lookupConditions conditions) |> Maybe.withDefault []
                     in
-                    viewBenchCard upsideDown cache atts hp conds card
+                    withInstanceMarker maybeIid (viewBenchCard upsideDown cache atts hp conds card)
 
                 Nothing ->
                     div
@@ -5687,14 +3548,14 @@ viewActiveZone players cache flipOpponent active maybeStadium instances attachme
                 [ style "grid-column" "3"
                 , style "grid-row" "1"
                 ]
-                [ activeCard flipOpponent players.blue active.blue ]
+                [ activeCard flipOpponent players.blue ]
 
             -- Red active: col 3, row 2
             , div
                 [ style "grid-column" "3"
                 , style "grid-row" "2"
                 ]
-                [ activeCard False players.red active.red ]
+                [ activeCard False players.red ]
 
             -- Blue play info: col 5, row 1  (clip so tall content never bleeds into the other row)
             , div
@@ -6010,38 +3871,35 @@ view model =
                         case replay.players of
                             Just players ->
                                 let
+                                    groups =
+                                        collectAndCorrectGroups players replay sectionIndex groupIndex
+
                                     hand =
-                                        computeHand players replay sectionIndex groupIndex
-
-                                    bench =
-                                        computeBench players replay sectionIndex groupIndex
-
-                                    activeSpots =
-                                        computeActive players replay sectionIndex groupIndex
+                                        computeHand players groups
 
                                     stadium =
-                                        computeStadium players replay sectionIndex groupIndex
+                                        computeStadium players groups
 
                                     piles =
-                                        computePiles players replay sectionIndex groupIndex
+                                        computePiles players groups
 
                                     attachments =
-                                        computeAttachments players replay sectionIndex groupIndex
+                                        computeAttachments players groups
 
                                     damageState =
-                                        computeDamage players replay sectionIndex groupIndex
+                                        computeDamage players groups
 
                                     instances =
-                                        computeInstances players replay sectionIndex groupIndex
+                                        computeInstances players groups
 
                                     conditions =
-                                        computeConditions players replay sectionIndex groupIndex
+                                        computeConditions players groups
 
                                     maybePlay =
-                                        getCurrentGroup replay sectionIndex groupIndex
+                                        currentGroupFrom replay sectionIndex groupIndex groups
                                             |> Maybe.andThen (currentPlayFromGroup players)
                                 in
-                                viewHandState players cache ctx.flipOpponent hand bench activeSpots stadium instances attachments damageState conditions piles maybePlay
+                                viewHandState players cache ctx.flipOpponent hand stadium instances attachments damageState conditions piles maybePlay
 
                             Nothing ->
                                 text ""
@@ -6071,11 +3929,15 @@ view model =
                                 text ""
 
                             Just players ->
+                                let
+                                    groups =
+                                        collectAndCorrectGroups players replay si gi
+                                in
                                 case kind of
                                     DiscardPile ->
                                         let
                                             discard =
-                                                computeDiscard players replay si gi
+                                                computeDiscard players groups
                                         in
                                         viewDiscardModal cache
                                             player
@@ -6089,8 +3951,8 @@ view model =
                                     PrizePile ->
                                         viewPrizesModal cache
                                             player
-                                            (prizeCardsFor player (computePrizeCards players replay si gi) players)
-                                            (prizesRemaining players (computePiles players replay si gi) player)
+                                            (prizeCardsFor player (computePrizeCards players groups) players)
+                                            (prizesRemaining players (computePiles players groups) player)
                 in
                 div []
                     (modal
@@ -6338,13 +4200,13 @@ sectionGroupCount : Replay.Section -> Int
 sectionGroupCount section =
     case section of
         Replay.SetupSection lines ->
-            List.length (Action.groupLines lines)
+            List.length (Enrich.groupSection lines)
 
         Replay.TurnSection _ lines ->
-            List.length (Action.groupLines lines)
+            List.length (Enrich.groupSection lines)
 
         Replay.CheckupSection lines ->
-            List.length (Action.groupLines lines)
+            List.length (Enrich.groupSection lines)
 
         Replay.ResultSection _ ->
             1
@@ -6361,7 +4223,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
 
         -- Fold over all sections, accumulating instance state, to produce corrected
         -- groups with their per-group preInstances for use in both display and correction.
-        sectionsWithPres : List ( Replay.Section, List ( Action.ActionGroup, InstanceState ) )
+        sectionsWithPres : List ( Replay.Section, List ( Action.ActionGroup, Action.ActionGroup ) )
         sectionsWithPres =
             case players of
                 Nothing ->
@@ -6372,26 +4234,33 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                         (\section ( state, acc ) ->
                             let
                                 rawGroups =
-                                    Action.groupLines (sectionLines section)
+                                    Enrich.groupSection (sectionLines section)
 
-                                ( newState, revGroupsWithPre ) =
+                                isSetup =
+                                    case section of
+                                        Replay.SetupSection _ ->
+                                            True
+
+                                        _ ->
+                                            False
+
+                                ( newState, revGroups ) =
                                     List.foldl
-                                        (\group ( s, gacc ) ->
+                                        (\group ( st, gacc ) ->
                                             let
-                                                corrected =
-                                                    correctGroupPlayers ps s group
-
-                                                nextState =
-                                                    applyGroupToInstances corrected s
+                                                ( enriched, nextState ) =
+                                                    enrichStep ps isSetup st group
                                             in
-                                            ( nextState, ( group, s ) :: gacc )
+                                            -- Keep the raw group next to the enriched one so the
+                                            -- view can mark lines that were corrected.
+                                            ( nextState, ( group, enriched ) :: gacc )
                                         )
                                         ( state, [] )
                                         rawGroups
                             in
-                            ( newState, ( section, List.reverse revGroupsWithPre ) :: acc )
+                            ( newState, ( section, List.reverse revGroups ) :: acc )
                         )
-                        ( emptyInstances, [] )
+                        ( emptyKnown, [] )
                         replay.sections
                         |> Tuple.second
                         |> List.reverse
@@ -6424,7 +4293,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                             List.take (groupIndex + 1) groupsWithPre
                                 |> List.reverse
                                 |> List.indexedMap
-                                    (\i ( group, pre ) ->
+                                    (\i ( group, enriched ) ->
                                         div
                                             (if i > 0 then
                                                 [ style "opacity" "0.4" ]
@@ -6432,7 +4301,7 @@ viewReplay ctx cache replay sectionIndex groupIndex =
                                              else
                                                 []
                                             )
-                                            (viewActionGroup ctx pre players cache group)
+                                            (viewActionGroup ctx players cache group enriched)
                                     )
 
         -- Past sections: most recent first, each preceded by a divider
@@ -6551,7 +4420,7 @@ viewResultContent players result =
         ]
 
 
-viewPastSectionGroups : ViewContext -> Dict String CardData -> Maybe Replay.Players -> Replay.Section -> List ( Action.ActionGroup, InstanceState ) -> List (Html Msg)
+viewPastSectionGroups : ViewContext -> Dict String CardData -> Maybe Replay.Players -> Replay.Section -> List ( Action.ActionGroup, Action.ActionGroup ) -> List (Html Msg)
 viewPastSectionGroups ctx cache players section groupsWithPre =
     let
         greyed children =
@@ -6564,7 +4433,7 @@ viewPastSectionGroups ctx cache players section groupsWithPre =
         _ ->
             groupsWithPre
                 |> List.reverse
-                |> List.map (\( group, pre ) -> greyed (viewActionGroup ctx pre players cache group))
+                |> List.map (\( group, enriched ) -> greyed (viewActionGroup ctx players cache group enriched))
 
 
 viewSectionDivider : Maybe Replay.Players -> Replay.Section -> Html Msg
@@ -6685,17 +4554,149 @@ navArrow visible msg symbol =
         [ text symbol ]
 
 
-viewActionGroup : ViewContext -> InstanceState -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> List (Html Msg)
-viewActionGroup ctx preInstances players cache group =
+viewActionGroup : ViewContext -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
+viewActionGroup ctx players cache group correctedGroup =
+    viewActionGroupBody ctx players cache group correctedGroup
+        ++ (if ctx.debug && not (List.isEmpty correctedGroup.moves && List.all (\t -> t.label == "") correctedGroup.targets) then
+                [ viewMovesDebug players correctedGroup.moves correctedGroup.targets ]
+
+            else
+                []
+           )
+
+
+{-| Debug view: the card movements Enrich worked out for a group. Moves it had
+to guess (rather than read from the log) are marked orange. -}
+viewMovesDebug : Maybe Replay.Players -> List Action.Move -> List Action.PokemonTarget -> Html Msg
+viewMovesDebug players moves targets =
     let
-        correctedGroup =
+        -- Same colours as the player's side of the board.
+        hlColor name =
             case players of
-                Just ps ->
-                    correctGroupPlayers ps preInstances group
+                Just p ->
+                    if name == p.red then
+                        "#2c5282"
+
+                    else
+                        "#c53030"
 
                 Nothing ->
-                    group
+                    "#ed8936"
 
+        zoneName zone =
+            case zone of
+                Action.ZHand ->
+                    "hand"
+
+                Action.ZDeck ->
+                    "deck"
+
+                Action.ZDiscard ->
+                    "discard"
+
+                Action.ZPrizes ->
+                    "prizes"
+
+                Action.ZActive ->
+                    "active"
+
+                Action.ZBench ->
+                    "bench"
+
+                Action.ZBuried ->
+                    "buried"
+
+                Action.ZStadium ->
+                    "stadium"
+
+                Action.ZUnknown ->
+                    "?"
+
+        -- The id only helps tell apart Pokémon with the same name.
+        targetName t =
+            if t.copies > 1 then
+                t.card.name ++ " #" ++ String.fromInt t.instance
+
+            else
+                t.card.name
+
+        viewTarget t =
+            div
+                [ style "font-family" "monospace"
+                , style "font-size" "0.7rem"
+                , style "color" "#718096"
+                , style "padding-left" "6px"
+                , style "border-left" "3px solid #cbd5e0"
+                , style "cursor" "pointer"
+                , Html.Attributes.attribute "data-hl" (String.fromInt t.instance)
+                , Html.Attributes.attribute "data-hl-color" (hlColor t.player)
+                ]
+                [ text (t.player ++ ": " ++ targetName t ++ " — " ++ t.label) ]
+
+        viewMove m =
+            div
+                ([ style "font-family" "monospace"
+                 , style "cursor"
+                    (if m.target == Nothing then
+                        "default"
+
+                     else
+                        "pointer"
+                    )
+                 , style "font-size" "0.7rem"
+                 , style "color" "#718096"
+                 , style "padding-left" "6px"
+                 , style "border-left" "3px solid #cbd5e0"
+                 ]
+                    ++ (if m.inferred then
+                            [ style "border-left-color" "#ed8936", style "background-color" "rgba(237, 137, 54, 0.1)" ]
+
+                        else
+                            []
+                       )
+                    ++ (case m.target of
+                            Just t ->
+                                [ Html.Attributes.attribute "data-hl" (String.fromInt t.instance)
+                                , Html.Attributes.attribute "data-hl-color" (hlColor m.player)
+                                ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+                [ text
+                    (m.player
+                        ++ ": "
+                        ++ zoneName m.from
+                        ++ " → "
+                        ++ zoneName m.to
+                        ++ " ×"
+                        ++ String.fromInt m.count
+                        ++ (if List.isEmpty m.cards then
+                                ""
+
+                            else
+                                "  " ++ String.join ", " (List.map .name m.cards)
+                           )
+                        ++ (case m.target of
+                                Just t ->
+                                    "  → " ++ targetName t
+
+                                Nothing ->
+                                    ""
+                           )
+                    )
+                ]
+    in
+    div [ style "margin" "0.15rem 0 0.3rem 0.5rem" ]
+        (List.map viewMove moves ++ List.map viewTarget (List.filter (\t -> t.label /= "") targets))
+
+
+{-| `group` is the raw group from the log, `correctedGroup` the enriched one (the
+one to display); they differ only where Enrich corrected a line. -}
+viewActionGroupBody : ViewContext -> Maybe Replay.Players -> Dict String CardData -> Action.ActionGroup -> Action.ActionGroup -> List (Html Msg)
+viewActionGroupBody ctx players cache group correctedGroup =
+    let
         topHighlight =
             case group.action of
                 Action.UsedAttack { attacker, move } ->
@@ -6738,10 +4739,26 @@ viewActionGroup ctx preInstances players cache group =
         wasDetailCorrected =
             List.map2 (\orig corr -> orig.raw /= corr.raw) group.details correctedGroup.details
 
-        viewDetailLines wasCorrected detail =
+        -- Hovering a log line highlights the Pokémon it concerns on the board.
+        hoverLine line html =
+            case List.filter (\t -> t.line == line) correctedGroup.targets of
+                [] ->
+                    html
+
+                first :: _ as ts ->
+                    div
+                        [ Html.Attributes.attribute "data-hl" (String.join "," (List.map (\t -> String.fromInt t.instance) ts))
+                        , Html.Attributes.attribute "data-hl-color" (hlColorOf players first.player)
+                        ]
+                        [ html ]
+
+        topLine content =
+            hoverLine 0 (viewLine players topHighlight (Replay.TopLine content))
+
+        viewDetailLines ( lineNo, wasCorrected, detail ) =
             let
                 detailLine =
-                    viewLine players Nothing (Replay.DetailLine detail.raw)
+                    hoverLine lineNo (viewLine players Nothing (Replay.DetailLine detail.raw))
 
                 wrappedLine =
                     if ctx.debug && wasCorrected then
@@ -6758,8 +4775,11 @@ viewActionGroup ctx preInstances players cache group =
             in
             wrappedLine :: List.map (\bullet -> viewLine players Nothing (Replay.BulletLine bullet.raw)) detail.bullets
 
+        indexedDetails =
+            List.map3 (\a b c -> ( a, b, c )) (List.range 1 (List.length correctedGroup.details)) wasDetailCorrected correctedGroup.details
+
         normalDetails =
-            List.concat (List.map2 viewDetailLines wasDetailCorrected correctedGroup.details)
+            List.concatMap viewDetailLines indexedDetails
     in
     case group.action of
         Action.UsedAttack { target, modifier } ->
@@ -6791,29 +4811,31 @@ viewActionGroup ctx preInstances players cache group =
                                 { breakdownLines = breakdownLines }
 
                             nonBreakdownDetails =
-                                List.concat (List.map2 viewDetailLines wasDetailCorrected correctedGroup.details)
+                                List.concatMap viewDetailLines indexedDetails
                         in
-                        div
-                            [ style "padding" "0.2rem 0"
-                            , style "font-size" "0.9rem"
-                            , style "color" "#2d3748"
-                            , style "line-height" "1.5"
-                            ]
-                            (viewInlineText players topHighlight attackPrefixRaw
-                                ++ [ text " for "
-                                   , viewDamageChip damage damageInfo
-                                   ]
+                        hoverLine 0
+                            (div
+                                [ style "padding" "0.2rem 0"
+                                , style "font-size" "0.9rem"
+                                , style "color" "#2d3748"
+                                , style "line-height" "1.5"
+                                ]
+                                (viewInlineText players topHighlight attackPrefixRaw
+                                    ++ [ text " for "
+                                       , viewDamageChip damage damageInfo
+                                       ]
+                                )
                             )
                             :: nonBreakdownDetails
 
                     else
-                        viewLine players topHighlight (Replay.TopLine group.raw) :: normalDetails
+                        topLine group.raw :: normalDetails
 
                 Nothing ->
-                    viewLine players topHighlight (Replay.TopLine group.raw) :: normalDetails
+                    topLine group.raw :: normalDetails
 
         _ ->
-            viewLine players topHighlight (Replay.TopLine group.raw) :: normalDetails
+            topLine group.raw :: normalDetails
 
 
 viewDamageChip : Int -> DamageInfo -> Html Msg

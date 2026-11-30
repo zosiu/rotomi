@@ -4,7 +4,10 @@ import Dict
 import Expect
 import Http
 import Action exposing (CardRef)
-import Main exposing (CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, InstanceState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, applyGroupToBench, applyGroupToInstances, applyGroupToAttachments, applyGroupToConditions, correctGroupPlayers, emptyInstances, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, firstInstance, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Main exposing (CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, enrichContext, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, benchStateOf, applyGroupToAttachments, applyGroupToConditions, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Enrich
+import Instances exposing (InstanceState, activeOf, applyGroupToInstances, benchOf, emptyInstances, firstInstance)
+import Set
 import Replay exposing (ReplayLine(..), Section(..))
 import Test exposing (Test, describe, test)
 
@@ -612,9 +615,12 @@ suite =
                             { raw = "A drew 7 cards for the opening hand."
                             , action = Action.OpeningDraw { player = "A", count = 7 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" emptyHand group
+                    handStep "A" emptyHand group
                         |> .red
                         |> List.length
                         |> Expect.equal 7
@@ -640,9 +646,12 @@ suite =
                                         ]
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" emptyHand group
+                    handStep "A" emptyHand group
                         |> .red
                         |> Expect.equal [ Just { id = "sv1_1", name = "Bulbasaur" }, Just { id = "sv1_2", name = "Ivysaur" } ]
 
@@ -659,9 +668,12 @@ suite =
                             { raw = "A played (sv1_100) Nest Ball."
                             , action = Action.PlayedTrainer { player = "A", card = card }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" startHand group
+                    handStep "A" startHand group
                         |> .red
                         |> Expect.equal [ Nothing ]
 
@@ -675,9 +687,12 @@ suite =
                             { raw = "A drew (sv1_50) Pikachu."
                             , action = Action.Drew { player = "A", card = Just card }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" emptyHand group
+                    handStep "A" emptyHand group
                         |> .red
                         |> Expect.equal [ Just card ]
 
@@ -700,12 +715,15 @@ suite =
                                         ]
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         startHand =
                             { red = [ Just { id = "sv1_90", name = "Trainer" } ], blue = [] }
                     in
-                    applyGroupToHand "A" startHand group
+                    handStep "A" startHand group
                         |> .red
                         |> Expect.equal [ Just { id = "sv1_1", name = "Bulbasaur" }, Just { id = "sv1_2", name = "Ivysaur" } ]
 
@@ -716,9 +734,12 @@ suite =
                             { raw = "B drew a card."
                             , action = Action.Drew { player = "B", card = Nothing }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" emptyHand group
+                    handStep "A" emptyHand group
                         |> .blue
                         |> List.length
                         |> Expect.equal 1
@@ -733,9 +754,12 @@ suite =
                             { raw = "A took a mulligan."
                             , action = Action.MulliganTaken { player = "A", count = 1 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToHand "A" startHand group
+                    handStep "A" startHand group
                         |> .red
                         |> Expect.equal (List.repeat 7 Nothing)
 
@@ -746,25 +770,34 @@ suite =
                             { raw = "A took 2 Prize cards."
                             , action = Action.TookPrize { player = "A", count = 2 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         added1 =
                             { raw = "A card was added to A's hand."
                             , action = Action.CardAddedToHand { card = Nothing, player = "A" }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         added2 =
                             { raw = "(sv1_1) Pikachu was added to A's hand."
                             , action = Action.CardAddedToHand { card = Just { id = "sv1_1", name = "Pikachu" }, player = "A" }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         startHand =
                             { red = [ Just { id = "sv1_50", name = "Raichu" } ], blue = [] }
 
                         finalHand =
-                            List.foldl (\g h -> applyGroupToHand "A" h g) startHand [ prize, added1, added2 ]
+                            List.foldl (\g h -> handStep "A" h g) startHand [ prize, added1, added2 ]
                     in
                     finalHand.red
                         |> List.length
@@ -777,6 +810,9 @@ suite =
                             { raw = "A took 2 Prize cards."
                             , action = Action.TookPrize { player = "A", count = 2 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         card1 =
@@ -789,16 +825,22 @@ suite =
                             { raw = "(sv6_130) Dragapult ex was added to A's hand."
                             , action = Action.CardAddedToHand { card = Just card1, player = "A" }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         added2 =
                             { raw = "(sv6_165) Unfair Stamp was added to A's hand."
                             , action = Action.CardAddedToHand { card = Just card2, player = "A" }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
 
                         finalHand =
-                            List.foldl (\g h -> applyGroupToHand "A" h g) emptyHand [ prize, added1, added2 ]
+                            List.foldl (\g h -> handStep "A" h g) emptyHand [ prize, added1, added2 ]
                     in
                     finalHand.red
                         |> Expect.equal [ Just card1, Just card2 ]
@@ -818,7 +860,7 @@ suite =
             [ test "emptyPiles starts with 60 in each deck, 0 in each discard, 0 prizes" <|
                 \_ ->
                     emptyPiles
-                        |> Expect.equal { deckRed = 60, deckBlue = 60, discardRed = 0, discardBlue = 0, prizesRed = 0, prizesBlue = 0 }
+                        |> Expect.equal { deckRed = 60, deckBlue = 60, discardRed = 0, discardBlue = 0, prizesRed = 0, prizesBlue = 0, buriedRed = 0, buriedBlue = 0 }
 
             , test "OpeningDraw decreases the drawing player's deck" <|
                 \_ ->
@@ -827,9 +869,12 @@ suite =
                             { raw = "A drew 7 cards for the opening hand."
                             , action = Action.OpeningDraw { player = "A", count = 7 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False emptyPiles group
+                    pilesStep "A" False emptyPiles group
                         |> .deckRed
                         |> Expect.equal 53
 
@@ -840,9 +885,12 @@ suite =
                             { raw = "B drew 7 cards for the opening hand."
                             , action = Action.OpeningDraw { player = "B", count = 7 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False emptyPiles group
+                    pilesStep "A" False emptyPiles group
                         |> .deckBlue
                         |> Expect.equal 53
 
@@ -858,10 +906,15 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False emptyPiles group
-                        |> .deckRed
+                    -- A draw with no revealed cards is the opponent's: Enrich moves
+                    -- it from the recorder ("A") to "B" before piles are counted.
+                    pilesStep "A" False emptyPiles group
+                        |> .deckBlue
                         |> Expect.equal 57
 
             , test "DiscardedCard increases discard pile" <|
@@ -871,9 +924,12 @@ suite =
                             { raw = "A discarded (sv1_50) Pikachu."
                             , action = Action.DiscardedCard { player = "A", card = { id = "sv1_50", name = "Pikachu" } }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False emptyPiles group
+                    pilesStep "A" False emptyPiles group
                         |> .discardRed
                         |> Expect.equal 1
 
@@ -884,9 +940,12 @@ suite =
                             { raw = "A shuffled (sv1_50) Pikachu into the deck."
                             , action = Action.ShuffledInto { player = "A", card = Just { id = "sv1_50", name = "Pikachu" }, count = Nothing }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False emptyPiles group
+                    pilesStep "A" False emptyPiles group
                         |> .deckRed
                         |> Expect.equal 61
 
@@ -897,9 +956,12 @@ suite =
                             { raw = "A played (sv1_1) Bulbasaur to the Active Spot."
                             , action = Action.PlayedPokemon { player = "A", card = { id = "sv1_1", name = "Bulbasaur" }, position = Action.ActiveSpot }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" True emptyPiles group
+                    pilesStep "A" True emptyPiles group
                         |> (\p -> ( p.prizesRed, p.deckRed ))
                         |> Expect.equal ( 6, 54 )
 
@@ -913,9 +975,12 @@ suite =
                             { raw = "A played (sv1_1) Bulbasaur to the Active Spot."
                             , action = Action.PlayedPokemon { player = "A", card = { id = "sv1_1", name = "Bulbasaur" }, position = Action.ActiveSpot }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    applyGroupToPiles "A" False setupPiles group
+                    pilesStep "A" False setupPiles group
                         |> (\p -> ( p.prizesRed, p.deckRed ))
                         |> Expect.equal ( 4, 40 )
             ]
@@ -946,9 +1011,12 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -977,9 +1045,12 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -999,9 +1070,12 @@ suite =
                             { raw = "A took a Prize card."
                             , action = Action.TookPrize { player = "A", count = 1 }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal Nothing
 
             , test "non-trainer action returns Nothing" <|
@@ -1014,9 +1088,12 @@ suite =
                             { raw = "A drew a card."
                             , action = Action.Drew { player = "A", card = Nothing }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal Nothing
 
             , test "PlayedTrainer with no discards returns Just with empty discards" <|
@@ -1032,9 +1109,12 @@ suite =
                             { raw = "A played (sv1_100) Nest Ball."
                             , action = Action.PlayedTrainer { player = "A", card = card }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1065,9 +1145,12 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1105,9 +1188,12 @@ suite =
                                         ]
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1145,9 +1231,12 @@ suite =
                                         ]
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1178,9 +1267,12 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1218,9 +1310,12 @@ suite =
                                         ]
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1237,7 +1332,7 @@ suite =
                             { red = "A", blue = "B" }
 
                         attacker =
-                            { player = "A", card = { id = "sv7_58", name = "Slowking" } }
+                            { player = "A", card = { id = "sv7_58", name = "Slowking" }, instance = Nothing }
 
                         discardedCard =
                             { id = "me4_61_ph", name = "Metagross" }
@@ -1257,9 +1352,12 @@ suite =
                                   , bullets = []
                                   }
                                 ]
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal
                             (Just
                                 { player = "A"
@@ -1276,7 +1374,7 @@ suite =
                             { red = "A", blue = "B" }
 
                         attacker =
-                            { player = "A", card = { id = "sv7_58", name = "Slowking" } }
+                            { player = "A", card = { id = "sv7_58", name = "Slowking" }, instance = Nothing }
 
                         group =
                             { raw = "A's (sv7_58) Slowking used Seek Inspiration on B's (sv8-5_27) Wellspring Mask Ogerpon ex for 300 damage."
@@ -1288,9 +1386,12 @@ suite =
                                     , modifier = Nothing
                                     }
                             , details = []
+                            , moves = []
+                            , effects = []
+                            , targets = []
                             }
                     in
-                    currentPlayFromGroup players group
+                    currentPlayFromGroup players (enrichedGroup players group)
                         |> Expect.equal Nothing
             ]
         , describe "bench state"
@@ -1302,7 +1403,7 @@ suite =
                 \_ ->
                     let
                         group =
-                            Action.groupLines
+                            Enrich.groupSection
                                 [ TopLine "A played (me2-5_184) Buddy-Buddy Poffin."
                                 , DetailLine "A drew 2 cards and played them to the Bench."
                                 , BulletLine "(me2-5_171) Fan Rotom, (sv6_56) Froakie"
@@ -1310,7 +1411,10 @@ suite =
                                 ]
                                 |> List.head
                                 |> Maybe.withDefault
-                                    { raw = "", action = Action.UnknownAction "", details = [] }
+                                    { raw = "", action = Action.UnknownAction "", details = [], moves = []
+                            , effects = []
+                            , targets = []
+                            }
                         drewDetail =
                             group.details
                                 |> List.filter (\d -> d.action == Action.DrewAndPlayed { player = "A", count = 2, position = Action.BenchSpot })
@@ -1325,7 +1429,7 @@ suite =
                         fanRotom = { id = "me2-5_171", name = "Fan Rotom" }
                         froakie  = { id = "sv6_56",    name = "Froakie" }
                         group =
-                            Action.groupLines
+                            Enrich.groupSection
                                 [ TopLine "A played (me2-5_184) Buddy-Buddy Poffin."
                                 , DetailLine "A drew 2 cards and played them to the Bench."
                                 , BulletLine "(me2-5_171) Fan Rotom, (sv6_56) Froakie"
@@ -1333,9 +1437,12 @@ suite =
                                 ]
                                 |> List.head
                                 |> Maybe.withDefault
-                                    { raw = "", action = Action.UnknownAction "", details = [] }
+                                    { raw = "", action = Action.UnknownAction "", details = [], moves = []
+                            , effects = []
+                            , targets = []
+                            }
                         bench =
-                            applyGroupToBench "A" emptyActive emptyBench group
+                            benchStateOf { red = "A", blue = "B" } (applyGroupToInstances group emptyInstances)
                     in
                     bench.red
                         |> Expect.equalLists [ fanRotom, froakie ]
@@ -1397,7 +1504,7 @@ suite =
                                 ]
 
                         active =
-                            Dict.get ( "A", "aaa_1" ) inst.activeSpot |> Maybe.andThen identity
+                            activeOf inst "A" "aaa_1"
                     in
                     -- retreatToFront puts the retreated instance at the bench head, so
                     -- firstInstance (active-first-then-bench) now surfaces it: its items
@@ -1422,8 +1529,7 @@ suite =
                                 ]
 
                         benchCounts =
-                            Dict.get ( "A", "aaa_1" ) inst.bench
-                                |> Maybe.withDefault []
+                            benchOf inst "A" "aaa_1"
                                 |> List.map (\iid -> lookupAttachments atts iid |> List.length)
                     in
                     List.sort benchCounts |> Expect.equal [ 0, 1 ]
@@ -1444,7 +1550,7 @@ suite =
                                 ]
 
                         finalActive =
-                            Dict.get ( "A", "aaa_1" ) inst.activeSpot |> Maybe.andThen identity
+                            activeOf inst "A" "aaa_1"
                     in
                     finalActive |> Expect.equal (Just 1)
             , test "Switched with the same card id swaps active and bench instances without losing either" <|
@@ -1460,8 +1566,7 @@ suite =
                                 ]
 
                         activeItems =
-                            Dict.get ( "A", "aaa_1" ) inst.activeSpot
-                                |> Maybe.andThen identity
+                            activeOf inst "A" "aaa_1"
                                 |> Maybe.map (lookupAttachments atts)
                                 |> Maybe.withDefault []
                     in
@@ -1605,11 +1710,11 @@ suite =
                 \_ ->
                     let
                         piles =
-                            Action.groupLines
+                            Enrich.groupSection
                                 [ TopLine "A played (aaa_1) Foo to the Active Spot."
                                 , TopLine "B played (bbb_1) Bar to the Active Spot."
                                 ]
-                                |> List.foldl (\g p -> applyGroupToPiles "A" True p g) emptyPiles
+                                |> List.foldl (\g p -> pilesStep "A" True p g) emptyPiles
                     in
                     ( prizesRemaining { red = "A", blue = "B" } piles "A"
                     , prizesRemaining { red = "A", blue = "B" } piles "B"
@@ -1619,13 +1724,13 @@ suite =
                 \_ ->
                     let
                         piles =
-                            Action.groupLines
+                            Enrich.groupSection
                                 [ TopLine "A played (aaa_1) Foo to the Active Spot."
                                 , TopLine "A took 2 Prize cards."
                                 , TopLine "(aaa_2) Pikachu was added to A's hand."
                                 , TopLine "(aaa_3) Boss's Orders was added to A's hand."
                                 ]
-                                |> List.foldl (\g p -> applyGroupToPiles "A" True p g) emptyPiles
+                                |> List.foldl (\g p -> pilesStep "A" True p g) emptyPiles
                     in
                     prizesRemaining { red = "A", blue = "B" } piles "A" |> Expect.equal 4
             , test "prize slots are taken from the bottom row first" <|
@@ -1804,6 +1909,19 @@ suite =
                             lookupConditions conds 1
                     in
                     formerlyActiveConditions |> Expect.equal []
+            , test "Switched to a different card clears the Pokémon going out, not the one coming in" <|
+                \_ ->
+                    let
+                        -- Instance 0 (Bar) is benched; instance 1 (Foo) is active and Confused.
+                        ( _, conds ) =
+                            finalConditions
+                                [ TopLine "A played (bbb_1) Bar to the Bench."
+                                , TopLine "A played (aaa_1) Foo to the Active Spot."
+                                , TopLine "A's (aaa_1) Foo is now Confused."
+                                , TopLine "A's (bbb_1) Bar was switched with A's (aaa_1) Foo to become the Active Pokémon."
+                                ]
+                    in
+                    lookupConditions conds 1 |> Expect.equal []
             , test "KnockedOut clears the KO'd instance's conditions" <|
                 \_ ->
                     let
@@ -1854,6 +1972,25 @@ suite =
 -- HELPERS
 
 
+{-| Corrections and moves are applied before anything is displayed, so run a
+literal group through Enrich as the real pipeline does. -}
+enrichedGroup : { red : String, blue : String } -> Action.ActionGroup -> Action.ActionGroup
+enrichedGroup players group =
+    Enrich.enrichGroup (enrichContext players False { instances = emptyInstances, hand = emptyHand, discard = emptyDiscard, preEvo = Set.empty, attachments = emptyAttachments, stadium = Nothing, deckTop = Dict.empty }) group
+
+
+{-| The hand tracker only applies explicit moves, so run a literal group through
+Enrich first (as the real pipeline does). -}
+handStep : String -> HandState -> Action.ActionGroup -> HandState
+handStep red hand group =
+    applyGroupToHand red hand (Enrich.enrichGroup (enrichContext { red = red, blue = "B" } False { instances = emptyInstances, hand = hand, discard = emptyDiscard, preEvo = Set.empty, attachments = emptyAttachments, stadium = Nothing, deckTop = Dict.empty }) group)
+
+
+pilesStep : String -> Bool -> PileState -> Action.ActionGroup -> PileState
+pilesStep red isSetup piles group =
+    applyGroupToPiles red piles (Enrich.enrichGroup (enrichContext { red = red, blue = "B" } isSetup { instances = emptyInstances, hand = emptyHand, discard = emptyDiscard, preEvo = Set.empty, attachments = emptyAttachments, stadium = Nothing, deckTop = Dict.empty }) group)
+
+
 {-| Run a flat list of replay lines (as one section's worth of groups) through
 the same instance-tracking + attachment pipeline the app uses, returning the
 final InstanceState and AttachmentState. Mirrors Main's private
@@ -1865,24 +2002,24 @@ finalAttachments lines =
         players =
             { red = "A", blue = "B" }
     in
-    Action.groupLines lines
+    Enrich.groupSection lines
         |> List.foldl
             (\group ( instState, atts ) ->
                 let
                     corrected =
-                        correctGroupPlayers players instState group
+                        Enrich.enrichGroup (enrichContext players False { instances = instState, hand = emptyHand, discard = emptyDiscard, preEvo = Set.empty, attachments = atts, stadium = Nothing, deckTop = Dict.empty }) group
 
                     newInstState =
                         applyGroupToInstances corrected instState
                 in
-                ( newInstState, applyGroupToAttachments instState newInstState corrected atts )
+                ( newInstState, applyGroupToAttachments corrected atts )
             )
             ( emptyInstances, emptyAttachments )
 
 
 finalPrizes : List Replay.ReplayLine -> PrizeCards
 finalPrizes lines =
-    Action.groupLines lines
+    Enrich.groupSection lines
         |> List.foldl (\group st -> applyGroupToPrizeCards "A" st group) emptyPrizeCards
 
 
@@ -1894,17 +2031,20 @@ finalDiscard lines =
         players =
             { red = "A", blue = "B" }
     in
-    Action.groupLines lines
+    Enrich.groupSection lines
         |> List.foldl
-            (\group ( instState, discard ) ->
+            (\group ( instState, hand, discard ) ->
                 let
-                    corrected =
-                        correctGroupPlayers players instState group
+                    enriched =
+                        Enrich.enrichGroup (enrichContext players False { instances = instState, hand = hand, discard = discard, preEvo = Set.empty, attachments = emptyAttachments, stadium = Nothing, deckTop = Dict.empty }) group
                 in
-                ( applyGroupToInstances corrected instState, applyGroupToDiscard players.red discard corrected )
+                ( applyGroupToInstances enriched instState
+                , applyGroupToHand players.red hand enriched
+                , applyGroupToDiscard players.red discard enriched
+                )
             )
-            ( emptyInstances, emptyDiscard )
-        |> Tuple.second
+            ( emptyInstances, emptyHand, emptyDiscard )
+        |> (\( _, _, discard ) -> discard)
 
 
 {-| Same pipeline as finalAttachments, but for special-condition tracking. -}
@@ -1914,17 +2054,17 @@ finalConditions lines =
         players =
             { red = "A", blue = "B" }
     in
-    Action.groupLines lines
+    Enrich.groupSection lines
         |> List.foldl
             (\group ( instState, conds ) ->
                 let
                     corrected =
-                        correctGroupPlayers players instState group
+                        Enrich.enrichGroup (enrichContext players False { instances = instState, hand = emptyHand, discard = emptyDiscard, preEvo = Set.empty, attachments = emptyAttachments, stadium = Nothing, deckTop = Dict.empty }) group
 
                     newInstState =
                         applyGroupToInstances corrected instState
                 in
-                ( newInstState, applyGroupToConditions instState newInstState corrected conds )
+                ( newInstState, applyGroupToConditions corrected conds )
             )
             ( emptyInstances, emptyConditions )
 

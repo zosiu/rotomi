@@ -55,15 +55,90 @@ parse raw =
     let
         sections =
             raw
+                -- Some replay sources use curly apostrophes (U+2019) in possessives
+                -- ("takeshi516's"), which breaks the Pokémon-reference parsing.
+                -- Normalize here so every consumer of the parser agrees.
+                |> String.replace "\u{2019}" "'"
                 |> String.lines
                 |> List.map (String.replace "\u{000D}" "")
                 |> List.foldl processLine emptyState
                 |> finalizeSections
                 |> extractResult
     in
-    { sections = sections
-    , players = identifyPlayers sections
+    let
+        players =
+            identifyPlayers sections
+    in
+    { sections = resolveTurnPlayers players sections
+    , players = players
     }
+
+
+{-| Some logs have an unfilled template in the turn header ("[playerName]'s
+Turn"). Work out whose turn it is from who acts first in it, or failing that, by
+alternating from the previous turn. -}
+resolveTurnPlayers : Maybe Players -> List Section -> List Section
+resolveTurnPlayers maybePlayers sections =
+    case maybePlayers of
+        Nothing ->
+            sections
+
+        Just players ->
+            let
+                isKnown name =
+                    name == players.red || name == players.blue
+
+                other name =
+                    if name == players.red then
+                        players.blue
+
+                    else
+                        players.red
+
+                actor lines =
+                    lines
+                        |> List.filterMap
+                            (\line ->
+                                case line of
+                                    TopLine text ->
+                                        [ players.red, players.blue ]
+                                            |> List.filter (\n -> String.startsWith (n ++ " ") text || String.startsWith (n ++ "'s ") text)
+                                            |> List.head
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> List.head
+
+                step section ( previous, acc ) =
+                    case section of
+                        TurnSection turn lines ->
+                            let
+                                resolved =
+                                    if isKnown turn.player then
+                                        turn.player
+
+                                    else
+                                        actor lines
+                                            |> orElseMaybe (Maybe.map other previous)
+                                            |> Maybe.withDefault turn.player
+                            in
+                            ( Just resolved, acc ++ [ TurnSection { turn | player = resolved } lines ] )
+
+                        _ ->
+                            ( previous, acc ++ [ section ] )
+            in
+            List.foldl step ( Nothing, [] ) sections |> Tuple.second
+
+
+orElseMaybe : Maybe a -> Maybe a -> Maybe a
+orElseMaybe fallback primary =
+    case primary of
+        Just _ ->
+            primary
+
+        Nothing ->
+            fallback
 
 
 type SectionKind

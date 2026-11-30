@@ -1,6 +1,8 @@
 port module CardCountCheck exposing (main)
 
 import Action
+import Enrich
+import Instances exposing (InstanceId, InstanceState, applyGroupToInstances, emptyInstances, instancesOf)
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Main
@@ -10,31 +12,23 @@ import Main
         , BenchState
         , DiscardState
         , HandState
-        , InstanceId
-        , InstanceState
         , PileState
         , StadiumState
-        , applyGroupToActive
+        , activeStateOf
         , applyGroupToAttachments
-        , applyGroupToBench
+        , benchStateOf
         , applyGroupToDiscard
         , applyGroupToHand
-        , applyGroupToInstances
+        , enrichContext
         , applyGroupToPiles
         , applyGroupToStadium
-        , correctGroupPlayers
         , emptyActive
         , emptyAttachments
         , emptyBench
         , emptyDiscard
         , emptyHand
-        , emptyInstances
         , emptyPiles
-        , firstInstance
-        , instanceIdForField
-        , isPokemonAbilityGroup
         , lookupAttachments
-        , pokemonAbilityPlayedCardId
         , sectionLines
         )
 import Platform
@@ -73,25 +67,11 @@ type alias GameState =
     , stadium : Maybe StadiumState
     , instances : InstanceState
     , attachments : AttachmentState
-    , evolution : EvolutionState
+    , preEvo : Set String
+    , deckTop : Dict String String
+    , unresolved : List String
     , discard : DiscardState
     }
-
-
-{-| Buried-card depth per physical Pokémon instance (keyed by InstanceId, not
-card id — a card id can be shared by multiple simultaneous instances, e.g. two
-Metang on the bench at once, each with its own independently buried card).
--}
-type alias EvolutionState =
-    { red : Dict InstanceId Int
-    , blue : Dict InstanceId Int
-    , preEvoIds : Set String
-    }
-
-
-emptyEvolution : EvolutionState
-emptyEvolution =
-    { red = Dict.empty, blue = Dict.empty, preEvoIds = Set.empty }
 
 
 initialState : GameState
@@ -103,278 +83,42 @@ initialState =
     , stadium = Nothing
     , instances = emptyInstances
     , attachments = emptyAttachments
-    , evolution = emptyEvolution
+    , preEvo = Set.empty
+    , deckTop = Dict.empty
+    , unresolved = []
     , discard = emptyDiscard
     }
 
 
-{-| Resolve which physical instance a PokemonRef's buried card belongs to,
-using the instance state as of just before the current group. When there are
-multiple candidate instances for that (player, card id) — e.g. two Metang on
-the bench at once — we can't always tell structurally which one an action
-refers to, but we DO know a buried card exists somewhere among them: prefer
-whichever candidate already has an entry in the buried-depth dict. This keeps
-the aggregate buried-card count correct (matching how the raw log always
-refers to some specific real card) even when we can't pin down the exact
-instance. Falls back to the first candidate (active-priority) as a safe no-op
-when none of them currently have anything buried.
--}
-resolveBuriedInstance : Action.PokemonRef -> InstanceState -> Dict InstanceId Int -> Maybe InstanceId
-resolveBuriedInstance pokemon preInstances dict =
+stepGroup : Replay.Players -> Bool -> Action.ActionGroup -> GameState -> GameState
+stepGroup players isSetup rawGroup gs =
     let
-        activeCandidate =
-            Dict.get ( pokemon.player, pokemon.card.id ) preInstances.activeSpot
-                |> Maybe.andThen identity
-                |> Maybe.map List.singleton
-                |> Maybe.withDefault []
+        red =
+            players.red
 
-        benchCandidates =
-            Dict.get ( pokemon.player, pokemon.card.id ) preInstances.bench
-                |> Maybe.withDefault []
+        -- Fix who did what and work out where cards moved to/from, given the
+        -- board, hand and discard so far.
+        group =
+            Enrich.enrichGroup
+                (enrichContext players
+                    isSetup
+                    { instances = gs.instances, hand = gs.hand, discard = gs.discard, preEvo = gs.preEvo, attachments = gs.attachments, stadium = Maybe.map (.card >> .name) gs.stadium, deckTop = gs.deckTop }
+                )
+                rawGroup
 
-        candidates =
-            activeCandidate ++ benchCandidates
-    in
-    case List.filter (\iid -> Dict.member iid dict) candidates of
-        iid :: _ ->
-            Just iid
-
-        [] ->
-            List.head candidates
-
-
-applyActionToEvolution : String -> InstanceState -> Action.Action -> EvolutionState -> EvolutionState
-applyActionToEvolution red preInstances action evo =
-    case action of
-        Action.Evolved { player, from, to, position } ->
-            -- Evolution reuses the same InstanceId (see Main.transferFirstInstanceBench/
-            -- Active) — it's the same physical card, just relabeled. So we don't move a
-            -- dict entry from one key to another; we just add one more buried layer under
-            -- the SAME instance id. This is what keeps two simultaneous instances of the
-            -- same card id (e.g. two Metang on the bench) from being pooled together.
-            let
-                movedIid =
-                    case position of
-                        Action.BenchSpot ->
-                            Dict.get ( player, from.id ) preInstances.bench |> Maybe.andThen List.head
-
-                        _ ->
-                            Dict.get ( player, from.id ) preInstances.activeSpot |> Maybe.andThen identity
-            in
-            case movedIid of
-                Nothing ->
-                    evo
-
-                Just iid ->
-                    let
-                        dict =
-                            if player == red then
-                                evo.red
-
-                            else
-                                evo.blue
-
-                        newDepth =
-                            (Dict.get iid dict |> Maybe.withDefault 0) + 1
-
-                        newDict =
-                            Dict.insert iid newDepth dict
-                    in
-                    if player == red then
-                        { evo | red = newDict, preEvoIds = Set.insert from.id evo.preEvoIds }
-
-                    else
-                        { evo | blue = newDict, preEvoIds = Set.insert from.id evo.preEvoIds }
-
-        Action.KnockedOut _ ->
-            evo
-
-        Action.CardDiscardedFrom { card, pokemon } ->
-            -- Only decrement evo depth when a pre-evo card is the one being discarded
-            -- (i.e. the buried layer beneath the evolved Pokémon).
-            -- Energies/tools discarded from a Pokémon must not touch evo depth.
-            if not (Set.member card.id evo.preEvoIds) then
-                evo
-
-            else
-                let
-                    dict =
-                        if pokemon.player == red then
-                            evo.red
-
-                        else
-                            evo.blue
-                in
-                case resolveBuriedInstance pokemon preInstances dict of
-                    Nothing ->
-                        evo
-
-                    Just iid ->
-                        let
-                            currentDepth =
-                                Dict.get iid dict |> Maybe.withDefault 0
-
-                            newDict =
-                                if currentDepth <= 1 then
-                                    Dict.remove iid dict
-
-                                else
-                                    Dict.insert iid (currentDepth - 1) dict
-                        in
-                        if pokemon.player == red then
-                            { evo | red = newDict }
-
-                        else
-                            { evo | blue = newDict }
-
-        _ ->
-            evo
-
-
-applyNCardsDiscardedToEvolution : String -> InstanceState -> Action.PokemonRef -> List Action.BulletAction -> EvolutionState -> EvolutionState
-applyNCardsDiscardedToEvolution red preInstances pokemon bullets evo =
-    let
-        cardListCards =
-            bullets
-                |> List.concatMap
-                    (\b ->
-                        case b.action of
-                            Action.CardList cards ->
-                                cards
-
-                            _ ->
-                                []
-                    )
-
-        preEvoCount =
-            if List.isEmpty cardListCards then
-                -- No CardList revealed: fall back to decrementing by full count
-                -- (tracked via the old NCardsDiscardedFrom count in the action itself — handled at call site)
-                -1
-
-            else
-                cardListCards
-                    |> List.filter (\card -> Set.member card.id evo.preEvoIds)
-                    |> List.length
-    in
-    if preEvoCount == -1 || preEvoCount == 0 then
-        evo
-
-    else
-        let
-            dict =
-                if pokemon.player == red then
-                    evo.red
-
-                else
-                    evo.blue
-        in
-        case resolveBuriedInstance pokemon preInstances dict of
-            Nothing ->
-                evo
-
-            Just iid ->
-                let
-                    currentDepth =
-                        Dict.get iid dict |> Maybe.withDefault 0
-
-                    newDict =
-                        if currentDepth <= preEvoCount then
-                            Dict.remove iid dict
-
-                        else
-                            Dict.insert iid (currentDepth - preEvoCount) dict
-                in
-                if pokemon.player == red then
-                    { evo | red = newDict }
-
-                else
-                    { evo | blue = newDict }
-
-
-applyGroupToEvolution : String -> InstanceState -> EvolutionState -> Action.ActionGroup -> EvolutionState
-applyGroupToEvolution red preInstances evo group =
-    let
-        isPokemonAbility =
-            isPokemonAbilityGroup group
-
-        evo1 =
-            applyActionToEvolution red preInstances group.action evo
-    in
-    List.foldl
-        (\detail acc ->
-            case detail.action of
-                Action.NCardsDiscardedFrom { pokemon } ->
-                    applyNCardsDiscardedToEvolution red preInstances pokemon detail.bullets acc
-
-                Action.ShuffledInto { player } ->
-                    if isPokemonAbility then
-                        -- One evolved Pokémon + its single evo-buried pre-evo go to deck.
-                        -- Decrement the evolved instance's depth by 1 (don't remove entirely:
-                        -- there may be multiple layers if it evolved more than once).
-                        let
-                            decrementOne dict iid =
-                                case Dict.get iid dict of
-                                    Nothing ->
-                                        dict
-
-                                    Just 1 ->
-                                        Dict.remove iid dict
-
-                                    Just n ->
-                                        Dict.insert iid (n - 1) dict
-
-                            playerDict =
-                                if player == red then
-                                    acc.red
-
-                                else
-                                    acc.blue
-                        in
-                        case
-                            pokemonAbilityPlayedCardId group
-                                |> Maybe.andThen (\cid -> resolveBuriedInstance { player = player, card = { id = cid, name = "" } } preInstances playerDict)
-                        of
-                            Nothing ->
-                                acc
-
-                            Just iid ->
-                                if player == red then
-                                    { acc | red = decrementOne acc.red iid }
-
-                                else
-                                    { acc | blue = decrementOne acc.blue iid }
-
-                    else
-                        List.foldl
-                            (\bullet a -> applyActionToEvolution red preInstances bullet.action a)
-                            (applyActionToEvolution red preInstances detail.action acc)
-                            detail.bullets
-
-                _ ->
-                    List.foldl
-                        (\bullet a -> applyActionToEvolution red preInstances bullet.action a)
-                        (applyActionToEvolution red preInstances detail.action acc)
-                        detail.bullets
-        )
-        evo1
-        group.details
-
-
-stepGroup : String -> Bool -> Action.ActionGroup -> GameState -> GameState
-stepGroup red isSetup group gs =
-    let
         newInstances =
             applyGroupToInstances group gs.instances
     in
-    { piles = applyGroupToPiles red isSetup gs.piles group
+    { piles = applyGroupToPiles red gs.piles group
     , hand = applyGroupToHand red gs.hand group
-    , bench = applyGroupToBench red gs.active gs.bench group
-    , active = applyGroupToActive red gs.active group
+    , bench = benchStateOf players newInstances
+    , active = activeStateOf players newInstances
     , stadium = applyGroupToStadium gs.stadium group
     , instances = newInstances
-    , attachments = applyGroupToAttachments gs.instances newInstances group gs.attachments
-    , evolution = applyGroupToEvolution red gs.instances gs.evolution group
+    , attachments = applyGroupToAttachments group gs.attachments
+    , preEvo = List.foldl Set.insert gs.preEvo (Enrich.preEvolutionsIn group)
+    , deckTop = Enrich.deckTopAfter gs.deckTop group
+    , unresolved = Enrich.unresolvedTargets group
     , discard = applyGroupToDiscard red gs.discard group
     }
 
@@ -397,49 +141,11 @@ type alias PlayerBreakdown =
     }
 
 
-attachmentCountForSide :
-    String
-    -> List Action.CardRef
-    -> Maybe Action.CardRef
-    -> InstanceState
-    -> AttachmentState
-    -> Int
-attachmentCountForSide player benchCards maybeActive instances state =
-    let
-        activeCount =
-            case maybeActive of
-                Just card ->
-                    case firstInstance player card.id instances of
-                        Just iid ->
-                            List.length (lookupAttachments state iid)
-
-                        Nothing ->
-                            0
-
-                Nothing ->
-                    0
-
-        ( benchCount, _ ) =
-            List.foldl
-                (\card ( total, counts ) ->
-                    let
-                        ordinal =
-                            Dict.get card.id counts |> Maybe.withDefault 0
-
-                        itemCount =
-                            case instanceIdForField instances player card.id ordinal of
-                                Just iid ->
-                                    List.length (lookupAttachments state iid)
-
-                                Nothing ->
-                                    0
-                    in
-                    ( total + itemCount, Dict.insert card.id (ordinal + 1) counts )
-                )
-                ( 0, Dict.empty )
-                benchCards
-    in
-    activeCount + benchCount
+attachmentCountForSide : String -> InstanceState -> AttachmentState -> Int
+attachmentCountForSide player instances state =
+    instancesOf instances player
+        |> List.map (\iid -> List.length (lookupAttachments state iid))
+        |> List.sum
 
 
 breakdownForRed : String -> GameState -> PlayerBreakdown
@@ -469,7 +175,7 @@ breakdownForRed red gs =
             List.length gs.bench.red
 
         attachmentsVal =
-            attachmentCountForSide red gs.bench.red gs.active.red gs.instances gs.attachments
+            attachmentCountForSide red gs.instances gs.attachments
 
         stadiumVal =
             case gs.stadium of
@@ -484,7 +190,7 @@ breakdownForRed red gs =
                     0
 
         evolutionBuriedVal =
-            Dict.values gs.evolution.red |> List.sum
+            gs.piles.buriedRed
 
         totalVal =
             deckVal + discardVal + prizesVal + handVal + activeVal + benchVal + attachmentsVal + stadiumVal + evolutionBuriedVal
@@ -529,7 +235,7 @@ breakdownForBlue red blue gs =
             List.length gs.bench.blue
 
         attachmentsVal =
-            attachmentCountForSide blue gs.bench.blue gs.active.blue gs.instances gs.attachments
+            attachmentCountForSide blue gs.instances gs.attachments
 
         stadiumVal =
             case gs.stadium of
@@ -544,7 +250,7 @@ breakdownForBlue red blue gs =
                     0
 
         evolutionBuriedVal =
-            Dict.values gs.evolution.blue |> List.sum
+            gs.piles.buriedBlue
 
         totalVal =
             deckVal + discardVal + prizesVal + handVal + activeVal + benchVal + attachmentsVal + stadiumVal + evolutionBuriedVal
@@ -618,8 +324,8 @@ duplicatesOnBoard bench maybeActive =
         |> List.sortBy (\( _, n ) -> -n)
 
 
-allGroupsIndexed : Replay.Players -> Replay.Replay -> List IndexedGroup
-allGroupsIndexed players replay =
+allGroupsIndexed : Replay.Replay -> List IndexedGroup
+allGroupsIndexed replay =
     replay.sections
         |> List.indexedMap
             (\si section ->
@@ -633,7 +339,7 @@ allGroupsIndexed players replay =
                                 False
 
                     groups =
-                        Action.groupLines (sectionLines section)
+                        Enrich.groupSection (sectionLines section)
                 in
                 List.indexedMap
                     (\gi grp ->
@@ -646,20 +352,6 @@ allGroupsIndexed players replay =
                     groups
             )
         |> List.concat
-        |> List.foldl
-            (\indexed ( state, acc ) ->
-                let
-                    corrected =
-                        correctGroupPlayers players state indexed.group
-
-                    newState =
-                        applyGroupToInstances corrected state
-                in
-                ( newState, { indexed | group = corrected } :: acc )
-            )
-            ( emptyInstances, [] )
-        |> Tuple.second
-        |> List.reverse
 
 
 {-| Left fold that stops at the first Err and returns it unchanged.
@@ -843,14 +535,13 @@ checkGroups red blue groups =
                 ambig =
                     detectAmbiguousKO red indexed gs
 
-                ( correctedGroup, newWarnings ) =
+                -- Enrich corrects the owner of discard lines itself; this only
+                -- reports where it had to.
+                ( _, newWarnings ) =
                     detectAndCorrectGroup red blue indexed gs
 
-                correctedIndexed =
-                    { indexed | group = correctedGroup }
-
                 newGs =
-                    stepGroup red correctedIndexed.isSetup correctedIndexed.group gs
+                    stepGroup { red = red, blue = blue } indexed.isSetup indexed.group gs
 
                 redBD =
                     breakdownForRed red newGs
@@ -878,8 +569,20 @@ checkGroups red blue groups =
                     else
                         []
 
+                targetWarnings =
+                    newGs.unresolved
+                        |> List.map
+                            (\line ->
+                                "  ⚠  no valid target (section "
+                                    ++ String.fromInt indexed.sectionIndex
+                                    ++ ", group "
+                                    ++ String.fromInt indexed.groupIndex
+                                    ++ "): "
+                                    ++ line
+                            )
+
                 allWarns =
-                    warns ++ newWarnings ++ discardWarning
+                    warns ++ newWarnings ++ discardWarning ++ targetWarnings
             in
             if redBD.total /= 60 || blueBD.total /= 60 || discardMismatch then
                 Err
@@ -1024,7 +727,7 @@ checkFile flags =
         Just players ->
             let
                 groups =
-                    allGroupsIndexed players replay
+                    allGroupsIndexed replay
 
                 result =
                     checkGroups players.red players.blue groups

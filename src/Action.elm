@@ -5,8 +5,12 @@ module Action exposing
     , CardRef
     , DetailAction
     , DamageModifier(..)
+    , Effect(..)
+    , Move
     , PokemonRef
+    , PokemonTarget
     , Position(..)
+    , Zone(..)
     , groupLines
     , parseAction
     , parseCardRef
@@ -24,9 +28,13 @@ type alias CardRef =
     }
 
 
+{-| `instance` says WHICH copy is meant when several Pokémon with this card id
+are in play. The log never says, so the parser leaves it Nothing and Enrich
+fills it in (and a user's choice can override it). -}
 type alias PokemonRef =
     { player : String
     , card : CardRef
+    , instance : Maybe Int
     }
 
 
@@ -61,7 +69,63 @@ type alias ActionGroup =
     { raw : String
     , action : Action
     , details : List DetailAction
+    , moves : List Move
+    , effects : List Effect
+    , targets : List PokemonTarget
     }
+
+
+{-| Where a card can be. The log rarely says where a card came from or went
+to; the Enrich module works that out and records it as explicit Moves, so the
+state trackers never have to guess. ZUnknown is for a leg the log never
+identifies (it affects no tracked zone). -}
+type Zone
+    = ZHand
+    | ZDeck
+    | ZDiscard
+    | ZPrizes
+    | ZActive
+    | ZBench
+    | ZBuried
+    | ZStadium
+    | ZUnknown
+
+
+{-| Something that is true after a group but that the log never states, worked
+out by Enrich (from game rules) so the trackers don't have to. -}
+type Effect
+    = -- The Pokémon is no longer in the Active Spot (retreated, switched out,
+      -- or knocked out), so every special condition it had is gone.
+      LeftActiveSpot PokemonRef
+    | -- This specific Pokémon instance no longer has this attached card (it was
+      -- discarded). Enrich works out which instance really held it.
+      CardDetached Int CardRef
+    | -- This Pokémon instance left play without being knocked out (it shuffled
+      -- itself into its owner's deck with an ability).
+      LeftPlay String Int
+
+
+{-| An explicit card movement for `player`. `count` is how many cards move;
+`cards` names them when the log does (it can be shorter than `count`, or empty
+for hidden cards). `inferred` is True when Enrich had to guess the zone rather
+than read it from the log. -}
+type alias Move =
+    { player : String
+    , cards : List CardRef
+    , count : Int
+    , from : Zone
+    , to : Zone
+    , inferred : Bool
+    , target : Maybe PokemonTarget
+    }
+
+
+{-| A Pokémon instance a log line concerns, for the debug view. `copies` is how
+many Pokémon with that name the player has in play (the id only matters when
+there is more than one). `line` is 0 for the group's top line, then the
+1-based detail line it came from. `label` is empty for card-move targets. -}
+type alias PokemonTarget =
+    { player : String, instance : Int, card : CardRef, label : String, copies : Int, line : Int }
 
 
 -- ACTION TYPE
@@ -87,7 +151,7 @@ type Action
     -- Attachment
     | Attached { player : String, item : CardRef, target : PokemonRef, position : Position }
     -- Evolution
-    | Evolved { player : String, from : CardRef, to : CardRef, position : Position }
+    | Evolved { player : String, from : CardRef, to : CardRef, position : Position, instance : Maybe Int }
     -- Attacking
     | UsedAttack
         { attacker : PokemonRef
@@ -102,8 +166,8 @@ type Action
     | ConditionRemoved { pokemon : PokemonRef, condition : String }
     -- Position changes
     | MovedToActive { pokemon : PokemonRef }
-    | Retreated { player : String, card : CardRef }
-    | Switched { player : String, from : CardRef, to : CardRef }
+    | Retreated { player : String, card : CardRef, instance : Maybe Int }
+    | Switched { player : String, from : CardRef, to : CardRef, fromInstance : Maybe Int, toInstance : Maybe Int }
     -- Card movement
     | CardActivated { card : CardRef }
     | CardDiscardedFrom { card : CardRef, pokemon : PokemonRef }
@@ -159,28 +223,14 @@ groupHelp lines acc =
 
                 ( details, remaining ) =
                     collectDetails rest []
-
-                -- Prize-taking lines ("X took N Prize cards.") are always followed
-                -- by one TopLine per card ("(id) Card was added to X's hand." /
-                -- "A card was added to X's hand.").  Absorb those into this group
-                -- as details so they appear as a single entry in the log.
-                -- KO lines are similarly followed by top-level discard lines for
-                -- any attached cards — absorb those too so the full KO event is one group.
-                ( extraDetails, finalRemaining ) =
-                    case action of
-                        TookPrize _ ->
-                            collectCardAddedToHand remaining []
-
-                        KnockedOut { pokemon } ->
-                            collectKODiscards pokemon remaining []
-
-                        _ ->
-                            ( [], remaining )
             in
-            groupHelp finalRemaining
+            groupHelp remaining
                 ({ raw = raw
                  , action = action
-                 , details = details ++ extraDetails
+                 , details = details
+                 , moves = []
+                 , effects = []
+                 , targets = []
                  }
                     :: acc
                 )
@@ -188,61 +238,6 @@ groupHelp lines acc =
         _ :: rest ->
             -- DetailLine or BulletLine without a preceding TopLine — skip
             groupHelp rest acc
-
-
-{-| Greedily consume consecutive TopLines that parse as CardAddedToHand and
-convert them into DetailAction entries (with no bullets).
--}
-collectCardAddedToHand : List ReplayLine -> List DetailAction -> ( List DetailAction, List ReplayLine )
-collectCardAddedToHand lines acc =
-    case lines of
-        (TopLine raw) :: rest ->
-            case parseAction raw of
-                CardAddedToHand _ ->
-                    collectCardAddedToHand rest ({ raw = raw, action = parseAction raw, bullets = [] } :: acc)
-
-                _ ->
-                    ( List.reverse acc, lines )
-
-        _ ->
-            ( List.reverse acc, lines )
-
-
-{-| After a KnockedOut group, greedily absorb any following top-level
-CardDiscardedFrom / NCardsDiscardedFrom lines for the same pokemon as details.
-This keeps the full KO event (knockout + attachment discards) in one group.
--}
-collectKODiscards : PokemonRef -> List ReplayLine -> List DetailAction -> ( List DetailAction, List ReplayLine )
-collectKODiscards koPokemon lines acc =
-    case lines of
-        (TopLine raw) :: rest ->
-            let
-                isMatchingDiscard =
-                    case parseAction raw of
-                        CardDiscardedFrom { pokemon } ->
-                            pokemon.player == koPokemon.player && pokemon.card.id == koPokemon.card.id
-
-                        NCardsDiscardedFrom { pokemon } ->
-                            pokemon.player == koPokemon.player && pokemon.card.id == koPokemon.card.id
-
-                        _ ->
-                            False
-            in
-            if isMatchingDiscard then
-                let
-                    ( bullets, remaining ) =
-                        collectBullets rest []
-
-                    detail =
-                        { raw = raw, action = parseAction raw, bullets = bullets }
-                in
-                collectKODiscards koPokemon remaining (detail :: acc)
-
-            else
-                ( List.reverse acc, lines )
-
-        _ ->
-            ( List.reverse acc, lines )
 
 
 collectDetails : List ReplayLine -> List DetailAction -> ( List DetailAction, List ReplayLine )
@@ -650,7 +645,7 @@ tryEvolved raw =
                                 in
                                 case ( fromCard, toCard ) of
                                     ( Just from, Just to ) ->
-                                        Just (Evolved { player = player, from = from, to = to, position = pos })
+                                        Just (Evolved { player = player, from = from, to = to, position = pos, instance = Nothing })
 
                                     _ ->
                                         Nothing
@@ -702,7 +697,7 @@ tryAttached raw =
                                     ( Just itemCard, Just pCard ) ->
                                         let
                                             pokemon =
-                                                { player = player, card = pCard }
+                                                { player = player, card = pCard, instance = Nothing }
                                         in
                                         Just (Attached { player = player, item = itemCard, target = pokemon, position = pos })
 
@@ -726,7 +721,7 @@ tryRetreated raw =
         case String.split " retreated " raw of
             [ player, rest ] ->
                 parseCardRef rest
-                    |> Maybe.map (\card -> Retreated { player = player, card = card })
+                    |> Maybe.map (\card -> Retreated { player = player, card = card, instance = Nothing })
 
             _ ->
                 Nothing
@@ -749,7 +744,7 @@ trySwitched raw =
             [ fromFull, toFull ] ->
                 case ( parsePokemonRef fromFull, parsePokemonRef toFull ) of
                     ( Just fromRef, Just toRef ) ->
-                        Just (Switched { player = fromRef.player, from = fromRef.card, to = toRef.card })
+                        Just (Switched { player = fromRef.player, from = fromRef.card, to = toRef.card, fromInstance = Nothing, toInstance = Nothing })
 
                     _ ->
                         Nothing
@@ -1944,7 +1939,7 @@ parsePokemonRef str =
                             String.join ")" nameParts |> String.trimLeft |> extractFirstName
                     in
                     if isCardId rawId then
-                        Just { player = player, card = { id = rawId, name = name } }
+                        Just { player = player, card = { id = rawId, name = name }, instance = Nothing }
 
                     else
                         Nothing
@@ -1964,7 +1959,7 @@ parsePokemonRef str =
                         Nothing
 
                     else
-                        Just { player = player, card = { id = name, name = name } }
+                        Just { player = player, card = { id = name, name = name }, instance = Nothing }
 
                 _ ->
                     Nothing
