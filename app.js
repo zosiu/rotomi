@@ -4398,9 +4398,9 @@ var _Http_toTask = F3(function(router, toTask, request)
 		$elm$core$Maybe$isJust(request.d8) && _Http_track(router, xhr, request.d8.a);
 
 		try {
-			xhr.open(request.dC, request.o, true);
+			xhr.open(request.dC, request.p, true);
 		} catch (e) {
-			return done($elm$http$Http$BadUrl_(request.o));
+			return done($elm$http$Http$BadUrl_(request.p));
 		}
 
 		_Http_configureRequest(xhr, request);
@@ -4444,7 +4444,7 @@ function _Http_toResponse(toBody, xhr)
 function _Http_toMetadata(xhr)
 {
 	return {
-		o: xhr.responseURL,
+		p: xhr.responseURL,
 		d0: xhr.status,
 		d1: xhr.statusText,
 		ds: _Http_parseHeaders(xhr.getAllResponseHeaders())
@@ -4993,7 +4993,7 @@ var $elm$core$Array$builderToArray = F2(
 			var treeLen = builder.j * $elm$core$Array$branchFactor;
 			var depth = $elm$core$Basics$floor(
 				A2($elm$core$Basics$logBase, $elm$core$Array$branchFactor, treeLen - 1));
-			var correctNodeList = reverseNodeList ? $elm$core$List$reverse(builder.n) : builder.n;
+			var correctNodeList = reverseNodeList ? $elm$core$List$reverse(builder.o) : builder.o;
 			var tree = A2($elm$core$Array$treeFromBuilder, correctNodeList, builder.j);
 			return A4(
 				$elm$core$Array$Array_elm_builtin,
@@ -5013,7 +5013,7 @@ var $elm$core$Array$initializeHelp = F5(
 				return A2(
 					$elm$core$Array$builderToArray,
 					false,
-					{n: nodeList, j: (len / $elm$core$Array$branchFactor) | 0, m: tail});
+					{o: nodeList, j: (len / $elm$core$Array$branchFactor) | 0, m: tail});
 			} else {
 				var leaf = $elm$core$Array$Leaf(
 					A3($elm$core$Elm$JsArray$initialize, $elm$core$Array$branchFactor, fromIndex, fn));
@@ -6147,7 +6147,7 @@ var $elm$http$Http$cmdMap = F2(
 					dC: r.dC,
 					d5: r.d5,
 					d8: r.d8,
-					o: r.o
+					p: r.p
 				});
 		}
 	});
@@ -6170,7 +6170,7 @@ var $elm$http$Http$subscription = _Platform_leaf('Http');
 var $elm$http$Http$request = function (r) {
 	return $elm$http$Http$command(
 		$elm$http$Http$Request(
-			{c0: false, c6: r.c6, Y: r.Y, ds: r.ds, dC: r.dC, d5: r.d5, d8: r.d8, o: r.o}));
+			{c0: false, c6: r.c6, Y: r.Y, ds: r.ds, dC: r.dC, d5: r.d5, d8: r.d8, p: r.p}));
 };
 var $elm$json$Json$Decode$string = _Json_decodeString;
 var $author$project$Main$trainingCourtAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl1cnV2cGJnc3VrcWlhZWR1YWF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjM2NDA2MDcsImV4cCI6MjAzOTIxNjYwN30.GtRRwMpiMMmbcpUci9xXqthWhgL5daKvsUZUaRgFPkI';
@@ -6195,12 +6195,12 @@ var $author$project$Main$fetchTrainingCourtLog = F4(
 				dC: 'GET',
 				d5: $elm$core$Maybe$Nothing,
 				d8: $elm$core$Maybe$Nothing,
-				o: $author$project$Main$trainingCourtSupabaseUrl + ('/rest/v1/logs?select=log&id=eq.' + uuid)
+				p: $author$project$Main$trainingCourtSupabaseUrl + ('/rest/v1/logs?select=log&id=eq.' + uuid)
 			});
 	});
 var $elm$http$Http$get = function (r) {
 	return $elm$http$Http$request(
-		{c6: $elm$http$Http$emptyBody, Y: r.Y, ds: _List_Nil, dC: 'GET', d5: $elm$core$Maybe$Nothing, d8: $elm$core$Maybe$Nothing, o: r.o});
+		{c6: $elm$http$Http$emptyBody, Y: r.Y, ds: _List_Nil, dC: 'GET', d5: $elm$core$Maybe$Nothing, d8: $elm$core$Maybe$Nothing, p: r.p});
 };
 var $elm$core$Platform$Cmd$batch = _Platform_batch;
 var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
@@ -6258,7 +6258,7 @@ var $author$project$Main$init = function (flags) {
 				$elm$http$Http$get(
 					{
 						Y: $elm$http$Http$expectString($author$project$Main$GotReplay),
-						o: url
+						p: url
 					}));
 		}
 	}
@@ -9397,7 +9397,7 @@ var $author$project$Main$emptyAttachments = _List_Nil;
 var $author$project$Main$emptyDiscard = {bk: _List_Nil, aT: _List_Nil};
 var $author$project$Main$emptyHand = {bk: _List_Nil, aT: _List_Nil};
 var $author$project$Instances$emptyInstances = {G: $elm$core$Dict$empty, P: $elm$core$Dict$empty, c9: $elm$core$Dict$empty, S: $elm$core$Dict$empty, cr: 0};
-var $author$project$Main$emptyKnown = {aF: $author$project$Main$emptyAttachments, as: $author$project$Main$emptyDiscard, ah: $author$project$Main$emptyHand, q: $author$project$Instances$emptyInstances, aS: $elm$core$Set$empty, aU: $elm$core$Maybe$Nothing};
+var $author$project$Main$emptyKnown = {aF: $author$project$Main$emptyAttachments, as: $author$project$Main$emptyDiscard, ah: $author$project$Main$emptyHand, n: $author$project$Instances$emptyInstances, aS: $elm$core$Set$empty, aU: $elm$core$Maybe$Nothing};
 var $elm$core$List$any = F2(
 	function (isOkay, list) {
 		any:
@@ -10159,7 +10159,7 @@ var $author$project$Main$enrichContext = F3(
 				return $elm$core$List$length(
 					handOf(player));
 			},
-			q: known.q,
+			n: known.n,
 			a3: function (cardId) {
 				return A2($elm$core$Set$member, cardId, known.aS);
 			},
@@ -10172,6 +10172,7 @@ var $author$project$Action$LeftPlay = F2(
 	function (a, b) {
 		return {$: 2, a: a, b: b};
 	});
+var $author$project$Action$ZActive = 4;
 var $author$project$Action$ZBench = 5;
 var $author$project$Action$ZDeck = 1;
 var $author$project$Instances$cardIs = F3(
@@ -10198,7 +10199,7 @@ var $author$project$Instances$activeOf = F3(
 var $author$project$Enrich$isActive = F3(
 	function (ctx, player, cardId) {
 		return !_Utils_eq(
-			A3($author$project$Instances$activeOf, ctx.q, player, cardId),
+			A3($author$project$Instances$activeOf, ctx.n, player, cardId),
 			$elm$core$Maybe$Nothing);
 	});
 var $author$project$Instances$benchOf = F3(
@@ -10211,7 +10212,7 @@ var $author$project$Instances$benchOf = F3(
 var $author$project$Enrich$onBench = F3(
 	function (ctx, player, cardId) {
 		return !$elm$core$List$isEmpty(
-			A3($author$project$Instances$benchOf, ctx.q, player, cardId));
+			A3($author$project$Instances$benchOf, ctx.n, player, cardId));
 	});
 var $author$project$Enrich$correctDiscardOwners = F2(
 	function (ctx, group) {
@@ -10755,9 +10756,9 @@ var $author$project$Enrich$detachCards = F4(
 					$elm$core$Basics$identity,
 					_List_fromArray(
 						[
-							A3($author$project$Instances$activeOf, ctx.q, pokemon.b, pokemon.d.aM)
+							A3($author$project$Instances$activeOf, ctx.n, pokemon.b, pokemon.d.aM)
 						])),
-				A3($author$project$Instances$benchOf, ctx.q, pokemon.b, pokemon.d.aM));
+				A3($author$project$Instances$benchOf, ctx.n, pokemon.b, pokemon.d.aM));
 			var playerInstances = _Utils_ap(
 				sameCopies,
 				A2(
@@ -10765,7 +10766,7 @@ var $author$project$Enrich$detachCards = F4(
 					function (iid) {
 						return !A2($elm$core$List$member, iid, sameCopies);
 					},
-					A2($author$project$Enrich$instancesOf, ctx.q, pokemon.b)));
+					A2($author$project$Enrich$instancesOf, ctx.n, pokemon.b)));
 			var available = F3(
 				function (taken, iid, cardId) {
 					return A2(ctx.a_, iid, cardId) - A2(
@@ -10936,7 +10937,7 @@ var $author$project$Enrich$attachedShuffle = F4(
 										$elm$core$Maybe$Just(i),
 										preferred);
 								},
-								A2($author$project$Enrich$instancesOf, ctx.q, player)))));
+								A2($author$project$Enrich$instancesOf, ctx.n, player)))));
 				if (!holder.$) {
 					var iid = holder.a;
 					return _Utils_Tuple2(
@@ -11132,12 +11133,11 @@ var $author$project$Enrich$effectsForGroup = F2(
 	});
 var $author$project$Action$ZPrizes = 3;
 var $author$project$Action$ZUnknown = 8;
-var $author$project$Action$ZActive = 4;
 var $author$project$Action$ZBuried = 6;
 var $author$project$Action$ZStadium = 7;
 var $author$project$Enrich$refZone = F2(
 	function (ctx, ref) {
-		var activeInstance = A3($author$project$Instances$activeOf, ctx.q, ref.b, ref.d.aM);
+		var activeInstance = A3($author$project$Instances$activeOf, ctx.n, ref.b, ref.d.aM);
 		var _v0 = _Utils_Tuple2(ref.ak, activeInstance);
 		if (!_v0.a.$) {
 			if (!_v0.b.$) {
@@ -11172,7 +11172,7 @@ var $author$project$Enrich$instanceZone = F3(
 				function ($) {
 					return $.ak;
 				},
-				A2($author$project$Instances$activeSlot, ctx.q, player))) ? 4 : 5;
+				A2($author$project$Instances$activeSlot, ctx.n, player))) ? 4 : 5;
 	});
 var $author$project$Enrich$maybeToList = function (m) {
 	if (!m.$) {
@@ -11223,19 +11223,38 @@ var $author$project$Enrich$copiesInPlay = F3(
 				$elm$core$Basics$identity,
 				_List_fromArray(
 					[
-						A3($author$project$Instances$activeOf, ctx.q, player, cardId)
+						A3($author$project$Instances$activeOf, ctx.n, player, cardId)
 					]))) + $elm$core$List$length(
-			A3($author$project$Instances$benchOf, ctx.q, player, cardId));
+			A3($author$project$Instances$benchOf, ctx.n, player, cardId));
+	});
+var $author$project$Enrich$orElse = F2(
+	function (fallback, primary) {
+		if (!primary.$) {
+			return primary;
+		} else {
+			return fallback;
+		}
 	});
 var $author$project$Enrich$selfShuffle = F3(
 	function (ctx, player, card) {
+		var user = A2(
+			$author$project$Enrich$orElse,
+			$elm$core$List$head(
+				A3($author$project$Instances$benchOf, ctx.n, player, card.aM)),
+			A3($author$project$Instances$activeOf, ctx.n, player, card.aM));
 		var move = A6(
 			$author$project$Enrich$mkMove,
 			player,
 			_List_fromArray(
 				[card]),
 			1,
-			5,
+			A2(
+				$elm$core$Maybe$withDefault,
+				5,
+				A2(
+					$elm$core$Maybe$map,
+					A2($author$project$Enrich$instanceZone, ctx, player),
+					user)),
 			1,
 			true);
 		return _Utils_update(
@@ -11253,8 +11272,7 @@ var $author$project$Enrich$selfShuffle = F3(
 							b: player
 						};
 					},
-					$elm$core$List$head(
-						A3($author$project$Instances$benchOf, ctx.q, player, card.aM)))
+					user)
 			});
 	});
 var $author$project$Enrich$splitFirst = F2(
@@ -11899,7 +11917,7 @@ var $author$project$Enrich$moveTargetOf = F2(
 					{
 						d: card,
 						dd: A3($author$project$Enrich$copiesInPlay, ctx, player, card.aM) + 1,
-						ak: ctx.q.cr,
+						ak: ctx.n.cr,
 						dy: '',
 						dB: 0,
 						b: player
@@ -11914,7 +11932,7 @@ var $author$project$Enrich$moveTargetOf = F2(
 						return {
 							d: card,
 							dd: A3($author$project$Enrich$copiesInPlay, ctx, player, card.aM) + 1,
-							ak: ctx.q.cr,
+							ak: ctx.n.cr,
 							dy: '',
 							dB: 0,
 							b: player
@@ -11947,14 +11965,6 @@ var $author$project$Enrich$nameToHandCards = F2(
 					},
 					move.c9)
 			});
-	});
-var $author$project$Enrich$orElse = F2(
-	function (fallback, primary) {
-		if (!primary.$) {
-			return primary;
-		} else {
-			return fallback;
-		}
 	});
 var $author$project$Enrich$actionMoves = F5(
 	function (ctx, flags, isTop, bullets, action) {
@@ -12620,7 +12630,7 @@ var $author$project$Enrich$resolveAction = F4(
 	});
 var $author$project$Enrich$resolveWith = F3(
 	function (ctx, post, group) {
-		var pre = ctx.q;
+		var pre = ctx.n;
 		var topEnv = {
 			bx: F2(
 				function (iid, cardId) {
@@ -12711,7 +12721,7 @@ var $author$project$Enrich$resolveWith = F3(
 	});
 var $author$project$Enrich$resolveTargets = F2(
 	function (ctx, group) {
-		var _v0 = A3($author$project$Enrich$resolveWith, ctx, ctx.q, group);
+		var _v0 = A3($author$project$Enrich$resolveWith, ctx, ctx.n, group);
 		var post = _v0.b;
 		return A3($author$project$Enrich$resolveWith, ctx, post, group).a;
 	});
@@ -12738,7 +12748,7 @@ var $author$project$Enrich$enrichGroup = F2(
 			A2(
 				$elm$core$List$filter,
 				function (m) {
-					return (m.a2 === 5) && (m.bd === 1);
+					return ((m.a2 === 5) || (m.a2 === 4)) && (m.bd === 1);
 				},
 				moves));
 		return _Utils_update(
@@ -12802,14 +12812,14 @@ var $author$project$Main$enrichStep = F4(
 			$author$project$Enrich$enrichGroup,
 			A3($author$project$Main$enrichContext, players, isSetup, known),
 			raw);
-		var instances = A2($author$project$Instances$applyGroupToInstances, enriched, known.q);
+		var instances = A2($author$project$Instances$applyGroupToInstances, enriched, known.n);
 		return _Utils_Tuple2(
 			enriched,
 			{
 				aF: A2($author$project$Main$applyGroupToAttachments, enriched, known.aF),
 				as: A3($author$project$Main$applyGroupToDiscard, players.aT, known.as, enriched),
 				ah: A3($author$project$Main$applyGroupToHand, players.aT, known.ah, enriched),
-				q: instances,
+				n: instances,
 				aS: A3(
 					$elm$core$List$foldl,
 					$elm$core$Set$insert,
@@ -13377,7 +13387,7 @@ var $author$project$Main$fetchHandCards = F5(
 									{
 										Y: $elm$http$Http$expectString(
 											$author$project$Main$GotCardImage(id)),
-										o: apiUrl
+										p: apiUrl
 									});
 							},
 							$author$project$Main$cardApiUrl(id));
@@ -13784,7 +13794,7 @@ var $author$project$Main$pushUrl = _Platform_outgoingPort(
 					$elm$json$Json$Encode$int($.Q)),
 					_Utils_Tuple2(
 					'url',
-					$elm$json$Json$Encode$string($.o))
+					$elm$json$Json$Encode$string($.p))
 				]));
 	});
 var $author$project$Main$sectionGroupCount = function (section) {
@@ -13839,7 +13849,7 @@ var $author$project$Main$loadReplay = F5(
 				_List_fromArray(
 					[
 						$author$project$Main$pushUrl(
-						{e: ctx.e, y: groupIndex, Q: index, o: url}),
+						{e: ctx.e, y: groupIndex, Q: index, p: url}),
 						A5($author$project$Main$fetchHandCards, replay.aQ, replay, index, groupIndex, $elm$core$Dict$empty)
 					])));
 	});
@@ -13909,7 +13919,7 @@ var $author$project$Main$update = F2(
 								$elm$http$Http$get(
 									{
 										Y: $elm$http$Http$expectString($author$project$Main$GotReplay),
-										o: url
+										p: url
 									}));
 						}
 					}
@@ -13932,7 +13942,7 @@ var $author$project$Main$update = F2(
 										$elm$http$Http$get(
 											{
 												Y: $elm$http$Http$expectString($author$project$Main$GotReplay),
-												o: $author$project$Main$proxyUrl(url)
+												p: $author$project$Main$proxyUrl(url)
 											}));
 								} else {
 									var err = result.a;
@@ -13999,7 +14009,7 @@ var $author$project$Main$update = F2(
 								_List_fromArray(
 									[
 										$author$project$Main$pushUrl(
-										{e: ctx.e, y: 0, Q: 0, o: url}),
+										{e: ctx.e, y: 0, Q: 0, p: url}),
 										$author$project$Main$scrollToTop,
 										A5($author$project$Main$fetchHandCards, replay.aQ, replay, 0, 0, cache)
 									])));
@@ -14021,7 +14031,7 @@ var $author$project$Main$update = F2(
 									_List_fromArray(
 										[
 											$author$project$Main$pushUrl(
-											{e: ctx.e, y: g - 1, Q: i, o: url}),
+											{e: ctx.e, y: g - 1, Q: i, p: url}),
 											$author$project$Main$scrollToTop,
 											A5($author$project$Main$fetchHandCards, replay.aQ, replay, i, g - 1, cache)
 										])));
@@ -14041,7 +14051,7 @@ var $author$project$Main$update = F2(
 										_List_fromArray(
 											[
 												$author$project$Main$pushUrl(
-												{e: ctx.e, y: newG, Q: newI, o: url}),
+												{e: ctx.e, y: newG, Q: newI, p: url}),
 												$author$project$Main$scrollToTop,
 												A5($author$project$Main$fetchHandCards, replay.aQ, replay, newI, newG, cache)
 											])));
@@ -14073,7 +14083,7 @@ var $author$project$Main$update = F2(
 								_List_fromArray(
 									[
 										$author$project$Main$pushUrl(
-										{e: ctx.e, y: g + 1, Q: i, o: url}),
+										{e: ctx.e, y: g + 1, Q: i, p: url}),
 										$author$project$Main$scrollToTop,
 										A5($author$project$Main$fetchHandCards, replay.aQ, replay, i, g + 1, cache)
 									]))) : ((_Utils_cmp(i, totalSections - 1) < 0) ? _Utils_Tuple2(
@@ -14082,7 +14092,7 @@ var $author$project$Main$update = F2(
 								_List_fromArray(
 									[
 										$author$project$Main$pushUrl(
-										{e: ctx.e, y: 0, Q: i + 1, o: url}),
+										{e: ctx.e, y: 0, Q: i + 1, p: url}),
 										$author$project$Main$scrollToTop,
 										A5($author$project$Main$fetchHandCards, replay.aQ, replay, i + 1, 0, cache)
 									]))) : _Utils_Tuple2(model, $elm$core$Platform$Cmd$none));
@@ -14109,7 +14119,7 @@ var $author$project$Main$update = F2(
 								_List_fromArray(
 									[
 										$author$project$Main$pushUrl(
-										{e: ctx.e, y: lastG, Q: lastI, o: url}),
+										{e: ctx.e, y: lastG, Q: lastI, p: url}),
 										$author$project$Main$scrollToTop,
 										A5($author$project$Main$fetchHandCards, replay.aQ, replay, lastI, lastG, cache)
 									])));
@@ -14202,7 +14212,7 @@ var $author$project$Main$update = F2(
 										{
 											Y: $elm$http$Http$expectString(
 												$author$project$Main$GotCardImage(id)),
-											o: apiUrl
+											p: apiUrl
 										}));
 							} else {
 								return _Utils_Tuple2(
@@ -14320,7 +14330,7 @@ var $author$project$Main$update = F2(
 										{
 											Y: $elm$http$Http$expectString(
 												$author$project$Main$GotCardImage(id)),
-											o: apiUrl
+											p: apiUrl
 										}));
 							} else {
 								return A2(
@@ -14376,7 +14386,7 @@ var $author$project$Main$update = F2(
 										{
 											Y: $elm$http$Http$expectString(
 												$author$project$Main$GotCardImage(cardId)),
-											o: apiUrl
+											p: apiUrl
 										}));
 							} else {
 								return _Utils_Tuple2(
@@ -14617,7 +14627,7 @@ var $author$project$Main$update = F2(
 									ctx,
 									{e: newFlip})),
 							$author$project$Main$pushUrl(
-								{e: newFlip, y: g, Q: i, o: url}));
+								{e: newFlip, y: g, Q: i, p: url}));
 					} else {
 						return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 					}
