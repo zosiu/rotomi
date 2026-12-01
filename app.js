@@ -6338,14 +6338,14 @@ var $author$project$Main$init = function (flags) {
 		var ctx = {
 			c: $author$project$Main$decodeChoices(flags.c),
 			T: flags.T,
-			e: flags.e
+			f: flags.f
 		};
 		var _v0 = $author$project$Main$trainingCourtLogId(url);
 		if (!_v0.$) {
 			var uuid = _v0.a;
 			return _Utils_Tuple2(
 				A4($author$project$Main$Loading, url, flags.bC, flags.y, ctx),
-				A4($author$project$Main$fetchTrainingCourtLog, uuid, flags.bC, flags.y, flags.e));
+				A4($author$project$Main$fetchTrainingCourtLog, uuid, flags.bC, flags.y, flags.f));
 		} else {
 			return _Utils_Tuple2(
 				A4($author$project$Main$Loading, url, flags.bC, flags.y, ctx),
@@ -6834,13 +6834,13 @@ var $author$project$Main$currentFlipOpponent = function (model) {
 	switch (model.$) {
 		case 1:
 			var ctx = model.d;
-			return ctx.e;
+			return ctx.f;
 		case 2:
 			var ctx = model.d;
-			return ctx.e;
+			return ctx.f;
 		case 3:
 			var ctx = model.g;
-			return ctx.e;
+			return ctx.f;
 		default:
 			return false;
 	}
@@ -7129,206 +7129,213 @@ var $author$project$CardKnowledge$UsedMoveByAny = function (a) {
 var $author$project$CardKnowledge$entries = _List_fromArray(
 	[
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Powerful Hand', J: 'Alakazam'}),
 		aC: 'Alakazam',
-		i: 'Place 2 damage counters on your opponent\'s Active Pokémon for each card in your hand.',
-		h: 2
+		h: 'Place 2 damage counters on your opponent\'s Active Pokémon for each card in your hand.',
+		g: 2
 	},
 		{
-		f: $author$project$CardKnowledge$Activated('Boomerang Energy'),
+		e: $author$project$CardKnowledge$UsedMove(
+			{bx: 'Seething Spirit', J: 'Blaziken ex'}),
+		aC: 'Blaziken ex',
+		h: 'Once during your turn, you may attach a Basic Energy card from your discard pile to 1 of your Pokémon.',
+		g: 5
+	},
+		{
+		e: $author$project$CardKnowledge$Activated('Boomerang Energy'),
 		aC: 'Boomerang Energy',
-		i: 'Discarded by an attack\'s cost, it attaches itself again from the discard pile.',
-		h: 5
+		h: 'Discarded by an attack\'s cost, it attaches itself again from the discard pile.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Phantom Dive', J: 'Dragapult ex'}),
 		aC: 'Dragapult ex',
-		i: 'Put 6 damage counters on your opponent\'s Benched Pokémon in any way you like.',
-		h: 3
+		h: 'Put 6 damage counters on your opponent\'s Benched Pokémon in any way you like.',
+		g: 3
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Earthen Vessel'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Earthen Vessel'),
 		aC: 'Earthen Vessel',
-		i: 'You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.',
-		h: 15
+		h: 'You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.',
+		g: 15
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Energy Recycler'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Energy Recycler'),
 		aC: 'Energy Recycler',
-		i: 'Shuffle up to 4 Basic Energy cards from your discard pile into your deck.',
-		h: 0
+		h: 'Shuffle up to 4 Basic Energy cards from your discard pile into your deck.',
+		g: 0
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Energy Switch'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Energy Switch'),
 		aC: 'Energy Switch',
-		i: 'Move a basic Energy from 1 of your Benched Pokémon to your Active Pokémon.',
-		h: 11
+		h: 'Move a basic Energy from 1 of your Benched Pokémon to your Active Pokémon.',
+		g: 11
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Explorer\'s Guidance'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Explorer\'s Guidance'),
 		aC: 'Explorer\'s Guidance',
-		i: 'Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards.',
-		h: 12
+		h: 'Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards.',
+		g: 12
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Psychic Embrace', J: 'Gardevoir ex'}),
 		aC: 'Gardevoir ex',
-		i: 'As often as you like during your turn, you may attach a Basic Psychic Energy card from your discard pile to 1 of your Psychic Pokémon. If you attached Energy to a Pokémon in this way, put 2 damage counters on that Pokémon.',
-		h: 5
+		h: 'As often as you like during your turn, you may attach a Basic Psychic Energy card from your discard pile to 1 of your Psychic Pokémon. If you attached Energy to a Pokémon in this way, put 2 damage counters on that Pokémon.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Grand Tree'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Grand Tree'),
 		aC: 'Grand Tree',
-		i: 'Once per turn, each player may search their deck for a Stage 1 (then a Stage 2) Pokémon and evolve a Basic Pokémon with it.',
-		h: 7
+		h: 'Once per turn, each player may search their deck for a Stage 1 (then a Stage 2) Pokémon and evolve a Basic Pokémon with it.',
+		g: 7
 	},
 		{
-		f: $author$project$CardKnowledge$Activated('Handheld Fan'),
+		e: $author$project$CardKnowledge$Activated('Handheld Fan'),
 		aC: 'Handheld Fan',
-		i: 'If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent\'s Benched Pokémon.',
-		h: 10
+		h: 'If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent\'s Benched Pokémon.',
+		g: 10
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Iono'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Iono'),
 		aC: 'Iono',
-		i: 'Each player shuffles their hand and puts it on the bottom of their deck. If they put any cards there, they draw a card for each of their remaining Prize cards.',
-		h: 13
+		h: 'Each player shuffles their hand and puts it on the bottom of their deck. If they put any cards there, they draw a card for each of their remaining Prize cards.',
+		g: 13
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Rapid Vernier', J: 'Iron Leaves ex'}),
 		aC: 'Iron Leaves ex',
-		i: 'When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon.',
-		h: 11
+		h: 'When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon.',
+		g: 11
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Volt Cyclone', J: 'Iron Thorns ex'}),
 		aC: 'Iron Thorns ex',
-		i: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
-		h: 10
+		h: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
+		g: 10
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Shadow Bullet', J: 'Marnie\'s Grimmsnarl ex'}),
 		aC: 'Marnie\'s Grimmsnarl ex',
-		i: 'This attack also does 30 damage to 1 of your opponent\'s Benched Pokémon.',
-		h: 1
+		h: 'This attack also does 30 damage to 1 of your opponent\'s Benched Pokémon.',
+		g: 1
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Aura Jab', J: 'Mega Lucario ex'}),
 		aC: 'Mega Lucario ex',
-		i: 'Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like.',
-		h: 5
+		h: 'Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Ruler\'s Roar', J: 'Mega Rayquaza ex'}),
 		aC: 'Mega Rayquaza ex',
-		i: 'Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck.',
-		h: 4
+		h: 'Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck.',
+		g: 4
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Ruler\'s Roar', J: 'Mega Rayquaza ex'}),
 		aC: 'Mega Rayquaza ex (target)',
-		i: 'It only works as the Pokémon is played, so the energy goes to the copy just played.',
-		h: 8
+		h: 'It only works as the Pokémon is played, so the energy goes to the copy just played.',
+		g: 8
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Tuck Tail', J: 'Meowth ex'}),
 		aC: 'Meowth ex',
-		i: 'Put this Pokémon and all attached cards into your hand.',
-		h: 6
+		h: 'Put this Pokémon and all attached cards into your hand.',
+		g: 6
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Metal Maker', J: 'Metang'}),
 		aC: 'Metal Maker',
-		i: 'Look at the top 4 cards of your deck and attach any number of Metal Energy to your Pokémon.',
-		h: 4
+		h: 'Look at the top 4 cards of your deck and attach any number of Metal Energy to your Pokémon.',
+		g: 4
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('N\'s PP Up'),
+		e: $author$project$CardKnowledge$PlayedTrainer('N\'s PP Up'),
 		aC: 'N\'s PP Up',
-		i: 'Attach a Basic Energy card from your discard pile to 1 of your Benched N\'s Pokémon.',
-		h: 5
+		h: 'Attach a Basic Energy card from your discard pile to 1 of your Benched N\'s Pokémon.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Penny'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Penny'),
 		aC: 'Penny',
-		i: 'Put 1 of your Basic Pokémon and all attached cards into your hand.',
-		h: 6
+		h: 'Put 1 of your Basic Pokémon and all attached cards into your hand.',
+		g: 6
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Scoop Up Cyclone'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Scoop Up Cyclone'),
 		aC: 'Scoop Up Cyclone',
-		i: 'Put 1 of your Pokémon and all attached cards into your hand.',
-		h: 6
+		h: 'Put 1 of your Pokémon and all attached cards into your hand.',
+		g: 6
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Seek Inspiration', J: 'Slowking'}),
 		aC: 'Slowking',
-		i: 'Discard the top card of your deck, and if that card is a Pokémon that doesn\'t have a Rule Box, choose 1 of its attacks and use it as this attack.',
-		h: 12
+		h: 'Discard the top card of your deck, and if that card is a Pokémon that doesn\'t have a Rule Box, choose 1 of its attacks and use it as this attack.',
+		g: 12
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Delightful Kiss', J: 'Smoochum'}),
 		aC: 'Smoochum',
-		i: 'Search your deck for up to 2 Basic Psychic Energy cards and attach them to 1 of your Benched Pokémon. Then, shuffle your deck.',
-		h: 4
+		h: 'Search your deck for up to 2 Basic Psychic Energy cards and attach them to 1 of your Benched Pokémon. Then, shuffle your deck.',
+		g: 4
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Delightful Kiss', J: 'Smoochum'}),
 		aC: 'Smoochum (target)',
-		i: 'Both Energy cards go to the same Benched Pokémon.',
-		h: 9
+		h: 'Both Energy cards go to the same Benched Pokémon.',
+		g: 9
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Super Rod'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Super Rod'),
 		aC: 'Super Rod',
-		i: 'Put up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck.',
-		h: 0
+		h: 'Put up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck.',
+		g: 0
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Angelite', J: 'Sylveon ex'}),
 		aC: 'Sylveon ex',
-		i: 'Choose 2 of your opponent\'s Benched Pokémon. Shuffle those Pokémon and all attached cards into your opponent\'s deck. If 1 of your Pokémon used Angelite during your last turn, this attack can\'t be used.',
-		h: 14
+		h: 'Choose 2 of your opponent\'s Benched Pokémon. Shuffle those Pokémon and all attached cards into your opponent\'s deck. If 1 of your Pokémon used Angelite during your last turn, this attack can\'t be used.',
+		g: 14
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMove(
+		e: $author$project$CardKnowledge$UsedMove(
 			{bx: 'Charging Up', J: 'Team Rocket\'s Spidops'}),
 		aC: 'Team Rocket\'s Spidops',
-		i: 'Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon.',
-		h: 5
+		h: 'Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$UsedMoveByAny('Evolution'),
+		e: $author$project$CardKnowledge$UsedMoveByAny('Evolution'),
 		aC: 'Technical Machine: Evolution',
-		i: 'The Pokémon this is attached to can use the attack Evolution: choose up to 2 of your Benched Pokémon and search your deck for a card that evolves from each, putting it onto it to evolve it.',
-		h: 7
+		h: 'The Pokémon this is attached to can use the attack Evolution: choose up to 2 of your Benched Pokémon and search your deck for a card that evolves from each, putting it onto it to evolve it.',
+		g: 7
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Wondrous Patch'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Wondrous Patch'),
 		aC: 'Wondrous Patch',
-		i: 'Attach a Basic Psychic Energy card from your discard pile to 1 of your Benched Psychic Pokémon.',
-		h: 5
+		h: 'Attach a Basic Psychic Energy card from your discard pile to 1 of your Benched Psychic Pokémon.',
+		g: 5
 	},
 		{
-		f: $author$project$CardKnowledge$PlayedTrainer('Xerosic\'s Machinations'),
+		e: $author$project$CardKnowledge$PlayedTrainer('Xerosic\'s Machinations'),
 		aC: 'Xerosic\'s Machinations',
-		i: 'Your opponent discards cards from their hand until they have 3 cards in their hand.',
-		h: 16
+		h: 'Your opponent discards cards from their hand until they have 3 cards in their hand.',
+		g: 16
 	}
 	]);
 var $elm$core$List$filter = F2(
@@ -7389,12 +7396,12 @@ var $author$project$CardKnowledge$rulesOf = function (group) {
 	return A2(
 		$elm$core$List$map,
 		function ($) {
-			return $.h;
+			return $.g;
 		},
 		A2(
 			$elm$core$List$filter,
 			function (entry) {
-				return A2($author$project$CardKnowledge$matches, entry.f, group.au);
+				return A2($author$project$CardKnowledge$matches, entry.e, group.au);
 			},
 			$author$project$CardKnowledge$entries));
 };
@@ -17679,7 +17686,11 @@ var $author$project$Replay$parse = function (raw) {
 					$elm$core$List$map,
 					A2($elm$core$String$replace, '\u000D', ''),
 					$elm$core$String$lines(
-						A3($elm$core$String$replace, '\u2019', '\'', raw))))));
+						A3(
+							$elm$core$String$replace,
+							'   \uFFFD\uFFFD\uFFFD',
+							'   •',
+							A3($elm$core$String$replace, '\u2019', '\'', raw)))))));
 	var players = $author$project$Replay$identifyPlayers(sections);
 	return {
 		k: players,
@@ -17713,7 +17724,7 @@ var $author$project$Main$pushUrl = _Platform_outgoingPort(
 					$elm$json$Json$Encode$string($.c)),
 					_Utils_Tuple2(
 					'flipOpponent',
-					$elm$json$Json$Encode$bool($.e)),
+					$elm$json$Json$Encode$bool($.f)),
 					_Utils_Tuple2(
 					'groupIndex',
 					$elm$json$Json$Encode$int($.y)),
@@ -17778,7 +17789,7 @@ var $author$project$Main$loadReplay = F5(
 						$author$project$Main$pushUrl(
 						{
 							c: $author$project$Main$encodeChoices(ctx.c),
-							e: ctx.e,
+							f: ctx.f,
 							y: groupIndex,
 							O: index,
 							q: url
@@ -17838,7 +17849,7 @@ var $author$project$Main$update = F2(
 						var ctx = {
 							c: $author$project$Main$currentChoices(model),
 							T: debug,
-							e: flip
+							f: flip
 						};
 						var _v1 = $author$project$Main$trainingCourtLogId(url);
 						if (!_v1.$) {
@@ -17944,7 +17955,7 @@ var $author$project$Main$update = F2(
 										$author$project$Main$pushUrl(
 										{
 											c: $author$project$Main$encodeChoices(ctx.c),
-											e: ctx.e,
+											f: ctx.f,
 											y: 0,
 											O: 0,
 											q: url
@@ -17972,7 +17983,7 @@ var $author$project$Main$update = F2(
 											$author$project$Main$pushUrl(
 											{
 												c: $author$project$Main$encodeChoices(ctx.c),
-												e: ctx.e,
+												f: ctx.f,
 												y: g - 1,
 												O: i,
 												q: url
@@ -17998,7 +18009,7 @@ var $author$project$Main$update = F2(
 												$author$project$Main$pushUrl(
 												{
 													c: $author$project$Main$encodeChoices(ctx.c),
-													e: ctx.e,
+													f: ctx.f,
 													y: newG,
 													O: newI,
 													q: url
@@ -18036,7 +18047,7 @@ var $author$project$Main$update = F2(
 										$author$project$Main$pushUrl(
 										{
 											c: $author$project$Main$encodeChoices(ctx.c),
-											e: ctx.e,
+											f: ctx.f,
 											y: g + 1,
 											O: i,
 											q: url
@@ -18051,7 +18062,7 @@ var $author$project$Main$update = F2(
 										$author$project$Main$pushUrl(
 										{
 											c: $author$project$Main$encodeChoices(ctx.c),
-											e: ctx.e,
+											f: ctx.f,
 											y: 0,
 											O: i + 1,
 											q: url
@@ -18084,7 +18095,7 @@ var $author$project$Main$update = F2(
 										$author$project$Main$pushUrl(
 										{
 											c: $author$project$Main$encodeChoices(ctx.c),
-											e: ctx.e,
+											f: ctx.f,
 											y: lastG,
 											O: lastI,
 											q: url
@@ -18378,7 +18389,7 @@ var $author$project$Main$update = F2(
 							$author$project$Main$pushUrl(
 								{
 									c: $author$project$Main$encodeChoices(choices),
-									e: ctx.e,
+									f: ctx.f,
 									y: g,
 									O: i,
 									q: url
@@ -18408,7 +18419,7 @@ var $author$project$Main$update = F2(
 									ctx,
 									{c: $elm$core$Dict$empty})),
 							$author$project$Main$pushUrl(
-								{c: '', e: ctx.e, y: g, O: i, q: url}));
+								{c: '', f: ctx.f, y: g, O: i, q: url}));
 					} else {
 						return _Utils_Tuple2(model, $elm$core$Platform$Cmd$none);
 					}
@@ -18445,7 +18456,7 @@ var $author$project$Main$update = F2(
 										$author$project$Main$pushUrl(
 										{
 											c: $author$project$Main$encodeChoices(ctx.c),
-											e: ctx.e,
+											f: ctx.f,
 											y: g,
 											O: i,
 											q: url
@@ -18937,7 +18948,7 @@ var $author$project$Main$update = F2(
 						var popup = model.e;
 						var cache = model.f;
 						var ctx = model.g;
-						var newFlip = !ctx.e;
+						var newFlip = !ctx.f;
 						return _Utils_Tuple2(
 							A7(
 								$author$project$Main$Loaded,
@@ -18949,11 +18960,11 @@ var $author$project$Main$update = F2(
 								cache,
 								_Utils_update(
 									ctx,
-									{e: newFlip})),
+									{f: newFlip})),
 							$author$project$Main$pushUrl(
 								{
 									c: $author$project$Main$encodeChoices(ctx.c),
-									e: newFlip,
+									f: newFlip,
 									y: g,
 									O: i,
 									q: url
@@ -24447,7 +24458,7 @@ var $author$project$Main$view = function (model) {
 										var damageState = A2($author$project$Main$computeDamage, players, groups);
 										var conditions = A2($author$project$Main$computeConditions, players, groups);
 										var attachments = A2($author$project$Main$computeAttachments, players, groups);
-										return $author$project$Main$viewHandState(players)(cache)(ctx.e)(hand)(stadium)(instances)(attachments)(damageState)(conditions)(piles)(maybePlay)(
+										return $author$project$Main$viewHandState(players)(cache)(ctx.f)(hand)(stadium)(instances)(attachments)(damageState)(conditions)(piles)(maybePlay)(
 											A4($author$project$Main$currentGroupFrom, replay, sectionIndex, groupIndex, groups))(
 											$author$project$Main$attentionPlaces(everything))(
 											_Utils_Tuple2(sectionIndex, groupIndex));
@@ -24584,7 +24595,7 @@ _Platform_export({'Main':{'init':$author$project$Main$main(
 												$elm$json$Json$Decode$andThen,
 												function (choices) {
 													return $elm$json$Json$Decode$succeed(
-														{c: choices, T: debug, e: flipOpponent, y: groupIndex, dt: replayUrl, bC: sectionIndex});
+														{c: choices, T: debug, f: flipOpponent, y: groupIndex, dt: replayUrl, bC: sectionIndex});
 												},
 												A2($elm$json$Json$Decode$field, 'choices', $elm$json$Json$Decode$string));
 										},
