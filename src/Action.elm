@@ -2141,6 +2141,10 @@ collectNameWords words =
             else if isNameToken stripped then
                 stripped :: collectNameWords rest
 
+            else if isVersionToken stripped then
+                -- "Pokégear 3.0": a version number is part of the name
+                stripped :: collectNameWords rest
+
             else if isConnector word then
                 case rest of
                     nextWord :: _ ->
@@ -2160,6 +2164,17 @@ collectNameWords words =
 isConnector : String -> Bool
 isConnector word =
     word == "of" || word == "at"
+
+
+{-| A version number such as "3.0" (digits, a dot, digits). -}
+isVersionToken : String -> Bool
+isVersionToken word =
+    case String.split "." word of
+        [ major, minor ] ->
+            not (String.isEmpty major) && not (String.isEmpty minor) && String.all Char.isDigit major && String.all Char.isDigit minor
+
+        _ ->
+            False
 
 
 isNameToken : String -> Bool

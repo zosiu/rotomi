@@ -3204,6 +3204,12 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		rule: $author$project$CardKnowledge$EvolvesFromDeck
 	},
 		{
+		appearsAs: $author$project$CardKnowledge$PlayedTrainer('Wally\'s Compassion'),
+		name: 'Wally\'s Compassion',
+		note: 'Heal all damage from 1 of your Mega Evolution Pokémon ex. If you healed any damage in this way, put all Energy attached to that Pokémon into your hand.',
+		rule: $author$project$CardKnowledge$ReturnsFromBoardToHand
+	},
+		{
 		appearsAs: $author$project$CardKnowledge$PlayedTrainer('Wondrous Patch'),
 		name: 'Wondrous Patch',
 		note: 'Attach a Basic Psychic Energy card from your discard pile to 1 of your Benched Psychic Pokémon.',
@@ -3654,6 +3660,20 @@ var $author$project$Action$isNameToken = function (word) {
 		}
 	}();
 };
+var $elm$core$String$isEmpty = function (string) {
+	return string === '';
+};
+var $author$project$Action$isVersionToken = function (word) {
+	var _v0 = A2($elm$core$String$split, '.', word);
+	if ((_v0.b && _v0.b.b) && (!_v0.b.b.b)) {
+		var major = _v0.a;
+		var _v1 = _v0.b;
+		var minor = _v1.a;
+		return (!$elm$core$String$isEmpty(major)) && ((!$elm$core$String$isEmpty(minor)) && (A2($elm$core$String$all, $elm$core$Char$isDigit, major) && A2($elm$core$String$all, $elm$core$Char$isDigit, minor)));
+	} else {
+		return false;
+	}
+};
 var $elm$core$Basics$negate = function (n) {
 	return -n;
 };
@@ -3682,19 +3702,26 @@ var $author$project$Action$collectNameWords = function (words) {
 					stripped,
 					$author$project$Action$collectNameWords(rest));
 			} else {
-				if ($author$project$Action$isConnector(word)) {
-					if (rest.b) {
-						var nextWord = rest.a;
-						return $author$project$Action$isNameToken(
-							$author$project$Action$stripPunct(nextWord)) ? A2(
-							$elm$core$List$cons,
-							word,
-							$author$project$Action$collectNameWords(rest)) : _List_Nil;
+				if ($author$project$Action$isVersionToken(stripped)) {
+					return A2(
+						$elm$core$List$cons,
+						stripped,
+						$author$project$Action$collectNameWords(rest));
+				} else {
+					if ($author$project$Action$isConnector(word)) {
+						if (rest.b) {
+							var nextWord = rest.a;
+							return $author$project$Action$isNameToken(
+								$author$project$Action$stripPunct(nextWord)) ? A2(
+								$elm$core$List$cons,
+								word,
+								$author$project$Action$collectNameWords(rest)) : _List_Nil;
+						} else {
+							return _List_Nil;
+						}
 					} else {
 						return _List_Nil;
 					}
-				} else {
-					return _List_Nil;
 				}
 			}
 		}
@@ -3707,9 +3734,6 @@ var $author$project$Action$extractFirstName = function (content) {
 		' ',
 		$author$project$Action$collectNameWords(
 			$elm$core$String$words(content)));
-};
-var $elm$core$String$isEmpty = function (string) {
-	return string === '';
 };
 var $author$project$Action$isCardId = function (s) {
 	return (!$elm$core$String$isEmpty(s)) && (A2($elm$core$String$contains, '_', s) && A2(

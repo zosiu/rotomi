@@ -27,6 +27,20 @@ suite =
                                 }
                             )
             ]
+        , describe "card names"
+            [ test "a version number is part of the name (Pokégear 3.0)" <|
+                \_ ->
+                    parseCardRef "(smalt_154) Pokégear 3.0 was added to zosiu's hand."
+                        |> Expect.equal (Just { id = "smalt_154", name = "Pokégear 3.0" })
+            , test "a version number at the end of a sentence loses only the full stop" <|
+                \_ ->
+                    parseCardRef "(smalt_154) Pokégear 3.0."
+                        |> Expect.equal (Just { id = "smalt_154", name = "Pokégear 3.0" })
+            , test "a plain number after a name is not part of it" <|
+                \_ ->
+                    parseCardRef "(sv8-5_4) Budew 30 damage"
+                        |> Expect.equal (Just { id = "sv8-5_4", name = "Budew" })
+            ]
         , describe "TurnEnded"
             [ test "parses end of turn" <|
                 \_ ->

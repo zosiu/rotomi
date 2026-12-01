@@ -14,7 +14,24 @@ import Test exposing (Test, describe, test)
 
 cardDataWithImage : String -> CardData
 cardDataWithImage url =
-    { imageUrl = Just url, attacks = [], abilities = [], category = Nothing, name = Nothing }
+    { imageUrl = Just url, attacks = [], abilities = [], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing }
+
+
+{-| What the card API answers for one Pokémon, as the card data we expect from it. -}
+pokemonCardData : String -> String -> CardData
+pokemonCardData name url =
+    { imageUrl = Just url, attacks = [], abilities = [], category = Just "pokemon", name = Just name, regulation = Just "H", subtypes = [ "Basic Stage" ], rule = Nothing }
+
+
+{-| The card API's answer for a single Pokémon (set code, number, name, image). -}
+pokemonJson : String -> String -> String -> String -> String
+pokemonJson set number name url =
+    "{\"cards\":{\"Pokémon\":[{\"id\":\"x\",\"name\":\"" ++ name ++ "\",\"set\":\"" ++ set ++ "\",\"#\":\"" ++ number ++ "\",\"image\":\"" ++ url ++ "\",\"regulation\":\"H\",\"subtypes\":[\"Basic Stage\"]}]}}"
+
+
+ctxOf : { flipOpponent : Bool, debug : Bool, choices : Dict.Dict ( Int, Int ) Int }
+ctxOf =
+    { flipOpponent = True, debug = False, choices = Dict.empty }
 
 
 suite : Test
@@ -383,53 +400,117 @@ suite =
                     update (CardClicked "nounderscore" "nounderscore") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "nounderscore")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage with valid JSON shows card image" <|
+            , test "GotCards with a matching card shows the card image" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
 
-                        json =
-                            "{\"id\":\"swsh1-1\",\"image\":\"https://assets.tcgdex.net/en/swsh/swsh1/1\"}"
+                        url =
+                            "https://images.pokedata.ovh/en/SSH/1"
                     in
                     -- FetchingCard is set by CardClicked before the HTTP response arrives
-                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1-1" "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1-1" (cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1"))) (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage with invalid JSON shows CardNotFound" <|
-                \_ ->
-                    let
-                        replay =
-                            Replay.parse "Setup\nSome setup.\n"
-
-                        emptyCardData =
-                            { imageUrl = Nothing, attacks = [], abilities = [], category = Nothing, name = Nothing }
-                    in
-                    update (GotCardImage "swsh1-1" (Ok "{\"error\":\"not found\"}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1-1" "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
-                        |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1-1")) (Dict.fromList [ ( "swsh1-1", emptyCardData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage with HTTP error shows CardNotFound" <|
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" url))) (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards that cannot place the card keeps waiting for the fallback" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotCardImage "swsh1-1" (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1-1" "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"SWSH1_1\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage as background hand fetch does not open popup" <|
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotFallbackCards that still cannot place the card shows CardNotFound" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+                    in
+                    update (GotFallbackCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"1 Celebi V\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotFallbackCards finds a card by name when its id could not be placed" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
 
-                        json =
-                            "{\"id\":\"swsh1-1\",\"image\":\"https://assets.tcgdex.net/en/swsh/swsh1/1\"}"
+                        url =
+                            "https://images.pokedata.ovh/en/BRS/132"
+
+                        -- the data is some printing's, the picture is the alternate print's own
+                        exactPrint data =
+                            { data | imageUrl = Just "https://images.pokedata.ovh/en/swshalt/127" }
+                    in
+                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok (pokemonJson "BRS" "132" "Boss's Orders" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swshalt_127" "Boss's Orders")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swshalt_127" (exactPrint (pokemonCardData "Boss's Orders" url)))) (Dict.fromList [ ( "swshalt_127", exactPrint (pokemonCardData "Boss's Orders" url) ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "an alternate print found through the alias table keeps its own picture" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        unbCard =
+                            pokemonCardData "Pokégear 3.0" "https://images.pokedata.ovh/en/UNB/182"
+
+                        expected =
+                            { unbCard | imageUrl = Just "https://images.pokedata.ovh/en/smalt/154" }
+                    in
+                    update (GotCards [ { id = "smalt_154", name = "Pokégear 3.0" } ] (Ok (pokemonJson "UNB" "182" "Pokégear 3.0" "https://images.pokedata.ovh/en/UNB/182"))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "smalt_154", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "an alternate print nobody could describe still shows its picture" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        plain =
+                            cardDataWithImage "https://images.pokedata.ovh/en/swshalt/127"
+
+                        expected =
+                            { plain | name = Just "Boss's Orders" }
+                    in
+                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok "{\"cards\":{\"error\":[\"1 Boss's Orders\"]}}")) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swshalt_127", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards with an HTTP error shows CardNotFound" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+                    in
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards as the background prefetch does not open a popup" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        url =
+                            "https://images.pokedata.ovh/en/SSH/1"
                     in
                     -- No FetchingCard popup = background prefetch; should just update cache silently
-                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "one answer fills the cache for every log id that shares the card (special prints)" <|
+                \_ ->
+                    let
+                        replay =
+                            Replay.parse "Setup\nSome setup.\n"
+
+                        url =
+                            "https://images.pokedata.ovh/en/PRE/4"
+                    in
+                    update (GotCards [ { id = "sv8-5_4", name = "Budew" }, { id = "sv8-5_4_sph", name = "Budew" } ] (Ok (pokemonJson "PRE" "4" "Budew" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "sv8-5_4", pokemonCardData "Budew" url ), ( "sv8-5_4_sph", pokemonCardData "Budew" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
             , test "CloseCard removes the popup" <|
                 \_ ->
                     let
@@ -444,7 +525,7 @@ suite =
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
                         ability = { abilityType = "Ability", name = "Recon Directive", effect = "Once during your turn..." }
-                        cardData = { imageUrl = Just "https://assets.tcgdex.net/en/sv/sv08.5/072", attacks = [], abilities = [ ability ], category = Nothing, name = Nothing }
+                        cardData = { imageUrl = Just "https://images.pokedata.ovh/en/PRE/72", attacks = [], abilities = [ ability ], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing }
                         cache = Dict.fromList [ ( "sv8-5_72_sph", cardData ) ]
                     in
                     update (MoveClicked "sv8-5_72_sph" "Recon Directive") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty })
@@ -458,32 +539,56 @@ suite =
                     update (MoveClicked "sv04_160" "Tackle") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingMove "sv04_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage when FetchingMove resolves to ShowingMove" <|
+            , test "GotCards when FetchingMove resolves to ShowingMove" <|
                 \_ ->
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
-                        json = "{\"image\":\"https://assets.tcgdex.net/en/sv/sv04/160\",\"attacks\":[{\"name\":\"Tackle\",\"cost\":[\"Colorless\"],\"damage\":10}],\"abilities\":[]}"
-                        expectedData = { imageUrl = Just "https://assets.tcgdex.net/en/sv/sv04/160", attacks = [ { name = "Tackle", cost = [ "Colorless" ], damage = "10", effect = "" } ], abilities = [], category = Nothing, name = Nothing }
+                        json = "{\"cards\":{\"Pokémon\":[{\"id\":\"sv4_160\",\"name\":\"Foo\",\"set\":\"PAR\",\"#\":\"160\",\"image\":\"https://images.pokedata.ovh/en/SV4/160\",\"regulation\":\"G\",\"subtypes\":[\"Stage 1\"],\"attacks\":[{\"name\":\"Tackle\",\"text\":\"Hit <i>hard</i>.\",\"cost\":[\"Colorless\"],\"damage\":\"10\"}]}]}}"
+                        expectedData = { imageUrl = Just "https://images.pokedata.ovh/en/SV4/160", attacks = [ { name = "Tackle", cost = [ "Colorless" ], damage = "10", effect = "Hit hard." } ], abilities = [], category = Just "pokemon", name = Just "Foo", regulation = Just "G", subtypes = [ "Stage 1" ], rule = Nothing }
                     in
-                    update (GotCardImage "sv04_160" (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingMove "sv04_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "sv4_160", name = "sv4_160" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingMove "sv4_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove expectedData "Tackle")) (Dict.fromList [ ( "sv04_160", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage stores attacks and abilities in cache" <|
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove expectedData "Tackle")) (Dict.fromList [ ( "sv4_160", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards stores attacks, abilities, regulation and the cleaned text in the cache" <|
                 \_ ->
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
-                        json = "{\"image\":\"https://example.com/img\",\"attacks\":[{\"name\":\"Scratch\",\"cost\":[\"Colorless\"],\"damage\":10}],\"abilities\":[{\"type\":\"Ability\",\"name\":\"Swift Run\",\"effect\":\"Once per turn.\"}]}"
+                        json = "{\"cards\":{\"Pokémon\":[{\"id\":\"sv4_1\",\"name\":\"Mega {ex}\",\"set\":\"PAR\",\"#\":\"1\",\"image\":\"https://example.com/img\",\"regulation\":\"I\",\"subtypes\":[\"ex\"],\"attacks\":[{\"name\":\"Scratch\",\"text\":\"\",\"cost\":[\"Colorless\"],\"damage\":\"10\"}],\"abilities\":[{\"name\":\"Swift Run\",\"text\":\"Once per turn, like Pokémon v_atk. Do {R} damage.\"}]}]}}"
                         expectedData =
                             { imageUrl = Just "https://example.com/img"
                             , attacks = [ { name = "Scratch", cost = [ "Colorless" ], damage = "10", effect = "" } ]
-                            , abilities = [ { abilityType = "Ability", name = "Swift Run", effect = "Once per turn." } ]
-                            , category = Nothing
-                            , name = Nothing
+                            , abilities = [ { abilityType = "Ability", name = "Swift Run", effect = "Once per turn, like Pokémon V. Do Fire damage." } ]
+                            , category = Just "pokemon"
+                            , name = Just "Mega ex"
+                            , regulation = Just "I"
+                            , subtypes = [ "ex" ]
+                            , rule = Nothing
                             }
                     in
-                    update (GotCardImage "sv04_001" (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_001" "sv04_001")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "sv4_1", name = "Mega ex" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_1" "Mega ex")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv04_001" expectedData)) (Dict.fromList [ ( "sv04_001", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv4_1" expectedData)) (Dict.fromList [ ( "sv4_1", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards reads the group a card came in as its category, and a Trainer's rule" <|
+                \_ ->
+                    let
+                        replay = Replay.parse "Setup\nSome setup.\n"
+                        json = "{\"cards\":{\"Trainer\":[{\"id\":\"sv6_150\",\"name\":\"Handheld Fan\",\"set\":\"TWM\",\"#\":\"150\",\"image\":\"https://images.pokedata.ovh/en/SV6/150\",\"regulation\":\"H\",\"subtypes\":[\"Tool\"],\"rule\":\"Move an <i>Energy</i>.\"}],\"Energy\":[{\"id\":\"svalt_113\",\"name\":\"Basic {R} Energy\",\"set\":\"SVE\",\"#\":\"2\",\"image\":\"https://images.pokedata.ovh/en/SVE/2\",\"regulation\":\"D\",\"subtypes\":[\"Basic Energy\"]}]}}"
+                    in
+                    update (GotCards [ { id = "sv6_150_ph", name = "Handheld Fan" }, { id = "svalt_113", name = "Basic Fire Energy" } ] (Ok json)) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                        |> Tuple.first
+                        |> (\model ->
+                                case model of
+                                    Loaded _ _ _ _ _ cache _ ->
+                                        { toolCategory = Dict.get "sv6_150_ph" cache |> Maybe.andThen .category
+                                        , toolRule = Dict.get "sv6_150_ph" cache |> Maybe.andThen .rule
+                                        , energyCategory = Dict.get "svalt_113" cache |> Maybe.andThen .category
+                                        , energyName = Dict.get "svalt_113" cache |> Maybe.andThen .name
+                                        }
+
+                                    _ ->
+                                        { toolCategory = Nothing, toolRule = Nothing, energyCategory = Nothing, energyName = Nothing }
+                           )
+                        |> Expect.equal { toolCategory = Just "trainer", toolRule = Just "Move an Energy.", energyCategory = Just "energy", energyName = Just "Basic Fire Energy" }
             ]
         , describe "card image cache"
             [ test "CardClicked uses cache hit and shows card immediately" <|
@@ -525,17 +630,17 @@ suite =
                     update NextSection (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Loaded "url" replay 1 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage success adds to cache without removing other entries" <|
+            , test "GotCards success adds to cache without removing other entries" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
 
                         existingUrl =
-                            "https://assets.tcgdex.net/en/sv/sv04/160"
+                            "https://images.pokedata.ovh/en/SV4/160"
 
                         newUrl =
-                            "https://assets.tcgdex.net/en/swsh/swsh1/1"
+                            "https://images.pokedata.ovh/en/SSH/1"
 
                         priorCache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage existingUrl ) ]
@@ -543,22 +648,19 @@ suite =
                         expectedCache =
                             Dict.fromList
                                 [ ( "sv04_160", cardDataWithImage existingUrl )
-                                , ( "swsh1-1", cardDataWithImage newUrl )
+                                , ( "swsh1_1", pokemonCardData "Celebi V" newUrl )
                                 ]
-
-                        json =
-                            "{\"id\":\"swsh1-1\",\"image\":\"" ++ newUrl ++ "\"}"
                     in
-                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1-1" "swsh1-1")) priorCache { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" newUrl))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) priorCache { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1-1" (cardDataWithImage newUrl))) expectedCache { flipOpponent = True, debug = False, choices = Dict.empty })
-            , test "GotCardImage network error does not populate the cache" <|
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" newUrl))) expectedCache { flipOpponent = True, debug = False, choices = Dict.empty })
+            , test "GotCards network error does not populate the cache" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotCardImage "sv04_160" (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
+                    update (GotCards [ { id = "sv04_160", name = "sv04_160" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
             , test "cache hit fires no HTTP command" <|
@@ -2039,13 +2141,13 @@ suite =
                         ctx =
                             { flipOpponent = True, debug = False, choices = Dict.empty }
 
-                        json =
-                            "{\"id\":\"swsh1-1\",\"image\":\"https://assets.tcgdex.net/en/swsh/swsh1/1\"}"
+                        url =
+                            "https://images.pokedata.ovh/en/SSH/1"
                     in
-                    update (GotCardImage "swsh1-1" (Ok json)) (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (FetchingCard "swsh1-1" "Foo")))) Dict.empty ctx)
+                    update (GotCards [ { id = "swsh1_1", name = "Foo" } ] (Ok (pokemonJson "SSH" "1" "Foo" url))) (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (FetchingCard "swsh1_1" "Foo")))) Dict.empty ctx)
                         |> Tuple.first
                         |> Expect.equal
-                            (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (ShowingCard "swsh1-1" (cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1"))))) (Dict.fromList [ ( "swsh1-1", cardDataWithImage "https://assets.tcgdex.net/en/swsh/swsh1/1" ) ]) ctx)
+                            (Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (ShowingCard "swsh1_1" (pokemonCardData "Foo" url))))) (Dict.fromList [ ( "swsh1_1", pokemonCardData "Foo" url ) ]) ctx)
             ]
         , describe "prize cards"
             [ test "a prize taken by the recorder is recorded face up from the following hand lines" <|
@@ -2141,7 +2243,7 @@ suite =
                 \_ ->
                     let
                         withCategory cat =
-                            Dict.fromList [ ( "x_1", { imageUrl = Nothing, attacks = [], abilities = [], category = Just cat, name = Nothing } ) ]
+                            Dict.fromList [ ( "x_1", { imageUrl = Nothing, attacks = [], abilities = [], category = Just cat, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing } ) ]
 
                         card =
                             { id = "x_1", name = "Energy Recycler" }

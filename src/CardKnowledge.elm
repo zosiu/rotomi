@@ -263,6 +263,11 @@ entries =
       , rule = EvolvesFromDeck
       , note = "The Pokémon this is attached to can use the attack Evolution: choose up to 2 of your Benched Pokémon and search your deck for a card that evolves from each, putting it onto it to evolve it."
       }
+    , { name = "Wally's Compassion"
+      , appearsAs = PlayedTrainer "Wally's Compassion"
+      , rule = ReturnsFromBoardToHand
+      , note = "Heal all damage from 1 of your Mega Evolution Pokémon ex. If you healed any damage in this way, put all Energy attached to that Pokémon into your hand."
+      }
     , { name = "Wondrous Patch"
       , appearsAs = PlayedTrainer "Wondrous Patch"
       , rule = AttachesFromDiscard

@@ -1214,6 +1214,21 @@ suite =
                         |> Maybe.map (\g -> List.length g.choicePoints)
                         |> Expect.equal (Just 0)
             ]
+        , describe "Wally's Compassion"
+            [ test "the Energy it puts into the hand comes off the healed Pokémon, not the discard pile" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                        , TopLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo in the Active Spot."
+                        , TopLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo in the Active Spot."
+                        , TopLine "A played (me1_186) Wally's Compassion."
+                        , DetailLine "A's (aaa_1) Foo healed 210 damage."
+                        , DetailLine "A moved A's 2 cards to their hand."
+                        , BulletLine "(mee_1) Basic Fire Energy, (mee_1) Basic Fire Energy"
+                        ]
+                        |> Maybe.map (\g -> List.map (\m -> ( m.from, m.to, List.length m.cards )) (List.filter (\m -> m.to == ZHand) g.moves))
+                        |> Expect.equal (Just [ ( ZActive, ZHand, 1 ), ( ZActive, ZHand, 1 ) ])
+            ]
         , describe "Delightful Kiss"
             [ test "both energy go to the same Pokémon: one choice, the second attach follows the first" <|
                 \_ ->

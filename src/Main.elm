@@ -6,6 +6,7 @@ import Browser.Events
 import Dict exposing (Dict)
 import Set exposing (Set)
 import CardKnowledge
+import CardSource
 import Enrich
 import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances, preEvolutions)
 import Instances
@@ -93,6 +94,9 @@ type alias CardData =
     , abilities : List CardAbility
     , category : Maybe String
     , name : Maybe String
+    , regulation : Maybe String
+    , subtypes : List String
+    , rule : Maybe String
     }
 
 
@@ -367,7 +371,8 @@ type Msg
     | PileCardClicked String String
     | MoveClicked String String
     | DamageClicked DamageInfo
-    | GotCardImage String (Result Http.Error String)
+    | GotCards (List Action.CardRef) (Result Http.Error String)
+    | GotFallbackCards (List Action.CardRef) (Result Http.Error String)
     | FlipOpponentToggled
     | CloseCard
     | NoOp
@@ -455,7 +460,7 @@ update msg model =
                     , Cmd.batch
                         [ pushUrl { url = url, index = 0, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                         , scrollToTop
-                        , fetchHandCards replay.players ctx.choices replay 0 0 cache
+                        , Cmd.none
                         ]
                     )
 
@@ -470,7 +475,7 @@ update msg model =
                         , Cmd.batch
                             [ pushUrl { url = url, index = i, groupIndex = g - 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players ctx.choices replay i (g - 1) cache
+                            , Cmd.none
                             ]
                         )
 
@@ -492,7 +497,7 @@ update msg model =
                         , Cmd.batch
                             [ pushUrl { url = url, index = newI, groupIndex = newG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players ctx.choices replay newI newG cache
+                            , Cmd.none
                             ]
                         )
 
@@ -520,7 +525,7 @@ update msg model =
                         , Cmd.batch
                             [ pushUrl { url = url, index = i, groupIndex = g + 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players ctx.choices replay i (g + 1) cache
+                            , Cmd.none
                             ]
                         )
 
@@ -529,7 +534,7 @@ update msg model =
                         , Cmd.batch
                             [ pushUrl { url = url, index = i + 1, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                             , scrollToTop
-                            , fetchHandCards replay.players ctx.choices replay (i + 1) 0 cache
+                            , Cmd.none
                             ]
                         )
 
@@ -559,7 +564,7 @@ update msg model =
                     , Cmd.batch
                         [ pushUrl { url = url, index = lastI, groupIndex = lastG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                         , scrollToTop
-                        , fetchHandCards replay.players ctx.choices replay lastI lastG cache
+                        , Cmd.none
                         ]
                     )
 
@@ -610,21 +615,18 @@ update msg model =
         CardClicked id fallbackName ->
             case model of
                 Loaded url replay i g _ cache ctx ->
-                    case Dict.get id cache |> Maybe.andThen (\d -> if basicEnergyCardData fallbackName == Nothing then Just d else basicEnergyCardData fallbackName) of
+                    case Dict.get id cache of
                         Just cardData ->
                             ( Loaded url replay i g (Just (ShowingCard id cardData)) cache ctx, Cmd.none )
 
                         Nothing ->
-                            case ( basicEnergyCardData fallbackName, cardApiUrl id ) of
+                            case ( basicEnergyCardData fallbackName, CardSource.lookupFor { id = id, name = fallbackName } ) of
                                 ( Just energy, _ ) ->
                                     ( Loaded url replay i g (Just (ShowingCard id energy)) cache ctx, Cmd.none )
 
-                                ( Nothing, Just apiUrl ) ->
+                                ( Nothing, Just _ ) ->
                                     ( Loaded url replay i g (Just (FetchingCard id fallbackName)) cache ctx
-                                    , Http.get
-                                        { url = apiUrl
-                                        , expect = Http.expectString (GotCardImage id)
-                                        }
+                                    , fetchCards [ { id = id, name = fallbackName } ]
                                     )
 
                                 ( Nothing, Nothing ) ->
@@ -718,7 +720,7 @@ update msg model =
                     , Cmd.batch
                         [ pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
                         , scrollToTop
-                        , fetchHandCards replay.players ctx.choices replay i g cache
+                        , Cmd.none
                         ]
                     )
 
@@ -766,18 +768,17 @@ update msg model =
                         open inner cmd =
                             ( Loaded url replay i g (Just (ShowingPile kind player (Just inner))) cache ctx, cmd )
                     in
-                    case Dict.get id cache |> Maybe.andThen (\d -> if basicEnergyCardData fallbackName == Nothing then Just d else basicEnergyCardData fallbackName) of
+                    case Dict.get id cache of
                         Just cardData ->
                             open (ShowingCard id cardData) Cmd.none
 
                         Nothing ->
-                            case ( basicEnergyCardData fallbackName, cardApiUrl id ) of
+                            case ( basicEnergyCardData fallbackName, CardSource.lookupFor { id = id, name = fallbackName } ) of
                                 ( Just energy, _ ) ->
                                     open (ShowingCard id energy) Cmd.none
 
-                                ( Nothing, Just apiUrl ) ->
-                                    open (FetchingCard id fallbackName)
-                                        (Http.get { url = apiUrl, expect = Http.expectString (GotCardImage id) })
+                                ( Nothing, Just _ ) ->
+                                    open (FetchingCard id fallbackName) (fetchCards [ { id = id, name = fallbackName } ])
 
                                 ( Nothing, Nothing ) ->
                                     open (CardNotFound id) Cmd.none
@@ -793,10 +794,10 @@ update msg model =
                             ( Loaded url replay i g (Just (ShowingMove cardData moveName)) cache ctx, Cmd.none )
 
                         Nothing ->
-                            case cardApiUrl cardId of
-                                Just apiUrl ->
+                            case CardSource.lookupFor { id = cardId, name = cardId } of
+                                Just _ ->
                                     ( Loaded url replay i g (Just (FetchingMove cardId moveName)) cache ctx
-                                    , Http.get { url = apiUrl, expect = Http.expectString (GotCardImage cardId) }
+                                    , fetchCards [ { id = cardId, name = cardId } ]
                                     )
 
                                 Nothing ->
@@ -813,98 +814,81 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        GotCardImage id result ->
+        GotCards refs result ->
+            case model of
+                Loaded url replay i g outerPopup cache ctx ->
+                    case result of
+                        Ok body ->
+                            let
+                                answer =
+                                    CardSource.decodeResponse body |> Maybe.withDefault { cards = [], errors = [] }
+
+                                byKey =
+                                    answer.cards |> List.map (\c -> ( c.key, c )) |> Dict.fromList
+
+                                found =
+                                    refs
+                                        |> List.filterMap
+                                            (\ref ->
+                                                CardSource.lookupFor ref
+                                                    |> Maybe.andThen (\lookup -> Dict.get lookup.key byKey)
+                                                    |> Maybe.map (\c -> ( ref.id, withExactImage ref (apiCardToCardData c) ))
+                                            )
+
+                                newCache =
+                                    List.foldl (\( id, data ) acc -> Dict.insert id data acc) cache found
+
+                                unresolved =
+                                    refs |> List.filter (\ref -> not (Dict.member ref.id newCache))
+                            in
+                            ( Loaded url replay i g (resolveCardPopup newCache (List.map .id unresolved) outerPopup) newCache ctx
+                            , fetchFallbackCards unresolved
+                            )
+
+                        Err _ ->
+                            ( Loaded url replay i g (resolveCardPopup cache [] outerPopup) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotFallbackCards refs result ->
             case model of
                 Loaded url replay i g outerPopup cache ctx ->
                     let
-                        -- A card popup opened from the discard modal lives inside it.
-                        ( currentPopup, rewrap ) =
-                            case outerPopup of
-                                Just (ShowingPile kind player inner) ->
-                                    ( inner, \x -> Just (ShowingPile kind player x) )
-
-                                _ ->
-                                    ( outerPopup, identity )
-
-                        -- True only when the user explicitly requested this card
-                        -- (by clicking a pill / card thumbnail), so we should open a popup.
-                        -- Background hand-prefetch requests must NOT disturb the popup state.
-                        isUserFetch =
-                            case currentPopup of
-                                Just (FetchingCard fetchId _) ->
-                                    fetchId == id
-
-                                Just (FetchingMove _ _) ->
-                                    True
-
-                                _ ->
-                                    False
-
-                        -- The API doesn't have the card (a Basic Energy from a set it
-                        -- lacks, say): a known energy still gets its fallback picture.
-                        notFound =
-                            case currentPopup of
-                                Just (FetchingCard fetchId name) ->
-                                    case ( fetchId == id, basicEnergyCardData name ) of
-                                        ( True, Just energy ) ->
-                                            ( Just (ShowingCard id energy), Dict.insert id energy cache )
-
-                                        _ ->
-                                            ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
-
-                                _ ->
-                                    ( if isUserFetch then Just (CardNotFound id) else currentPopup, cache )
-
-                        ( nextPopup, newCache ) =
+                        cards =
                             case result of
                                 Ok body ->
-                                    case decodeCardData body of
-                                        Just cardData ->
-                                            let
-                                                resolvedData =
-                                                    case cardData.imageUrl of
-                                                        Just _ ->
-                                                            cardData
-
-                                                        Nothing ->
-                                                            case Decode.decodeString (Decode.field "name" Decode.string) body of
-                                                                Ok apiName ->
-                                                                    case basicEnergyImageUrl apiName of
-                                                                        Just fallbackUrl ->
-                                                                            { cardData | imageUrl = Just fallbackUrl }
-
-                                                                        Nothing ->
-                                                                            cardData
-
-                                                                Err _ ->
-                                                                    cardData
-
-                                                popup =
-                                                    if isUserFetch then
-                                                        case currentPopup of
-                                                            Just (FetchingMove _ moveName) ->
-                                                                Just (ShowingMove resolvedData moveName)
-
-                                                            _ ->
-                                                                case resolvedData.imageUrl of
-                                                                    Just _ ->
-                                                                        Just (ShowingCard id resolvedData)
-
-                                                                    Nothing ->
-                                                                        Just (CardNotFound id)
-
-                                                    else
-                                                        currentPopup
-                                            in
-                                            ( popup, Dict.insert id resolvedData cache )
-
-                                        Nothing ->
-                                            notFound
+                                    CardSource.decodeResponse body |> Maybe.map .cards |> Maybe.withDefault []
 
                                 Err _ ->
-                                    notFound
+                                    []
+
+                        byKey =
+                            cards |> List.map (\c -> ( c.key, c )) |> Dict.fromList
+
+                        byName =
+                            cards |> List.map (\c -> ( CardSource.nameKey c.name, c )) |> Dict.fromList
+
+                        found =
+                            refs
+                                |> List.filterMap
+                                    (\ref ->
+                                        (case CardSource.energyLookup ref of
+                                            Just lookup ->
+                                                Dict.get lookup.key byKey
+
+                                            Nothing ->
+                                                Dict.get (CardSource.nameKey ref.name) byName
+                                        )
+                                            |> Maybe.map (\c -> withExactImage ref (apiCardToCardData c))
+                                            |> orElseMaybe (imageOnlyCardData ref)
+                                            |> Maybe.map (\data -> ( ref.id, data ))
+                                    )
+
+                        newCache =
+                            List.foldl (\( id, data ) acc -> Dict.insert id data acc) cache found
                     in
-                    ( Loaded url replay i g (rewrap nextPopup) newCache ctx, Cmd.none )
+                    ( Loaded url replay i g (resolveCardPopup newCache [] outerPopup) newCache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -969,12 +953,7 @@ fetchMissingCards : Dict String CardData -> List Action.CardRef -> Cmd Msg
 fetchMissingCards cache cards =
     cards
         |> List.filter (\c -> not (Dict.member c.id cache))
-        |> List.filterMap
-            (\c ->
-                cardApiUrl c.id
-                    |> Maybe.map (\apiUrl -> Http.get { url = apiUrl, expect = Http.expectString (GotCardImage c.id) })
-            )
-        |> Cmd.batch
+        |> fetchCards
 
 
 scrollToBottom : Cmd Msg
@@ -1015,7 +994,7 @@ loadReplay url requestedIndex requestedGroupIndex ctx content =
         ( Loaded url replay index groupIndex Nothing Dict.empty ctx
         , Cmd.batch
             [ pushUrl { url = url, index = index, groupIndex = groupIndex, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
-            , fetchHandCards replay.players ctx.choices replay index groupIndex Dict.empty
+            , fetchCards (cardRefsInContent content)
             , fetchSidecarChoices url
             ]
         )
@@ -1035,116 +1014,131 @@ fetchSidecarChoices url =
         Cmd.none
 
 
-{-| Issue HTTP fetches for any known hand cards that are not yet in the cache.
-Safe to call on every navigation — already-cached cards are skipped.
--}
-fetchHandCards : Maybe Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> Dict String CardData -> Cmd Msg
-fetchHandCards maybePlayers choices replay si gi cache =
-    case maybePlayers of
-        Nothing ->
-            Cmd.none
+cardEndpoint : String
+cardEndpoint =
+    "https://pokedata.ovh/decklist/"
 
-        Just players ->
-            let
-                groups =
-                    collectAndCorrectGroups players choices replay si gi
 
-                hand =
-                    computeHand players groups
+{-| Ask the card API for these cards, all in one request. Cards whose id cannot be
+turned into a set and number are left out. -}
+fetchCards : List Action.CardRef -> Cmd Msg
+fetchCards refs =
+    let
+        lines =
+            refs
+                |> List.filterMap CardSource.lookupFor
+                |> List.map .line
+                |> uniqueStrings
+    in
+    if List.isEmpty lines then
+        Cmd.none
 
-                handRefs =
-                    List.filterMap identity hand.red ++ List.filterMap identity hand.blue
+    else
+        Http.post
+            { url = cardEndpoint
+            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody lines)
+            , expect = Http.expectString (GotCards refs)
+            }
 
-                instances =
-                    computeInstances players groups
 
-                bench =
-                    benchStateOf players instances
-
-                activeSpots =
-                    activeStateOf players instances
-
-                benchRefs =
-                    bench.red ++ bench.blue
-
-                activeRefs =
-                    List.filterMap identity [ activeSpots.red, activeSpots.blue ]
-
-                stadiumRef =
-                    computeStadium players groups
-                        |> Maybe.map stadiumCards
-                        |> Maybe.withDefault []
-
-                attachmentRefs =
-                    computeAttachments players groups
-                        |> List.concatMap .items
-
-                discard =
-                    computeDiscard players groups
-
-                discardRefs =
-                    discard.red ++ discard.blue
-
-                prizes =
-                    computePrizeCards players groups
-
-                prizeRefs =
-                    List.filterMap identity (prizes.red ++ prizes.blue)
-
-                -- Also fetch the played card + all known panel cards so images load without a click
-                playRefs =
-                    currentGroupFrom replay si gi groups
-                        |> Maybe.andThen (currentPlayFromGroup players)
-                        |> Maybe.map
-                            (\play ->
-                                let
-                                    allCards pc =
-                                        List.filterMap identity pc.discarded
-                                            ++ List.filterMap identity pc.shuffled
-                                            ++ List.filterMap identity pc.drawn
-                                            ++ List.filterMap identity pc.benched
-                                in
-                                (case play.card of
-                                    Just c ->
-                                        [ c ]
-
-                                    Nothing ->
-                                        []
-                                )
-                                    ++ allCards play.red
-                                    ++ allCards play.blue
-                            )
-                        |> Maybe.withDefault []
-
-                -- Unique IDs not already in cache
-                knownIds =
-                    (handRefs ++ benchRefs ++ activeRefs ++ stadiumRef ++ attachmentRefs ++ discardRefs ++ prizeRefs ++ playRefs)
-                        |> List.map .id
-                        |> List.foldl
-                            (\id acc ->
-                                if List.member id acc then
-                                    acc
-
-                                else
-                                    id :: acc
-                            )
-                            []
-                        |> List.filter (\id -> not (Dict.member id cache))
-            in
-            Cmd.batch
-                (List.filterMap
-                    (\id ->
-                        cardApiUrl id
-                            |> Maybe.map
-                                (\apiUrl ->
-                                    Http.get
-                                        { url = apiUrl
-                                        , expect = Http.expectString (GotCardImage id)
-                                        }
-                                )
+{-| The cards the first request could not place: a basic Energy is asked for by
+its type, anything else by name alone. -}
+fetchFallbackCards : List Action.CardRef -> Cmd Msg
+fetchFallbackCards refs =
+    let
+        lines =
+            refs
+                |> List.map
+                    (\ref ->
+                        CardSource.energyLookup ref
+                            |> Maybe.withDefault (CardSource.nameLookup ref)
+                            |> .line
                     )
-                    knownIds
-                )
+                |> uniqueStrings
+    in
+    if List.isEmpty lines then
+        Cmd.none
+
+    else
+        Http.post
+            { url = cardEndpoint
+            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody lines)
+            , expect = Http.expectString (GotFallbackCards refs)
+            }
+
+
+uniqueStrings : List String -> List String
+uniqueStrings =
+    List.foldl (\x acc -> if List.member x acc then acc else acc ++ [ x ]) []
+
+
+{-| Every card the replay mentions, once each (by id): the text has them as
+"(sv8-5_71_sph) Dreepy". -}
+cardRefsInContent : String -> List Action.CardRef
+cardRefsInContent content =
+    content
+        |> String.split "("
+        |> List.drop 1
+        |> List.filterMap (\segment -> Action.parseCardRef ("(" ++ segment))
+        |> List.foldl
+            (\card ( seen, acc ) ->
+                if List.member card.id seen then
+                    ( seen, acc )
+
+                else
+                    ( card.id :: seen, acc ++ [ card ] )
+            )
+            ( [], [] )
+        |> Tuple.second
+
+
+{-| What an answer does to the popup waiting for a card: show it, or give up if
+it is not coming (`waiting` are the ids still being tried with a fallback). -}
+resolveCardPopup : Dict String CardData -> List String -> Maybe CardPopup -> Maybe CardPopup
+resolveCardPopup cache waiting popup =
+    let
+        resolve inner =
+            case inner of
+                FetchingCard id _ ->
+                    case Dict.get id cache of
+                        Just data ->
+                            if data.imageUrl == Nothing then
+                                CardNotFound id
+
+                            else
+                                ShowingCard id data
+
+                        Nothing ->
+                            if List.member id waiting then
+                                inner
+
+                            else
+                                CardNotFound id
+
+                FetchingMove id move ->
+                    case Dict.get id cache of
+                        Just data ->
+                            ShowingMove data move
+
+                        Nothing ->
+                            if List.member id waiting then
+                                inner
+
+                            else
+                                CardNotFound id
+
+                _ ->
+                    inner
+    in
+    case popup of
+        Just (ShowingPile kind player (Just inner)) ->
+            Just (ShowingPile kind player (Just (resolve inner)))
+
+        Just other ->
+            Just (resolve other)
+
+        Nothing ->
+            Nothing
 
 
 proxyUrl : String -> String
@@ -1207,152 +1201,12 @@ fetchTrainingCourtLog uuid idx gIdx flip =
         }
 
 
-{-| Build the TCGdex set-card API URL for a replay card ID like "sv4_160_ph".
-Returns Nothing if the ID has no underscore (can't be split into set + local ID).
--}
-cardApiUrl : String -> Maybe String
-cardApiUrl id =
-    case String.split "_" id of
-        setCode :: localId :: _ ->
-            Just
-                ("https://api.tcgdex.net/v2/en/sets/"
-                    ++ replaySetIdToTcgDex setCode
-                    ++ "/"
-                    ++ localId
-                )
-
-        _ ->
-            Nothing
-
-
-{-| Convert a replay set code to the TCGdex set ID.
-
-Replay format uses hyphens for fractional sets and no leading zeros:
-  sv4, sv4-5, me1, swsh12-5
-TCGdex format uses dots and leading zeros for sv/me series:
-  sv04, sv04.5, me01, swsh12.5
--}
-replaySetIdToTcgDex : String -> String
-replaySetIdToTcgDex code =
-    case code of
-        "mebsp" ->
-            "mep"
-
-        "svbsp" ->
-            "svp"
-
-        "zsv10-5" ->
-            "sv10.5b"
-
-        "rsv10-5" ->
-            "sv10.5w"
-
-        _ ->
-            code
-                |> dotifyFractional
-                |> zeroPadSetPrefix
-
-
-dotifyFractional : String -> String
-dotifyFractional s =
-    case String.split "-5" s of
-        [ prefix, suffix ] ->
-            prefix ++ ".5" ++ suffix
-
-        _ ->
-            s
-
-
-zeroPadSetPrefix : String -> String
-zeroPadSetPrefix s =
-    if String.startsWith "sv" s then
-        zeroPadAfterPrefix "sv" s
-
-    else if String.startsWith "me" s then
-        zeroPadAfterPrefix "me" s
-
-    else
-        s
-
-
-zeroPadAfterPrefix : String -> String -> String
-zeroPadAfterPrefix prefix s =
-    let
-        rest =
-            String.dropLeft (String.length prefix) s
-    in
-    case String.toList rest of
-        [] ->
-            s
-
-        [ d ] ->
-            if Char.isDigit d then
-                prefix ++ "0" ++ rest
-
-            else
-                s
-
-        d :: next :: _ ->
-            if Char.isDigit d && not (Char.isDigit next) then
-                prefix ++ "0" ++ rest
-
-            else
-                s
-
-
-{-| The picture at a quality ("low" or "high") for a stored image base. TCGdex
-bases take a quality suffix; the full image URLs of the fallbacks do not. -}
-imageAt : String -> String -> String
-imageAt quality base =
-    if String.startsWith "https://assets.tcgdex.net/" base then
-        base ++ "/" ++ quality ++ ".webp"
-
-    else
-        base
-
-
-{-| Fallback images for Basic Energy cards that exist in TCGdex but have no
-image field in their API response (full image URLs, not TCGdex bases).  The lookup strips an optional
-"Basic " prefix so it works whether the API returns "Grass Energy" or
-"Basic Grass Energy".
--}
+{-| The picture of a basic Energy by its type, shown until (or if) the card API
+has a picture for the exact card. The eight basics are SVE 1 to 8. -}
 basicEnergyImageUrl : String -> Maybe String
-basicEnergyImageUrl apiName =
-    let
-        key =
-            if String.startsWith "Basic " apiName then
-                String.dropLeft 6 apiName
-
-            else
-                apiName
-    in
-    case key of
-        "Grass Energy" ->
-            Just "energy/uen23-1.png"
-
-        "Water Energy" ->
-            Just "energy/uen23-3.png"
-
-        "Fire Energy" ->
-            Just "energy/uen23-2.png"
-
-        "Lightning Energy" ->
-            Just "energy/uen23-4.png"
-
-        "Fighting Energy" ->
-            Just "energy/uen23-6.png"
-
-        "Psychic Energy" ->
-            Just "energy/uen23-5.png"
-
-        "Darkness Energy" ->
-            Just "energy/uen23-7.png"
-
-        "Metal Energy" ->
-            Just "energy/uen23-8.png"
-
-        _ ->
-            Nothing
+basicEnergyImageUrl name =
+    CardSource.energyTypeNumber name
+        |> Maybe.map (\n -> "https://images.pokedata.ovh/en/SVE/" ++ String.fromInt n)
 
 
 basicEnergyColor : String -> Maybe String
@@ -1404,47 +1258,52 @@ abbreviateCardName name =
         |> String.toUpper
 
 
-decodeCardData : String -> Maybe CardData
-decodeCardData body =
-    let
-        attackDecoder =
-            Decode.map4 CardAttack
-                (Decode.field "name" Decode.string)
-                (Decode.oneOf
-                    [ Decode.field "cost" (Decode.list Decode.string)
-                    , Decode.succeed []
-                    ])
-                (Decode.oneOf
-                    [ Decode.field "damage" Decode.int |> Decode.map String.fromInt
-                    , Decode.field "damage" Decode.string
-                    , Decode.succeed ""
-                    ])
-                (Decode.oneOf
-                    [ Decode.field "effect" Decode.string
-                    , Decode.succeed ""
-                    ])
+{-| An alternate print the card API cannot describe by its own id shows the exact
+picture the image server has for it, whatever card the data came from. -}
+withExactImage : Action.CardRef -> CardData -> CardData
+withExactImage ref data =
+    case CardSource.exactImageFor ref of
+        Just url ->
+            { data | imageUrl = Just url }
 
-        abilityDecoder =
-            Decode.map3 CardAbility
-                (Decode.field "type" Decode.string)
-                (Decode.field "name" Decode.string)
-                (Decode.field "effect" Decode.string)
+        Nothing ->
+            data
 
-        cardDecoder =
-            Decode.map5 CardData
-                (Decode.maybe (Decode.field "image" Decode.string))
-                (Decode.oneOf
-                    [ Decode.field "attacks" (Decode.list attackDecoder)
-                    , Decode.succeed []
-                    ])
-                (Decode.oneOf
-                    [ Decode.field "abilities" (Decode.list abilityDecoder)
-                    , Decode.succeed []
-                    ])
-                (Decode.maybe (Decode.field "category" Decode.string))
-                (Decode.maybe (Decode.field "name" Decode.string))
-    in
-    Decode.decodeString cardDecoder body |> Result.toMaybe
+
+{-| When even the fallbacks found no data, an alternate print still has its
+picture: a card with just that and its name. -}
+imageOnlyCardData : Action.CardRef -> Maybe CardData
+imageOnlyCardData ref =
+    CardSource.exactImageFor ref
+        |> Maybe.map
+            (\url ->
+                { imageUrl = Just url
+                , attacks = []
+                , abilities = []
+                , category = Nothing
+                , name = Just ref.name
+                , regulation = Nothing
+                , subtypes = []
+                , rule = Nothing
+                }
+            )
+
+
+apiCardToCardData : CardSource.ApiCard -> CardData
+apiCardToCardData card =
+    { imageUrl = Just card.image
+    , attacks =
+        card.attacks
+            |> List.map (\a -> { name = a.name, cost = a.cost, damage = a.damage, effect = a.text })
+    , abilities =
+        card.abilities
+            |> List.map (\a -> { abilityType = "Ability", name = a.name, effect = a.text })
+    , category = Just card.category
+    , name = Just card.name
+    , regulation = card.regulation
+    , subtypes = card.subtypes
+    , rule = card.rule
+    }
 
 
 httpErrorToString : Http.Error -> String
@@ -3679,13 +3538,10 @@ re-use line). This is the single point of truth for card→image resolution.
 -}
 cachedImageUrl : Dict String CardData -> Action.CardRef -> Maybe String
 cachedImageUrl cache card =
-    -- Basic Energies always show the same picture, whatever the id says.
-    case basicEnergyImageUrl card.name of
-        Just url ->
-            Just url
-
-        Nothing ->
-            cachedImageUrlFor cache card
+    -- The card's own picture; until it arrives, a basic Energy shows the picture of
+    -- its type.
+    cachedImageUrlFor cache card
+        |> orElseMaybe (basicEnergyImageUrl card.name)
 
 
 cachedImageUrlFor : Dict String CardData -> Action.CardRef -> Maybe String
@@ -3717,8 +3573,11 @@ basicEnergyCardData name =
                 { imageUrl = Just u
                 , attacks = []
                 , abilities = []
-                , category = Just "Energy"
+                , category = Just "energy"
                 , name = Just name
+                , regulation = Nothing
+                , subtypes = [ "Basic Energy" ]
+                , rule = Nothing
                 }
             )
 
@@ -3731,7 +3590,6 @@ handCardImage cache maybeCard =
 
         Just card ->
             cachedImageUrl cache card
-                |> Maybe.map (imageAt "low")
 
 
 viewHandCard : Bool -> String -> (Maybe Action.CardRef -> Maybe String) -> Maybe Action.CardRef -> Html Msg
@@ -3920,7 +3778,7 @@ isEnergyAttachment cache item =
         Just cardData ->
             case cardData.category of
                 Just cat ->
-                    cat == "Energy"
+                    String.toLower cat == "energy"
 
                 Nothing ->
                     String.contains "energy" (String.toLower item.name)
@@ -3934,7 +3792,6 @@ viewAttachmentCircle cache item =
     let
         maybeUrl =
             cachedImageUrl cache item
-                |> Maybe.map (imageAt "high")
 
         isBasicEnergy =
             basicEnergyImageUrl item.name /= Nothing
@@ -4001,7 +3858,6 @@ viewAttachmentRect cache item =
     let
         maybeUrl =
             cachedImageUrl cache item
-                |> Maybe.map (imageAt "high")
     in
     div
         [ style "width" "34px"
@@ -4049,7 +3905,6 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
     let
         maybeUrl =
             cachedImageUrl cache card
-                |> Maybe.map (imageAt "high")
 
         -- Special conditions are shown as tokens (see statusTokens), never by
         -- turning the card; the only rotation is the opponent's viewing flip.
@@ -4570,7 +4425,6 @@ viewKnownCardThumb upsideDown cache card =
     let
         maybeUrl =
             cachedImageUrl cache card
-                |> Maybe.map (imageAt "low")
 
         baseStyles =
             [ style "width" cardW
@@ -6297,7 +6151,7 @@ viewPrizesModal cache playerName taken remaining =
                             [ style "width" "100%"
                             , style "height" "100%"
                             , style "border-radius" "5px"
-                            , style "background-image" ("url('" ++ imageAt "low" u ++ "')")
+                            , style "background-image" ("url('" ++ u ++ "')")
                             , style "background-size" "cover"
                             , style "background-position" "center"
                             , style "background-color" "#e2e8f0"
@@ -6451,7 +6305,7 @@ viewDiscardModal cache playerName cards =
                     Just u ->
                         div
                             (tileStyles
-                                ++ [ style "background-image" ("url('" ++ imageAt "low" u ++ "')")
+                                ++ [ style "background-image" ("url('" ++ u ++ "')")
                                    , style "background-size" "cover"
                                    , style "background-position" "center"
                                    , style "background-color" "#e2e8f0"
@@ -6568,7 +6422,7 @@ viewStackGallery cache cards index =
             case selected |> Maybe.andThen (cachedImageUrl cache) of
                 Just url ->
                     img
-                        [ src (imageAt "high" url)
+                        [ src (url)
                         , style "max-height" "62vh"
                         , style "max-width" "90vw"
                         , style "border-radius" "8px"
@@ -6653,7 +6507,7 @@ viewStackGallery cache cards index =
                     , style "background-image"
                         (case cachedImageUrl cache card of
                             Just url ->
-                                "url('" ++ imageAt "high" url ++ "')"
+                                "url('" ++ url ++ "')"
 
                             Nothing ->
                                 "none"
@@ -6754,7 +6608,7 @@ viewCardPopup cache popup =
                 case cardData.imageUrl of
                     Just imageUrl ->
                         img
-                            [ src (imageAt "high" imageUrl)
+                            [ src (imageUrl)
                             , style "max-height" "80vh"
                             , style "max-width" "90vw"
                             , style "border-radius" "8px"
@@ -6786,7 +6640,7 @@ viewCardPopup cache popup =
                             case cachedImageUrl cache card of
                                 Just u ->
                                     img
-                                        [ src (imageAt "high" u)
+                                        [ src (u)
                                         , style "max-height" "80vh"
                                         , style "max-width" "45vw"
                                         , style "display" "block"
