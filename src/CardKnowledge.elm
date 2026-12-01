@@ -118,6 +118,11 @@ entries =
       , rule = CountersOnActive
       , note = "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand."
       }
+    , { name = "Blaziken ex"
+      , appearsAs = UsedMove { pokemon = "Blaziken ex", move = "Seething Spirit" }
+      , rule = AttachesFromDiscard
+      , note = "Once during your turn, you may attach a Basic Energy card from your discard pile to 1 of your Pokémon."
+      }
     , { name = "Boomerang Energy"
       , appearsAs = Activated "Boomerang Energy"
       , rule = AttachesFromDiscard

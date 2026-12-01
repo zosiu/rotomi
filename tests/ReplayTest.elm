@@ -14,6 +14,12 @@ suite =
                     |> Debug.toString
                     |> String.contains "\u{2019}"
                     |> Expect.equal False
+        , test "a card list whose bullet arrived as replacement characters is still a bullet line" <|
+            \_ ->
+                Replay.parse "Setup\nA played (aaa_1) Foo to the Bench.\n- 2 cards were discarded from A's (aaa_1) Foo.\n   \u{FFFD}\u{FFFD}\u{FFFD} (bbb_1) Bar, (bbb_2) Baz"
+                    |> Debug.toString
+                    |> String.contains "BulletLine \"(bbb_1) Bar, (bbb_2) Baz\""
+                    |> Expect.equal True
         , test "an unfilled turn header takes the player who acts in it, then alternates" <|
             \_ ->
                 let

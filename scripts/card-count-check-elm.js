@@ -3014,6 +3014,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		rule: $author$project$CardKnowledge$CountersOnActive
 	},
 		{
+		appearsAs: $author$project$CardKnowledge$UsedMove(
+			{move: 'Seething Spirit', pokemon: 'Blaziken ex'}),
+		name: 'Blaziken ex',
+		note: 'Once during your turn, you may attach a Basic Energy card from your discard pile to 1 of your Pokémon.',
+		rule: $author$project$CardKnowledge$AttachesFromDiscard
+	},
+		{
 		appearsAs: $author$project$CardKnowledge$Activated('Boomerang Energy'),
 		name: 'Boomerang Energy',
 		note: 'Discarded by an attack\'s cost, it attaches itself again from the discard pile.',
@@ -14072,7 +14079,11 @@ var $author$project$Replay$parse = function (raw) {
 					$elm$core$List$map,
 					A2($elm$core$String$replace, '\u000D', ''),
 					$elm$core$String$lines(
-						A3($elm$core$String$replace, '\u2019', '\'', raw))))));
+						A3(
+							$elm$core$String$replace,
+							'   \uFFFD\uFFFD\uFFFD',
+							'   •',
+							A3($elm$core$String$replace, '\u2019', '\'', raw)))))));
 	var players = $author$project$Replay$identifyPlayers(sections);
 	return {
 		players: players,

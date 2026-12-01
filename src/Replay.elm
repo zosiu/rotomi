@@ -59,6 +59,9 @@ parse raw =
                 -- ("takeshi516's"), which breaks the Pokémon-reference parsing.
                 -- Normalize here so every consumer of the parser agrees.
                 |> String.replace "\u{2019}" "'"
+                -- Some sources mangle the "•" that starts a card list into three
+                -- replacement characters.
+                |> String.replace "   \u{FFFD}\u{FFFD}\u{FFFD}" "   •"
                 |> String.lines
                 |> List.map (String.replace "\u{000D}" "")
                 |> List.foldl processLine emptyState
