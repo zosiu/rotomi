@@ -776,6 +776,31 @@ choicePointsOf ctx guessed group post lineStates =
         onePokemon =
             has CardKnowledge.AttachesToOnePokemon group
 
+        -- "X took 110 damage" lines as many as there are copies of X in play, all
+        -- for the same amount: every copy is hit exactly once, so which line is
+        -- which copy changes nothing (unless the user already chose).
+        identicalHitsOnAllCopies line info action =
+            case action of
+                TookDamage { pokemon, amount } ->
+                    let
+                        sameHit a =
+                            case a of
+                                TookDamage h ->
+                                    h.pokemon.player == pokemon.player && h.pokemon.card.id == pokemon.card.id && h.amount == amount
+
+                                _ ->
+                                    False
+
+                        hits =
+                            List.length (List.filter (\( _, a, _ ) -> sameHit a) pairs)
+                    in
+                    not (Dict.member ( line, info.role ) ctx.groupChoices)
+                        && copiesInPlay ctx pokemon.player pokemon.card.id >= 2
+                        && hits >= copiesInPlay ctx pokemon.player pokemon.card.id
+
+                _ ->
+                    False
+
         -- An attach to a Pokémon that an earlier line of the group was attached to.
         laterAttachToSame line action =
             case action of
@@ -838,6 +863,7 @@ choicePointsOf ctx guessed group post lineStates =
                     |> List.filter (\info -> not (line > 0 && isOwnDiscard group.action finalAction info))
                     |> List.filter (\_ -> not (newestCopy && isAttach finalAction))
                     |> List.filter (\_ -> not (onePokemon && laterAttachToSame line finalAction))
+                    |> List.filter (\info -> not (identicalHitsOnAllCopies line info finalAction))
                     |> List.filterMap (choicePoint (ctxAfterEarlierLines line) line now post guessAction finalAction)
             )
         |> List.concat
@@ -1113,21 +1139,75 @@ groupSection lines =
     Action.groupLines lines
         |> List.foldl
             (\g acc ->
-                case acc of
-                    prev :: rest ->
-                        case absorb prev g of
-                            Just merged ->
-                                merged :: rest
+                case g.action of
+                    TookPrize _ ->
+                        -- "added to hand" lines that came BEFORE the prize line
+                        let
+                            ( withEarlier, rest ) =
+                                pullEarlierPrizeLines g acc
+                        in
+                        withEarlier :: rest
 
-                            Nothing ->
-                                g :: acc
+                    _ ->
+                        case acc of
+                            prev :: rest ->
+                                case absorb prev g of
+                                    Just merged ->
+                                        merged :: rest
 
-                    [] ->
-                        [ g ]
+                                    Nothing ->
+                                        g :: acc
+
+                            [] ->
+                                [ g ]
             )
             []
         |> List.reverse
         |> gatherLatePrizeCards
+
+
+{-| Some logs put the "added to hand" lines of a prize before its "took N Prize
+cards" line. Take the run of them directly before it (same player, at most the
+number taken) back into the prize group. `acc` is the groups so far, latest first. -}
+pullEarlierPrizeLines : ActionGroup -> List ActionGroup -> ( ActionGroup, List ActionGroup )
+pullEarlierPrizeLines prize acc =
+    case prize.action of
+        TookPrize { player, count } ->
+            let
+                isEarlierLine g =
+                    case g.action of
+                        CardAddedToHand a ->
+                            a.player == player && List.isEmpty g.details
+
+                        _ ->
+                            False
+
+                taken =
+                    acc |> List.take count |> takeWhileList isEarlierLine
+
+                asDetail g =
+                    { raw = g.raw, action = g.action, bullets = [] }
+            in
+            ( { prize | details = List.map asDetail (List.reverse taken) ++ prize.details }
+            , List.drop (List.length taken) acc
+            )
+
+        _ ->
+            ( prize, acc )
+
+
+takeWhileList : (a -> Bool) -> List a -> List a
+takeWhileList pred list =
+    case list of
+        x :: rest ->
+            if pred x then
+                x :: takeWhileList pred rest
+
+            else
+                []
+
+        [] ->
+            []
 
 
 {-| A prize taken ("took 3 Prize cards") is sometimes followed, after other
@@ -1227,15 +1307,6 @@ absorb prev g =
         ( PlayedStadium a, PlayedStadium b ) ->
             if CardKnowledge.isPairedStadium a.card.name && a.card.name == b.card.name && a.player == b.player && List.isEmpty prev.details then
                 Just { prev | details = { raw = g.raw, action = g.action, bullets = [] } :: g.details }
-
-            else
-                Nothing
-
-        -- Some logs put the first "added to hand" line before the "took N Prize cards"
-        -- line it belongs to.
-        ( CardAddedToHand a, TookPrize b ) ->
-            if a.player == b.player && List.isEmpty prev.details then
-                Just { g | details = { raw = prev.raw, action = prev.action, bullets = [] } :: g.details }
 
             else
                 Nothing

@@ -1186,6 +1186,20 @@ suite =
                     ( activeName board, List.length (benchSlots board "A") )
                         |> Expect.equal ( Nothing, 2 )
             ]
+        , describe "identical hits on every copy"
+            [ test "as many identical damage lines as copies in play need no choice" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                        , TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "B's (bbb_1) Bar used Splash on A's (ccc_1) Baz for 10 damage."
+                        , DetailLine "A's (aaa_1) Foo took 110 damage."
+                        , DetailLine "A's (aaa_1) Foo took 110 damage."
+                        ]
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 0)
+            ]
         , describe "Delightful Kiss"
             [ test "both energy go to the same Pokémon: one choice, the second attach follows the first" <|
                 \_ ->

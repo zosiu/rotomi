@@ -3311,7 +3311,7 @@ var $author$project$Enrich$sameCard = F2(
 var $author$project$Enrich$absorb = F2(
 	function (prev, g) {
 		var _v0 = _Utils_Tuple2(prev.action, g.action);
-		_v0$6:
+		_v0$5:
 		while (true) {
 			switch (_v0.a.$) {
 				case 'UsedAttack':
@@ -3328,7 +3328,7 @@ var $author$project$Enrich$absorb = F2(
 											]))
 								})) : $elm$core$Maybe$Nothing;
 					} else {
-						break _v0$6;
+						break _v0$5;
 					}
 				case 'PlayedStadium':
 					if (_v0.b.$ === 'PlayedStadium') {
@@ -3344,23 +3344,7 @@ var $author$project$Enrich$absorb = F2(
 										g.details)
 								})) : $elm$core$Maybe$Nothing;
 					} else {
-						break _v0$6;
-					}
-				case 'CardAddedToHand':
-					if (_v0.b.$ === 'TookPrize') {
-						var a = _v0.a.a;
-						var b = _v0.b.a;
-						return (_Utils_eq(a.player, b.player) && $elm$core$List$isEmpty(prev.details)) ? $elm$core$Maybe$Just(
-							_Utils_update(
-								g,
-								{
-									details: A2(
-										$elm$core$List$cons,
-										{action: prev.action, bullets: _List_Nil, raw: prev.raw},
-										g.details)
-								})) : $elm$core$Maybe$Nothing;
-					} else {
-						break _v0$6;
+						break _v0$5;
 					}
 				case 'TookPrize':
 					if (_v0.b.$ === 'CardAddedToHand') {
@@ -3376,7 +3360,7 @@ var $author$project$Enrich$absorb = F2(
 											]))
 								}));
 					} else {
-						break _v0$6;
+						break _v0$5;
 					}
 				case 'KnockedOut':
 					switch (_v0.b.$) {
@@ -3409,10 +3393,10 @@ var $author$project$Enrich$absorb = F2(
 												]))
 									})) : $elm$core$Maybe$Nothing;
 						default:
-							break _v0$6;
+							break _v0$5;
 					}
 				default:
-					break _v0$6;
+					break _v0$5;
 			}
 		}
 		return $elm$core$Maybe$Nothing;
@@ -5959,6 +5943,186 @@ var $author$project$Action$groupHelp = F2(
 var $author$project$Action$groupLines = function (lines) {
 	return A2($author$project$Action$groupHelp, lines, _List_Nil);
 };
+var $elm$core$List$takeReverse = F3(
+	function (n, list, kept) {
+		takeReverse:
+		while (true) {
+			if (n <= 0) {
+				return kept;
+			} else {
+				if (!list.b) {
+					return kept;
+				} else {
+					var x = list.a;
+					var xs = list.b;
+					var $temp$n = n - 1,
+						$temp$list = xs,
+						$temp$kept = A2($elm$core$List$cons, x, kept);
+					n = $temp$n;
+					list = $temp$list;
+					kept = $temp$kept;
+					continue takeReverse;
+				}
+			}
+		}
+	});
+var $elm$core$List$takeTailRec = F2(
+	function (n, list) {
+		return $elm$core$List$reverse(
+			A3($elm$core$List$takeReverse, n, list, _List_Nil));
+	});
+var $elm$core$List$takeFast = F3(
+	function (ctr, n, list) {
+		if (n <= 0) {
+			return _List_Nil;
+		} else {
+			var _v0 = _Utils_Tuple2(n, list);
+			_v0$1:
+			while (true) {
+				_v0$5:
+				while (true) {
+					if (!_v0.b.b) {
+						return list;
+					} else {
+						if (_v0.b.b.b) {
+							switch (_v0.a) {
+								case 1:
+									break _v0$1;
+								case 2:
+									var _v2 = _v0.b;
+									var x = _v2.a;
+									var _v3 = _v2.b;
+									var y = _v3.a;
+									return _List_fromArray(
+										[x, y]);
+								case 3:
+									if (_v0.b.b.b.b) {
+										var _v4 = _v0.b;
+										var x = _v4.a;
+										var _v5 = _v4.b;
+										var y = _v5.a;
+										var _v6 = _v5.b;
+										var z = _v6.a;
+										return _List_fromArray(
+											[x, y, z]);
+									} else {
+										break _v0$5;
+									}
+								default:
+									if (_v0.b.b.b.b && _v0.b.b.b.b.b) {
+										var _v7 = _v0.b;
+										var x = _v7.a;
+										var _v8 = _v7.b;
+										var y = _v8.a;
+										var _v9 = _v8.b;
+										var z = _v9.a;
+										var _v10 = _v9.b;
+										var w = _v10.a;
+										var tl = _v10.b;
+										return (ctr > 1000) ? A2(
+											$elm$core$List$cons,
+											x,
+											A2(
+												$elm$core$List$cons,
+												y,
+												A2(
+													$elm$core$List$cons,
+													z,
+													A2(
+														$elm$core$List$cons,
+														w,
+														A2($elm$core$List$takeTailRec, n - 4, tl))))) : A2(
+											$elm$core$List$cons,
+											x,
+											A2(
+												$elm$core$List$cons,
+												y,
+												A2(
+													$elm$core$List$cons,
+													z,
+													A2(
+														$elm$core$List$cons,
+														w,
+														A3($elm$core$List$takeFast, ctr + 1, n - 4, tl)))));
+									} else {
+										break _v0$5;
+									}
+							}
+						} else {
+							if (_v0.a === 1) {
+								break _v0$1;
+							} else {
+								break _v0$5;
+							}
+						}
+					}
+				}
+				return list;
+			}
+			var _v1 = _v0.b;
+			var x = _v1.a;
+			return _List_fromArray(
+				[x]);
+		}
+	});
+var $elm$core$List$take = F2(
+	function (n, list) {
+		return A3($elm$core$List$takeFast, 0, n, list);
+	});
+var $author$project$Enrich$takeWhileList = F2(
+	function (pred, list) {
+		if (list.b) {
+			var x = list.a;
+			var rest = list.b;
+			return pred(x) ? A2(
+				$elm$core$List$cons,
+				x,
+				A2($author$project$Enrich$takeWhileList, pred, rest)) : _List_Nil;
+		} else {
+			return _List_Nil;
+		}
+	});
+var $author$project$Enrich$pullEarlierPrizeLines = F2(
+	function (prize, acc) {
+		var _v0 = prize.action;
+		if (_v0.$ === 'TookPrize') {
+			var player = _v0.a.player;
+			var count = _v0.a.count;
+			var isEarlierLine = function (g) {
+				var _v1 = g.action;
+				if (_v1.$ === 'CardAddedToHand') {
+					var a = _v1.a;
+					return _Utils_eq(a.player, player) && $elm$core$List$isEmpty(g.details);
+				} else {
+					return false;
+				}
+			};
+			var taken = A2(
+				$author$project$Enrich$takeWhileList,
+				isEarlierLine,
+				A2($elm$core$List$take, count, acc));
+			var asDetail = function (g) {
+				return {action: g.action, bullets: _List_Nil, raw: g.raw};
+			};
+			return _Utils_Tuple2(
+				_Utils_update(
+					prize,
+					{
+						details: _Utils_ap(
+							A2(
+								$elm$core$List$map,
+								asDetail,
+								$elm$core$List$reverse(taken)),
+							prize.details)
+					}),
+				A2(
+					$elm$core$List$drop,
+					$elm$core$List$length(taken),
+					acc));
+		} else {
+			return _Utils_Tuple2(prize, acc);
+		}
+	});
 var $author$project$Enrich$groupSection = function (lines) {
 	return $author$project$Enrich$gatherLatePrizeCards(
 		$elm$core$List$reverse(
@@ -5966,19 +6130,27 @@ var $author$project$Enrich$groupSection = function (lines) {
 				$elm$core$List$foldl,
 				F2(
 					function (g, acc) {
-						if (acc.b) {
-							var prev = acc.a;
-							var rest = acc.b;
-							var _v1 = A2($author$project$Enrich$absorb, prev, g);
-							if (_v1.$ === 'Just') {
-								var merged = _v1.a;
-								return A2($elm$core$List$cons, merged, rest);
-							} else {
-								return A2($elm$core$List$cons, g, acc);
-							}
+						var _v0 = g.action;
+						if (_v0.$ === 'TookPrize') {
+							var _v1 = A2($author$project$Enrich$pullEarlierPrizeLines, g, acc);
+							var withEarlier = _v1.a;
+							var rest = _v1.b;
+							return A2($elm$core$List$cons, withEarlier, rest);
 						} else {
-							return _List_fromArray(
-								[g]);
+							if (acc.b) {
+								var prev = acc.a;
+								var rest = acc.b;
+								var _v3 = A2($author$project$Enrich$absorb, prev, g);
+								if (_v3.$ === 'Just') {
+									var merged = _v3.a;
+									return A2($elm$core$List$cons, merged, rest);
+								} else {
+									return A2($elm$core$List$cons, g, acc);
+								}
+							} else {
+								return _List_fromArray(
+									[g]);
+							}
 						}
 					}),
 				_List_Nil,
@@ -7424,132 +7596,6 @@ var $author$project$Main$removeCard = F4(
 			{
 				blue: attempt(hand.blue)
 			});
-	});
-var $elm$core$List$takeReverse = F3(
-	function (n, list, kept) {
-		takeReverse:
-		while (true) {
-			if (n <= 0) {
-				return kept;
-			} else {
-				if (!list.b) {
-					return kept;
-				} else {
-					var x = list.a;
-					var xs = list.b;
-					var $temp$n = n - 1,
-						$temp$list = xs,
-						$temp$kept = A2($elm$core$List$cons, x, kept);
-					n = $temp$n;
-					list = $temp$list;
-					kept = $temp$kept;
-					continue takeReverse;
-				}
-			}
-		}
-	});
-var $elm$core$List$takeTailRec = F2(
-	function (n, list) {
-		return $elm$core$List$reverse(
-			A3($elm$core$List$takeReverse, n, list, _List_Nil));
-	});
-var $elm$core$List$takeFast = F3(
-	function (ctr, n, list) {
-		if (n <= 0) {
-			return _List_Nil;
-		} else {
-			var _v0 = _Utils_Tuple2(n, list);
-			_v0$1:
-			while (true) {
-				_v0$5:
-				while (true) {
-					if (!_v0.b.b) {
-						return list;
-					} else {
-						if (_v0.b.b.b) {
-							switch (_v0.a) {
-								case 1:
-									break _v0$1;
-								case 2:
-									var _v2 = _v0.b;
-									var x = _v2.a;
-									var _v3 = _v2.b;
-									var y = _v3.a;
-									return _List_fromArray(
-										[x, y]);
-								case 3:
-									if (_v0.b.b.b.b) {
-										var _v4 = _v0.b;
-										var x = _v4.a;
-										var _v5 = _v4.b;
-										var y = _v5.a;
-										var _v6 = _v5.b;
-										var z = _v6.a;
-										return _List_fromArray(
-											[x, y, z]);
-									} else {
-										break _v0$5;
-									}
-								default:
-									if (_v0.b.b.b.b && _v0.b.b.b.b.b) {
-										var _v7 = _v0.b;
-										var x = _v7.a;
-										var _v8 = _v7.b;
-										var y = _v8.a;
-										var _v9 = _v8.b;
-										var z = _v9.a;
-										var _v10 = _v9.b;
-										var w = _v10.a;
-										var tl = _v10.b;
-										return (ctr > 1000) ? A2(
-											$elm$core$List$cons,
-											x,
-											A2(
-												$elm$core$List$cons,
-												y,
-												A2(
-													$elm$core$List$cons,
-													z,
-													A2(
-														$elm$core$List$cons,
-														w,
-														A2($elm$core$List$takeTailRec, n - 4, tl))))) : A2(
-											$elm$core$List$cons,
-											x,
-											A2(
-												$elm$core$List$cons,
-												y,
-												A2(
-													$elm$core$List$cons,
-													z,
-													A2(
-														$elm$core$List$cons,
-														w,
-														A3($elm$core$List$takeFast, ctr + 1, n - 4, tl)))));
-									} else {
-										break _v0$5;
-									}
-							}
-						} else {
-							if (_v0.a === 1) {
-								break _v0$1;
-							} else {
-								break _v0$5;
-							}
-						}
-					}
-				}
-				return list;
-			}
-			var _v1 = _v0.b;
-			var x = _v1.a;
-			return _List_fromArray(
-				[x]);
-		}
-	});
-var $elm$core$List$take = F2(
-	function (n, list) {
-		return A3($elm$core$List$takeFast, 0, n, list);
 	});
 var $author$project$Main$removeN = F4(
 	function (red, player, n, hand) {
@@ -9252,6 +9298,18 @@ var $author$project$Enrich$choicePoint = F7(
 			return $elm$core$Maybe$Nothing;
 		}
 	});
+var $author$project$Enrich$copiesInPlay = F3(
+	function (ctx, player, cardId) {
+		return $elm$core$List$length(
+			A2(
+				$elm$core$List$filterMap,
+				$elm$core$Basics$identity,
+				_List_fromArray(
+					[
+						A3($author$project$Instances$activeOf, ctx.instances, player, cardId)
+					]))) + $elm$core$List$length(
+			A3($author$project$Instances$benchOf, ctx.instances, player, cardId));
+	});
 var $author$project$Enrich$ActiveOnly = {$: 'ActiveOnly'};
 var $author$project$Enrich$Anywhere = {$: 'Anywhere'};
 var $author$project$Enrich$BenchOnly = {$: 'BenchOnly'};
@@ -9621,8 +9679,8 @@ var $author$project$Enrich$choicePointsOf = F5(
 					var target = action.a.target;
 					return A2(
 						$elm$core$List$any,
-						function (_v7) {
-							var earlier = _v7.b;
+						function (_v10) {
+							var earlier = _v10.b;
 							if (earlier.$ === 'Attached') {
 								var e = earlier.a;
 								return _Utils_eq(e.target.player, target.player) && _Utils_eq(e.target.card.id, target.card.id);
@@ -9642,6 +9700,37 @@ var $author$project$Enrich$choicePointsOf = F5(
 				return false;
 			}
 		};
+		var identicalHitsOnAllCopies = F3(
+			function (line, info, action) {
+				if (action.$ === 'TookDamage') {
+					var pokemon = action.a.pokemon;
+					var amount = action.a.amount;
+					var sameHit = function (a) {
+						if (a.$ === 'TookDamage') {
+							var h = a.a;
+							return _Utils_eq(h.pokemon.player, pokemon.player) && (_Utils_eq(h.pokemon.card.id, pokemon.card.id) && _Utils_eq(h.amount, amount));
+						} else {
+							return false;
+						}
+					};
+					var hits = $elm$core$List$length(
+						A2(
+							$elm$core$List$filter,
+							function (_v6) {
+								var a = _v6.b;
+								return sameHit(a);
+							},
+							pairs));
+					return (!A2(
+						$elm$core$Dict$member,
+						_Utils_Tuple2(line, info.role),
+						ctx.groupChoices)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id) >= 2) && (_Utils_cmp(
+						hits,
+						A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id)) > -1));
+				} else {
+					return false;
+				}
+			});
 		var earlierAttachments = F2(
 			function (line, iid) {
 				return A2(
@@ -9696,29 +9785,34 @@ var $author$project$Enrich$choicePointsOf = F5(
 								finalAction),
 							A2(
 								$elm$core$List$filter,
-								function (_v2) {
-									return !(onePokemon && A2(laterAttachToSame, line, finalAction));
+								function (info) {
+									return !A3(identicalHitsOnAllCopies, line, info, finalAction);
 								},
 								A2(
 									$elm$core$List$filter,
-									function (_v1) {
-										return !(newestCopy && isAttach(finalAction));
+									function (_v2) {
+										return !(onePokemon && A2(laterAttachToSame, line, finalAction));
 									},
 									A2(
 										$elm$core$List$filter,
-										function (info) {
-											return !((line > 0) && A3($author$project$Enrich$isOwnDiscard, group.action, finalAction, info));
+										function (_v1) {
+											return !(newestCopy && isAttach(finalAction));
 										},
 										A2(
-											$elm$core$List$map,
-											A3($author$project$Enrich$notOnItsHolder, soleHolders, line, finalAction),
-											A5(
-												$author$project$Enrich$roleInfos,
-												$author$project$Enrich$defenderOwnerOf(group.action),
-												$author$project$Enrich$countersWhereOf(group),
-												$author$project$Enrich$listedInGroup(group),
-												listed,
-												finalAction))))));
+											$elm$core$List$filter,
+											function (info) {
+												return !((line > 0) && A3($author$project$Enrich$isOwnDiscard, group.action, finalAction, info));
+											},
+											A2(
+												$elm$core$List$map,
+												A3($author$project$Enrich$notOnItsHolder, soleHolders, line, finalAction),
+												A5(
+													$author$project$Enrich$roleInfos,
+													$author$project$Enrich$defenderOwnerOf(group.action),
+													$author$project$Enrich$countersWhereOf(group),
+													$author$project$Enrich$listedInGroup(group),
+													listed,
+													finalAction)))))));
 					}),
 				pairs));
 	});
@@ -10887,18 +10981,6 @@ var $author$project$Enrich$attachSourceZone = F3(
 				$elm$core$Maybe$map,
 				A2($author$project$Enrich$instanceZone, ctx, player),
 				A2($elm$core$Dict$get, flags.line, flags.attachSources)));
-	});
-var $author$project$Enrich$copiesInPlay = F3(
-	function (ctx, player, cardId) {
-		return $elm$core$List$length(
-			A2(
-				$elm$core$List$filterMap,
-				$elm$core$Basics$identity,
-				_List_fromArray(
-					[
-						A3($author$project$Instances$activeOf, ctx.instances, player, cardId)
-					]))) + $elm$core$List$length(
-			A3($author$project$Instances$benchOf, ctx.instances, player, cardId));
 	});
 var $author$project$Enrich$mkMove = F6(
 	function (player, cards, count, from, to, inferred) {

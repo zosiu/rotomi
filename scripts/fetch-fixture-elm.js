@@ -3494,7 +3494,11 @@ var $author$project$Replay$parse = function (raw) {
 					$elm$core$List$map,
 					A2($elm$core$String$replace, '\u000D', ''),
 					$elm$core$String$lines(
-						A3($elm$core$String$replace, '\u2019', '\'', raw))))));
+						A3(
+							$elm$core$String$replace,
+							'   \uFFFD\uFFFD\uFFFD',
+							'   •',
+							A3($elm$core$String$replace, '\u2019', '\'', raw)))))));
 	var players = $author$project$Replay$identifyPlayers(sections);
 	return {
 		players: players,
