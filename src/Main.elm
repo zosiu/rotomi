@@ -5,6 +5,7 @@ import Browser.Dom
 import Browser.Events
 import Dict exposing (Dict)
 import Set exposing (Set)
+import CardKnowledge
 import Enrich
 import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances, preEvolutions)
 import Instances
@@ -159,6 +160,8 @@ type alias CurrentPlay =
     , blue : PlayerCards
     -- True for a prize-taking action (its "drawn" cards are prizes)
     , tookPrize : Bool
+    -- True for an activated Energy or Tool ("X was activated.")
+    , activated : Bool
     }
 
 
@@ -2754,6 +2757,82 @@ currentGroupFrom replay si gi groups =
         Nothing
 
 
+{-| The play of a group for the board. An activated Energy or Tool always belongs to
+the player whose Pokémon holds it (or held it, when the activation discards it),
+which only the board can tell; everything else is read from the group alone. -}
+currentPlayFor : Replay.Players -> InstanceState -> AttachmentState -> Action.ActionGroup -> Maybe CurrentPlay
+currentPlayFor players instances attachments group =
+    case group.action of
+        Action.CardActivated { card } ->
+            let
+                discardedFrom =
+                    group.details
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.CardDiscardedFrom r ->
+                                        Just r.pokemon.player
+
+                                    Action.NCardsDiscardedFrom r ->
+                                        Just r.pokemon.player
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> List.head
+
+                other player =
+                    if player == players.red then
+                        players.blue
+
+                    else
+                        players.red
+
+                -- Where the log attaches something as part of the activation.
+                attachedTo =
+                    group.details
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.Attached r ->
+                                        Just r.target.player
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> List.head
+
+                -- Handheld Fan moves the attacker's energy to the attacker's own
+                -- Bench: the energy lands on the OTHER player's side than the card.
+                movesEnergyAway =
+                    List.member CardKnowledge.AttachesFromActive (CardKnowledge.rulesOf group)
+
+                holds player =
+                    Instances.instancesOf instances player
+                        |> List.any (\iid -> List.any (\a -> a.name == card.name) (lookupAttachments attachments iid))
+
+                holder =
+                    List.head (List.filter holds [ players.red, players.blue ])
+
+                owner =
+                    if movesEnergyAway then
+                        Maybe.map other attachedTo |> orElseMaybe discardedFrom
+
+                    else
+                        discardedFrom |> orElseMaybe attachedTo |> orElseMaybe holder
+            in
+            case owner of
+                Just ownerPlayer ->
+                    currentPlayFromGroup players { group | action = Action.PlayedTrainer { player = ownerPlayer, card = card } }
+                        |> Maybe.map (\p -> { p | activated = True })
+
+                Nothing ->
+                    currentPlayFromGroup players group
+
+        _ ->
+            currentPlayFromGroup players group
+
+
 {-| If this group represents a trainer card being played (\"played X for\"),
 return the played card and any cards explicitly discarded in its detail lines,
 split by player (red = local recorder, blue = opponent).
@@ -2761,6 +2840,75 @@ split by player (red = local recorder, blue = opponent).
 currentPlayFromGroup : Replay.Players -> Action.ActionGroup -> Maybe CurrentPlay
 currentPlayFromGroup players group =
     case group.action of
+        -- "X was activated." (an Energy or Tool with an effect): show what it did
+        -- like a played card, for the player its lines belong to.
+        Action.CardActivated { card } ->
+            let
+                -- The player the activation belongs to: whose Pokémon the card was
+                -- attached to (or discarded from), which the log always gets right;
+                -- only failing that, whoever the other lines name.
+                byPokemon =
+                    group.details
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.Attached r ->
+                                        Just r.target.player
+
+                                    Action.CardDiscardedFrom r ->
+                                        Just r.pokemon.player
+
+                                    Action.NCardsDiscardedFrom r ->
+                                        Just r.pokemon.player
+
+                                    _ ->
+                                        Nothing
+                            )
+
+                byPlayerLines =
+                    group.details
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.DrewAndPlayed r ->
+                                        Just r.player
+
+                                    Action.DrewCount r ->
+                                        Just r.player
+
+                                    Action.Drew r ->
+                                        Just r.player
+
+                                    Action.DrewCard r ->
+                                        Just r.player
+
+                                    Action.DiscardedCard r ->
+                                        Just r.player
+
+                                    Action.Discarded r ->
+                                        Just r.player
+
+                                    Action.ShuffledInto r ->
+                                        Just r.player
+
+                                    Action.MovedToHand r ->
+                                        Just r.player
+
+                                    _ ->
+                                        Nothing
+                            )
+
+                actor =
+                    List.head (byPokemon ++ byPlayerLines)
+            in
+            case actor of
+                Just player ->
+                    currentPlayFromGroup players { group | action = Action.PlayedTrainer { player = player, card = card } }
+                        |> Maybe.map (\p -> { p | activated = True })
+
+                Nothing ->
+                    Nothing
+
         Action.PlayedTrainer { player, card } ->
             let
                 correctedDetails =
@@ -2900,6 +3048,7 @@ currentPlayFromGroup players group =
                 , red = makePlayerCards players.red
                 , blue = makePlayerCards players.blue
                 , tookPrize = False
+                , activated = False
                 }
 
         Action.TookPrize { player } ->
@@ -2923,10 +3072,10 @@ currentPlayFromGroup players group =
                 Nothing
 
             else if player == players.red then
-                Just { player = player, card = Nothing, red = playerCards, blue = emptyPlayerCards, tookPrize = True }
+                Just { player = player, card = Nothing, red = playerCards, blue = emptyPlayerCards, tookPrize = True, activated = False }
 
             else
-                Just { player = player, card = Nothing, red = emptyPlayerCards, blue = playerCards, tookPrize = True }
+                Just { player = player, card = Nothing, red = emptyPlayerCards, blue = playerCards, tookPrize = True, activated = False }
 
         Action.UsedAttack { attacker } ->
             let
@@ -3007,7 +3156,7 @@ currentPlayFromGroup players group =
                 Nothing
 
             else
-                Just { player = attacker.player, card = Nothing, red = redCards, blue = blueCards, tookPrize = False }
+                Just { player = attacker.player, card = Nothing, red = redCards, blue = blueCards, tookPrize = False, activated = False }
 
         _ ->
             Nothing
@@ -4345,7 +4494,7 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
                 case maybePlay of
                     Just play ->
                         let bluePlayedCard = if play.player /= red then play.card else Nothing
-                        in viewPlayerPlayInfo cache flipOpponent isTookPrize "#c53030" play.blue bluePlayedCard
+                        in viewPlayerPlayInfo cache flipOpponent isTookPrize (playLabelOf play) "#c53030" play.blue bluePlayedCard
                     Nothing ->
                         text ""
 
@@ -4353,7 +4502,7 @@ viewActiveZone players cache flipOpponent maybeStadium instances attachments dam
                 case maybePlay of
                     Just play ->
                         let redPlayedCard = if play.player == red then play.card else Nothing
-                        in viewPlayerPlayInfo cache False isTookPrize "#2c5282" play.red redPlayedCard
+                        in viewPlayerPlayInfo cache False isTookPrize (playLabelOf play) "#2c5282" play.red redPlayedCard
                     Nothing ->
                         text ""
           in
@@ -4521,8 +4670,8 @@ viewUnknownCardBack w h upsideDown count =
 single player next to their active card slot. Returns `text ""` when there is
 nothing to show for that player.
 -}
-viewPlayerPlayInfo : Dict String CardData -> Bool -> Bool -> String -> PlayerCards -> Maybe Action.CardRef -> Html Msg
-viewPlayerPlayInfo cache upsideDown isTookPrize color playerCards maybePlayedCard =
+viewPlayerPlayInfo : Dict String CardData -> Bool -> Bool -> String -> String -> PlayerCards -> Maybe Action.CardRef -> Html Msg
+viewPlayerPlayInfo cache upsideDown isTookPrize playedLabel color playerCards maybePlayedCard =
     let
         viewPlayItem item =
             case item of
@@ -4567,7 +4716,7 @@ viewPlayerPlayInfo cache upsideDown isTookPrize color playerCards maybePlayedCar
             else
                 (case maybePlayedCard of
                     Just card ->
-                        [ labeledGroup "Played" [ Just card ] ]
+                        [ labeledGroup playedLabel [ Just card ] ]
 
                     Nothing ->
                         []
@@ -4590,6 +4739,16 @@ viewPlayerPlayInfo cache upsideDown isTookPrize color playerCards maybePlayedCar
             , Html.Attributes.class "play-info-scroll"
             ]
             cardGroups
+
+
+{-| The heading over the card a play used: an activated Energy or Tool says so. -}
+playLabelOf : CurrentPlay -> String
+playLabelOf play =
+    if play.activated then
+        "Activated"
+
+    else
+        "Played"
 
 
 isTookPrizePlay : CurrentPlay -> Bool
@@ -4625,8 +4784,8 @@ viewCurrentPlay players cache play =
         , style "overflow-x" "auto"
         , style "padding-bottom" "4px"
         ]
-        [ viewPlayerPlayInfo cache False isTookPrize "#c53030" play.blue bluePlayedCard
-        , viewPlayerPlayInfo cache False isTookPrize "#2c5282" play.red redPlayedCard
+        [ viewPlayerPlayInfo cache False isTookPrize (playLabelOf play) "#c53030" play.blue bluePlayedCard
+        , viewPlayerPlayInfo cache False isTookPrize (playLabelOf play) "#2c5282" play.red redPlayedCard
         ]
 
 
@@ -4734,7 +4893,7 @@ view model =
 
                                     maybePlay =
                                         currentGroupFrom replay sectionIndex groupIndex groups
-                                            |> Maybe.andThen (currentPlayFromGroup players)
+                                            |> Maybe.andThen (currentPlayFor players instances attachments)
                                 in
                                 viewHandState players cache ctx.flipOpponent hand stadium instances attachments damageState conditions piles maybePlay (currentGroupFrom replay sectionIndex groupIndex groups) (attentionPlaces everything) ( sectionIndex, groupIndex )
 

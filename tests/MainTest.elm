@@ -1066,6 +1066,7 @@ suite =
                                 , red = { discarded = [], shuffled = [], drawn = [ Just card1, Just card2 ], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = True
+                                , activated = False
                                 }
                             )
 
@@ -1103,6 +1104,7 @@ suite =
                                 , red = { discarded = [], shuffled = [], drawn = [ Nothing, Nothing ], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = True
+                                , activated = False
                                 }
                             )
 
@@ -1174,6 +1176,7 @@ suite =
                                 , red = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1213,6 +1216,7 @@ suite =
                                 , red = { discarded = [ Just discardedCard ], shuffled = [], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1259,6 +1263,7 @@ suite =
                                 , red = { discarded = [ Just energy1, Just energy2 ], shuffled = [], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1305,6 +1310,7 @@ suite =
                                 , red = { discarded = [], shuffled = [], drawn = [ Just drew1, Just drew2 ], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1344,6 +1350,7 @@ suite =
                                 , red = { discarded = [], shuffled = [ Just shuffled1 ], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1390,6 +1397,7 @@ suite =
                                 , red = { discarded = [], shuffled = [ Just dark, Just ultraBall ], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
@@ -1435,6 +1443,7 @@ suite =
                                 , red = { discarded = [ Just discardedCard ], shuffled = [], drawn = [], benched = [] }
                                 , blue = { discarded = [], shuffled = [], drawn = [], benched = [] }
                                 , tookPrize = False
+                                , activated = False
                                 }
                             )
 
