@@ -82,6 +82,16 @@
       .attn:hover .attn-tip {
         display: block;
       }
+      /* Card pictures stay hidden until they have loaded completely (a browser paints
+         a picture top-down as the bytes arrive), then fade in. The script below
+         sets data-ready. A card's name placeholder shows underneath meanwhile. */
+      img.reveal {
+        opacity: 0;
+        transition: opacity 0.2s ease-out;
+      }
+      img.reveal[data-ready] {
+        opacity: 1;
+      }
       /* Debug: hovering a log move highlights the Pokémon it targets. */
       [data-iid][data-hl-on] > * {
         outline: 4px solid var(--hl, #ed8936);
@@ -111,6 +121,33 @@
             window.prompt("Copy this link:", text);
           }
         });
+      })();
+      (function () {
+        // Mark a card picture ready once it has loaded completely. Elm re-uses
+        // elements, so a changed src starts again: the mark is removed until the
+        // new picture has loaded.
+        function loaded(img) { return img.complete && img.naturalWidth > 0; }
+        function sync(img) {
+          if (loaded(img)) img.setAttribute("data-ready", "");
+          else img.removeAttribute("data-ready");
+        }
+        document.addEventListener("load", function (e) {
+          const t = e.target;
+          if (t && t.classList && t.classList.contains("reveal")) t.setAttribute("data-ready", "");
+        }, true);
+        new MutationObserver(function (mutations) {
+          mutations.forEach(function (m) {
+            if (m.type === "attributes") {
+              if (m.target.classList && m.target.classList.contains("reveal")) sync(m.target);
+              return;
+            }
+            m.addedNodes.forEach(function (n) {
+              if (n.nodeType !== 1) return;
+              if (n.classList && n.classList.contains("reveal")) sync(n);
+              if (n.querySelectorAll) n.querySelectorAll("img.reveal").forEach(sync);
+            });
+          });
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
       })();
       (function () {
         let lit = [];

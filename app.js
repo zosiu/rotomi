@@ -6835,6 +6835,56 @@ var $author$project$Main$currentUrl = function (model) {
 			return url;
 	}
 };
+var $elm$core$String$toUpper = _String_toUpper;
+var $author$project$CardSource$capitalise = function (word) {
+	return _Utils_ap(
+		$elm$core$String$toUpper(
+			A2($elm$core$String$left, 1, word)),
+		A2($elm$core$String$dropLeft, 1, word));
+};
+var $author$project$CardSource$typeWordsToTokens = function (text) {
+	return A3(
+		$elm$core$List$foldl,
+		F2(
+			function (_v0, acc) {
+				var word = _v0.a;
+				var token = _v0.b;
+				return A3(
+					$elm$core$String$replace,
+					$author$project$CardSource$capitalise(word) + ' Energy',
+					token + ' Energy',
+					A3($elm$core$String$replace, word + ' Energy', token + ' Energy', acc));
+			}),
+		text,
+		_List_fromArray(
+			[
+				_Utils_Tuple2('grass', '{G}'),
+				_Utils_Tuple2('fire', '{R}'),
+				_Utils_Tuple2('water', '{W}'),
+				_Utils_Tuple2('lightning', '{L}'),
+				_Utils_Tuple2('psychic', '{P}'),
+				_Utils_Tuple2('fighting', '{F}'),
+				_Utils_Tuple2('darkness', '{D}'),
+				_Utils_Tuple2('metal', '{M}'),
+				_Utils_Tuple2('colorless', '{C}')
+			]));
+};
+var $author$project$CardSource$cleanText = function (text) {
+	return $author$project$CardSource$typeWordsToTokens(
+		A3(
+			$elm$core$String$replace,
+			'{ex}',
+			'ex',
+			A3(
+				$elm$core$String$replace,
+				'v_atk',
+				'V',
+				A3(
+					$elm$core$String$replace,
+					'</i>',
+					'',
+					A3($elm$core$String$replace, '<i>', '', text)))));
+};
 var $elm$json$Json$Decode$list = _Json_decodeList;
 var $elm$json$Json$Decode$map8 = _Json_map8;
 var $elm$json$Json$Decode$oneOf = _Json_oneOf;
@@ -6847,6 +6897,47 @@ var $elm$json$Json$Decode$maybe = function (decoder) {
 			]));
 };
 var $elm$json$Json$Decode$map4 = _Json_map4;
+var $author$project$CardSource$moveDecoder = A5(
+	$elm$json$Json$Decode$map4,
+	F4(
+		function (name, text, cost, damage) {
+			return {
+				cM: cost,
+				ec: damage,
+				aD: name,
+				dN: $author$project$CardSource$cleanText(text)
+			};
+		}),
+	A2($elm$json$Json$Decode$field, 'name', $elm$json$Json$Decode$string),
+	$elm$json$Json$Decode$oneOf(
+		_List_fromArray(
+			[
+				A2($elm$json$Json$Decode$field, 'text', $elm$json$Json$Decode$string),
+				$elm$json$Json$Decode$succeed('')
+			])),
+	$elm$json$Json$Decode$oneOf(
+		_List_fromArray(
+			[
+				A2(
+				$elm$json$Json$Decode$field,
+				'cost',
+				$elm$json$Json$Decode$list($elm$json$Json$Decode$string)),
+				$elm$json$Json$Decode$succeed(_List_Nil)
+			])),
+	$elm$json$Json$Decode$oneOf(
+		_List_fromArray(
+			[
+				A2($elm$json$Json$Decode$field, 'damage', $elm$json$Json$Decode$string),
+				A2(
+				$elm$json$Json$Decode$map,
+				$elm$core$String$fromInt,
+				A2($elm$json$Json$Decode$field, 'damage', $elm$json$Json$Decode$int)),
+				$elm$json$Json$Decode$succeed('')
+			])));
+var $elm$core$Tuple$pair = F2(
+	function (a, b) {
+		return _Utils_Tuple2(a, b);
+	});
 var $author$project$CardSource$replaceTypeTokens = function (text) {
 	return A3(
 		$elm$core$List$foldl,
@@ -6896,47 +6987,6 @@ var $author$project$CardSource$sanitiseText = function (text) {
 							'',
 							A3($elm$core$String$replace, '<i>', '', text)))))));
 };
-var $author$project$CardSource$moveDecoder = A5(
-	$elm$json$Json$Decode$map4,
-	F4(
-		function (name, text, cost, damage) {
-			return {
-				cM: cost,
-				ec: damage,
-				aD: name,
-				dN: $author$project$CardSource$sanitiseText(text)
-			};
-		}),
-	A2($elm$json$Json$Decode$field, 'name', $elm$json$Json$Decode$string),
-	$elm$json$Json$Decode$oneOf(
-		_List_fromArray(
-			[
-				A2($elm$json$Json$Decode$field, 'text', $elm$json$Json$Decode$string),
-				$elm$json$Json$Decode$succeed('')
-			])),
-	$elm$json$Json$Decode$oneOf(
-		_List_fromArray(
-			[
-				A2(
-				$elm$json$Json$Decode$field,
-				'cost',
-				$elm$json$Json$Decode$list($elm$json$Json$Decode$string)),
-				$elm$json$Json$Decode$succeed(_List_Nil)
-			])),
-	$elm$json$Json$Decode$oneOf(
-		_List_fromArray(
-			[
-				A2($elm$json$Json$Decode$field, 'damage', $elm$json$Json$Decode$string),
-				A2(
-				$elm$json$Json$Decode$map,
-				$elm$core$String$fromInt,
-				A2($elm$json$Json$Decode$field, 'damage', $elm$json$Json$Decode$int)),
-				$elm$json$Json$Decode$succeed('')
-			])));
-var $elm$core$Tuple$pair = F2(
-	function (a, b) {
-		return _Utils_Tuple2(a, b);
-	});
 var $author$project$CardSource$sanitiseName = $author$project$CardSource$sanitiseText;
 var $elm$core$String$toLower = _String_toLower;
 var $author$project$CardSource$cardDecoder = function (category) {
@@ -6954,7 +7004,7 @@ var $author$project$CardSource$cardDecoder = function (category) {
 					aX: $elm$core$String$toLower(set) + ('|' + number),
 					aD: $author$project$CardSource$sanitiseName(name),
 					dv: regulation,
-					f: A2($elm$core$Maybe$map, $author$project$CardSource$sanitiseText, rule),
+					f: A2($elm$core$Maybe$map, $author$project$CardSource$cleanText, rule),
 					dK: subtypes
 				};
 			}),
@@ -19943,6 +19993,14 @@ var $author$project$Main$cachedImageUrl = F2(
 			$author$project$Main$basicEnergyImageUrl(card.aD),
 			A2($author$project$Main$cachedImageUrlFor, cache, card));
 	});
+var $elm$html$Html$Attributes$stringProperty = F2(
+	function (key, string) {
+		return A2(
+			_VirtualDom_property,
+			key,
+			$elm$json$Json$Encode$string(string));
+	});
+var $elm$html$Html$Attributes$class = $elm$html$Html$Attributes$stringProperty('className');
 var $elm$html$Html$img = _VirtualDom_node('img');
 var $elm$virtual_dom$VirtualDom$Normal = function (a) {
 	return {$: 0, a: a};
@@ -19961,13 +20019,6 @@ var $elm$html$Html$Events$onClick = function (msg) {
 		'click',
 		$elm$json$Json$Decode$succeed(msg));
 };
-var $elm$html$Html$Attributes$stringProperty = F2(
-	function (key, string) {
-		return A2(
-			_VirtualDom_property,
-			key,
-			$elm$json$Json$Encode$string(string));
-	});
 var $elm$html$Html$Attributes$src = function (url) {
 	return A2(
 		$elm$html$Html$Attributes$stringProperty,
@@ -20014,6 +20065,109 @@ var $author$project$Main$viewDamageDetail = function (info) {
 };
 var $elm$html$Html$p = _VirtualDom_node('p');
 var $elm$html$Html$span = _VirtualDom_node('span');
+var $elm$html$Html$Attributes$alt = $elm$html$Html$Attributes$stringProperty('alt');
+var $author$project$CardSource$energyIconUrl = function (typeOrLetter) {
+	var letter = function () {
+		switch (typeOrLetter) {
+			case 'Grass':
+				return $elm$core$Maybe$Just('G');
+			case 'Fire':
+				return $elm$core$Maybe$Just('R');
+			case 'Water':
+				return $elm$core$Maybe$Just('W');
+			case 'Lightning':
+				return $elm$core$Maybe$Just('L');
+			case 'Psychic':
+				return $elm$core$Maybe$Just('P');
+			case 'Fighting':
+				return $elm$core$Maybe$Just('F');
+			case 'Darkness':
+				return $elm$core$Maybe$Just('D');
+			case 'Dark':
+				return $elm$core$Maybe$Just('D');
+			case 'Metal':
+				return $elm$core$Maybe$Just('M');
+			case 'Colorless':
+				return $elm$core$Maybe$Just('C');
+			case 'Dragon':
+				return $elm$core$Maybe$Just('N');
+			case 'Fairy':
+				return $elm$core$Maybe$Just('Y');
+			default:
+				var other = typeOrLetter;
+				return A2(
+					$elm$core$List$member,
+					other,
+					_List_fromArray(
+						['G', 'R', 'W', 'L', 'P', 'F', 'D', 'M', 'C', 'N', 'Y'])) ? $elm$core$Maybe$Just(other) : $elm$core$Maybe$Nothing;
+		}
+	}();
+	return A2(
+		$elm$core$Maybe$map,
+		function (l) {
+			return 'https://images.pokedata.ovh/energies/' + (l + '.png');
+		},
+		letter);
+};
+var $author$project$Main$viewRichText = function (text_) {
+	var _v0 = A2($elm$core$String$split, '{', text_);
+	if (!_v0.b) {
+		return _List_Nil;
+	} else {
+		var first = _v0.a;
+		var rest = _v0.b;
+		return A2(
+			$elm$core$List$cons,
+			$elm$html$Html$text(first),
+			A2(
+				$elm$core$List$concatMap,
+				function (piece) {
+					var _v1 = A2($elm$core$String$split, '}', piece);
+					if (_v1.b && _v1.b.b) {
+						var token = _v1.a;
+						var _v2 = _v1.b;
+						var after = _v2.a;
+						var more = _v2.b;
+						var afterText = A2(
+							$elm$core$String$join,
+							'}',
+							A2($elm$core$List$cons, after, more));
+						var _v3 = $author$project$CardSource$energyIconUrl(token);
+						if (!_v3.$) {
+							var icon = _v3.a;
+							return _List_fromArray(
+								[
+									A2(
+									$elm$html$Html$img,
+									_List_fromArray(
+										[
+											$elm$html$Html$Attributes$src(icon),
+											$elm$html$Html$Attributes$alt(token),
+											A2($elm$html$Html$Attributes$style, 'height', '1.15em'),
+											A2($elm$html$Html$Attributes$style, 'width', '1.15em'),
+											A2($elm$html$Html$Attributes$style, 'vertical-align', '-0.2em'),
+											A2($elm$html$Html$Attributes$style, 'margin', '0 0.05em')
+										]),
+									_List_Nil),
+									$elm$html$Html$text(afterText)
+								]);
+						} else {
+							return _List_fromArray(
+								[
+									$elm$html$Html$text(
+									_Utils_ap(token, afterText))
+								]);
+						}
+					} else {
+						return _List_fromArray(
+							[
+								$elm$html$Html$text('{' + piece)
+							]);
+					}
+				},
+				rest));
+	}
+};
 var $author$project$Main$viewAbilityDetail = function (ability) {
 	return A2(
 		$elm$html$Html$div,
@@ -20070,29 +20224,55 @@ var $author$project$Main$viewAbilityDetail = function (ability) {
 						A2($elm$html$Html$Attributes$style, 'line-height', '1.6'),
 						A2($elm$html$Html$Attributes$style, 'margin', '0')
 					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(ability.aw)
-					]))
+				$author$project$Main$viewRichText(ability.aw))
 			]));
 };
+var $elm$html$Html$Attributes$title = $elm$html$Html$Attributes$stringProperty('title');
+var $author$project$Main$viewEnergyIcon = F3(
+	function (size, title, icon) {
+		return A2(
+			$elm$html$Html$img,
+			_List_fromArray(
+				[
+					$elm$html$Html$Attributes$src(icon),
+					$elm$html$Html$Attributes$alt(title),
+					$elm$html$Html$Attributes$title(title),
+					A2(
+					$elm$html$Html$Attributes$style,
+					'width',
+					$elm$core$String$fromInt(size) + 'px'),
+					A2(
+					$elm$html$Html$Attributes$style,
+					'height',
+					$elm$core$String$fromInt(size) + 'px'),
+					A2($elm$html$Html$Attributes$style, 'vertical-align', 'middle'),
+					A2($elm$html$Html$Attributes$style, 'flex-shrink', '0')
+				]),
+			_List_Nil);
+	});
 var $author$project$Main$viewEnergyCost = function (energyType) {
-	return A2(
-		$elm$html$Html$span,
-		_List_fromArray(
-			[
-				A2($elm$html$Html$Attributes$style, 'font-size', '0.72em'),
-				A2($elm$html$Html$Attributes$style, 'font-weight', '600'),
-				A2($elm$html$Html$Attributes$style, 'background', '#e2e8f0'),
-				A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
-				A2($elm$html$Html$Attributes$style, 'padding', '0.15em 0.4em'),
-				A2($elm$html$Html$Attributes$style, 'border-radius', '999px'),
-				A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
-			]),
-		_List_fromArray(
-			[
-				$elm$html$Html$text(energyType)
-			]));
+	var _v0 = $author$project$CardSource$energyIconUrl(energyType);
+	if (!_v0.$) {
+		var icon = _v0.a;
+		return A3($author$project$Main$viewEnergyIcon, 20, energyType, icon);
+	} else {
+		return A2(
+			$elm$html$Html$span,
+			_List_fromArray(
+				[
+					A2($elm$html$Html$Attributes$style, 'font-size', '0.72em'),
+					A2($elm$html$Html$Attributes$style, 'font-weight', '600'),
+					A2($elm$html$Html$Attributes$style, 'background', '#e2e8f0'),
+					A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
+					A2($elm$html$Html$Attributes$style, 'padding', '0.15em 0.4em'),
+					A2($elm$html$Html$Attributes$style, 'border-radius', '999px'),
+					A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
+				]),
+			_List_fromArray(
+				[
+					$elm$html$Html$text(energyType)
+				]));
+	}
 };
 var $author$project$Main$viewAttackDetail = function (attack) {
 	return A2(
@@ -20155,10 +20335,7 @@ var $author$project$Main$viewAttackDetail = function (attack) {
 						A2($elm$html$Html$Attributes$style, 'line-height', '1.6'),
 						A2($elm$html$Html$Attributes$style, 'margin', '0')
 					]),
-				_List_fromArray(
-					[
-						$elm$html$Html$text(attack.aw)
-					]))
+				$author$project$Main$viewRichText(attack.aw))
 			]));
 };
 var $author$project$Main$viewMoveDetail = F2(
@@ -20421,6 +20598,7 @@ var $author$project$Main$viewStackGallery = F3(
 					_List_fromArray(
 						[
 							$elm$html$Html$Attributes$src(url),
+							$elm$html$Html$Attributes$class('reveal'),
 							A2($elm$html$Html$Attributes$style, 'max-height', '62vh'),
 							A2($elm$html$Html$Attributes$style, 'max-width', '90vw'),
 							A2($elm$html$Html$Attributes$style, 'border-radius', '8px'),
@@ -20572,6 +20750,7 @@ var $author$project$Main$viewCardPopup = F2(
 									_List_fromArray(
 										[
 											$elm$html$Html$Attributes$src(imageUrl),
+											$elm$html$Html$Attributes$class('reveal'),
 											A2($elm$html$Html$Attributes$style, 'max-height', '80vh'),
 											A2($elm$html$Html$Attributes$style, 'max-width', '90vw'),
 											A2($elm$html$Html$Attributes$style, 'border-radius', '8px'),
@@ -20615,6 +20794,7 @@ var $author$project$Main$viewCardPopup = F2(
 												_List_fromArray(
 													[
 														$elm$html$Html$Attributes$src(u),
+														$elm$html$Html$Attributes$class('reveal'),
 														A2($elm$html$Html$Attributes$style, 'max-height', '80vh'),
 														A2($elm$html$Html$Attributes$style, 'max-width', '45vw'),
 														A2($elm$html$Html$Attributes$style, 'display', 'block'),
@@ -22395,14 +22575,18 @@ var $author$project$Main$pictureOverPlaceholder = F4(
 						]),
 					name),
 					A2(
-					$elm$html$Html$div,
+					$elm$html$Html$img,
 					_List_fromArray(
 						[
+							$elm$html$Html$Attributes$src(url),
+							$elm$html$Html$Attributes$alt(''),
+							$elm$html$Html$Attributes$class('reveal'),
 							A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
 							A2($elm$html$Html$Attributes$style, 'inset', '0'),
-							A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (url + '\')')),
-							A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-							A2($elm$html$Html$Attributes$style, 'background-position', position)
+							A2($elm$html$Html$Attributes$style, 'width', '100%'),
+							A2($elm$html$Html$Attributes$style, 'height', '100%'),
+							A2($elm$html$Html$Attributes$style, 'object-fit', 'cover'),
+							A2($elm$html$Html$Attributes$style, 'object-position', position)
 						]),
 					_List_Nil)
 				]));
@@ -22794,7 +22978,6 @@ var $elm$core$String$cons = _String_cons;
 var $elm$core$String$fromChar = function (_char) {
 	return A2($elm$core$String$cons, _char, '');
 };
-var $elm$core$String$toUpper = _String_toUpper;
 var $author$project$Main$abbreviateCardName = function (name) {
 	return $elm$core$String$toUpper(
 		A2(
@@ -22833,6 +23016,29 @@ var $author$project$Main$basicEnergyColor = function (apiName) {
 			return $elm$core$Maybe$Nothing;
 	}
 };
+var $author$project$CardSource$energyIconOfName = function (name) {
+	var _v0 = A3($elm$core$String$replace, 'Basic ', '', name);
+	switch (_v0) {
+		case 'Grass Energy':
+			return $author$project$CardSource$energyIconUrl('Grass');
+		case 'Fire Energy':
+			return $author$project$CardSource$energyIconUrl('Fire');
+		case 'Water Energy':
+			return $author$project$CardSource$energyIconUrl('Water');
+		case 'Lightning Energy':
+			return $author$project$CardSource$energyIconUrl('Lightning');
+		case 'Psychic Energy':
+			return $author$project$CardSource$energyIconUrl('Psychic');
+		case 'Fighting Energy':
+			return $author$project$CardSource$energyIconUrl('Fighting');
+		case 'Darkness Energy':
+			return $author$project$CardSource$energyIconUrl('Darkness');
+		case 'Metal Energy':
+			return $author$project$CardSource$energyIconUrl('Metal');
+		default:
+			return $elm$core$Maybe$Nothing;
+	}
+};
 var $author$project$Main$viewAttachmentCircle = F2(
 	function (cache, item) {
 		var maybeUrl = A3($author$project$Main$cachedThumbUrl, 160, cache, item);
@@ -22860,52 +23066,80 @@ var $author$project$Main$viewAttachmentCircle = F2(
 			_List_fromArray(
 				[
 					function () {
-					if (!maybeUrl.$) {
-						var u = maybeUrl.a;
+					var _v0 = _Utils_Tuple2(
+						$author$project$CardSource$energyIconOfName(item.aD),
+						maybeUrl);
+					if (!_v0.a.$) {
+						var icon = _v0.a.a;
 						return A2(
 							$elm$html$Html$div,
 							_List_fromArray(
 								[
 									A2($elm$html$Html$Attributes$style, 'width', '100%'),
 									A2($elm$html$Html$Attributes$style, 'height', '100%'),
-									A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (u + '\')')),
-									A2($elm$html$Html$Attributes$style, 'background-size', '150%'),
-									A2($elm$html$Html$Attributes$style, 'background-position', bgPosition)
+									A2(
+									$elm$html$Html$Attributes$style,
+									'background-color',
+									A2(
+										$elm$core$Maybe$withDefault,
+										'#e2e8f0',
+										$author$project$Main$basicEnergyColor(item.aD))),
+									A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (icon + '\')')),
+									A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
+									A2($elm$html$Html$Attributes$style, 'background-position', 'center')
 								]),
 							_List_Nil);
 					} else {
-						var _v1 = $author$project$Main$basicEnergyColor(item.aD);
-						if (!_v1.$) {
-							var color = _v1.a;
+						if (!_v0.b.$) {
+							var _v1 = _v0.a;
+							var u = _v0.b.a;
 							return A2(
 								$elm$html$Html$div,
 								_List_fromArray(
 									[
 										A2($elm$html$Html$Attributes$style, 'width', '100%'),
 										A2($elm$html$Html$Attributes$style, 'height', '100%'),
-										A2($elm$html$Html$Attributes$style, 'background', color)
+										A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (u + '\')')),
+										A2($elm$html$Html$Attributes$style, 'background-size', '150%'),
+										A2($elm$html$Html$Attributes$style, 'background-position', bgPosition)
 									]),
 								_List_Nil);
 						} else {
-							return A2(
-								$elm$html$Html$div,
-								_List_fromArray(
-									[
-										A2($elm$html$Html$Attributes$style, 'width', '100%'),
-										A2($elm$html$Html$Attributes$style, 'height', '100%'),
-										A2($elm$html$Html$Attributes$style, 'display', 'flex'),
-										A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
-										A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
-										A2($elm$html$Html$Attributes$style, 'font-size', '9px'),
-										A2($elm$html$Html$Attributes$style, 'font-weight', '700'),
-										A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
-										A2($elm$html$Html$Attributes$style, 'line-height', '1')
-									]),
-								_List_fromArray(
-									[
-										$elm$html$Html$text(
-										$author$project$Main$abbreviateCardName(item.aD))
-									]));
+							var _v2 = _v0.a;
+							var _v3 = _v0.b;
+							var _v4 = $author$project$Main$basicEnergyColor(item.aD);
+							if (!_v4.$) {
+								var color = _v4.a;
+								return A2(
+									$elm$html$Html$div,
+									_List_fromArray(
+										[
+											A2($elm$html$Html$Attributes$style, 'width', '100%'),
+											A2($elm$html$Html$Attributes$style, 'height', '100%'),
+											A2($elm$html$Html$Attributes$style, 'background', color)
+										]),
+									_List_Nil);
+							} else {
+								return A2(
+									$elm$html$Html$div,
+									_List_fromArray(
+										[
+											A2($elm$html$Html$Attributes$style, 'width', '100%'),
+											A2($elm$html$Html$Attributes$style, 'height', '100%'),
+											A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+											A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
+											A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
+											A2($elm$html$Html$Attributes$style, 'font-size', '9px'),
+											A2($elm$html$Html$Attributes$style, 'font-weight', '700'),
+											A2($elm$html$Html$Attributes$style, 'color', '#4a5568'),
+											A2($elm$html$Html$Attributes$style, 'line-height', '1')
+										]),
+									_List_fromArray(
+										[
+											$elm$html$Html$text(
+											$author$project$Main$abbreviateCardName(item.aD))
+										]));
+							}
 						}
 					}
 				}()
@@ -23263,7 +23497,6 @@ var $author$project$Main$viewBenchCard = F7(
 				]),
 			A2($elm$core$List$cons, cardDiv, rotatedOverlays));
 	});
-var $elm$html$Html$Attributes$class = $elm$html$Html$Attributes$stringProperty('className');
 var $author$project$Main$KnownPlayCard = function (a) {
 	return {$: 0, a: a};
 };
@@ -24767,7 +25000,6 @@ var $author$project$Main$viewPrizesModal = F4(
 	});
 var $author$project$Main$FlipOpponentToggled = {$: 26};
 var $author$project$Main$ResetChoices = {$: 16};
-var $elm$html$Html$Attributes$title = $elm$html$Html$Attributes$stringProperty('title');
 var $author$project$Main$shareButton = function (model) {
 	if (model.$ === 3) {
 		return A2(
