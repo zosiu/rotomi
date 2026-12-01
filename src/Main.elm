@@ -11,7 +11,7 @@ import Enrich
 import Instances exposing (InstanceId, InstanceState, Slot, activeSlot, applyGroupToInstances, benchSlots, emptyInstances, preEvolutions)
 import Instances
 import Html exposing (Html, button, div, img, input, p, span, text)
-import Html.Attributes exposing (id, placeholder, src, style, type_, value)
+import Html.Attributes exposing (alt, class, id, placeholder, src, style, type_, value)
 import Html.Events exposing (onClick, onInput)
 import Http
 import Json.Decode as Decode
@@ -88,6 +88,24 @@ type alias CardAbility =
     }
 
 
+{-| A weakness or resistance: the Energy type and what it does ("x2", "-30"). -}
+type alias CardMatchup =
+    { energy : String
+    , value : String
+    }
+
+
+{-| What only a Pokémon has. -}
+type alias CardStats =
+    { hp : Maybe String
+    , types : List String
+    , weakness : Maybe CardMatchup
+    , resistance : Maybe CardMatchup
+    , retreat : List String
+    , evolvesFrom : Maybe String
+    }
+
+
 type alias CardData =
     { imageUrl : Maybe String
     , attacks : List CardAttack
@@ -97,6 +115,7 @@ type alias CardData =
     , regulation : Maybe String
     , subtypes : List String
     , rule : Maybe String
+    , stats : Maybe CardStats
     }
 
 
@@ -1285,6 +1304,7 @@ imageOnlyCardData ref =
                 , regulation = Nothing
                 , subtypes = []
                 , rule = Nothing
+                , stats = Nothing
                 }
             )
 
@@ -1303,6 +1323,19 @@ apiCardToCardData card =
     , regulation = card.regulation
     , subtypes = card.subtypes
     , rule = card.rule
+    , stats =
+        if card.category == "pokemon" then
+            Just
+                { hp = card.hp
+                , types = card.types
+                , weakness = card.weakness |> Maybe.map (\m -> { energy = m.energy, value = m.value })
+                , resistance = card.resistance |> Maybe.map (\m -> { energy = m.energy, value = m.value })
+                , retreat = card.retreatCost
+                , evolvesFrom = card.evolvesFrom
+                }
+
+        else
+            Nothing
     }
 
 
@@ -3532,6 +3565,18 @@ viewPlayerPiles prizesOnTop prizesClickable playerName deckCount discardCount pr
         children
 
 
+{-| The picture for a small spot. The server's own small version (245 px wide)
+where it has one, else the full picture, which the browser shrinks. -}
+cachedThumbUrl : Int -> Dict String CardData -> Action.CardRef -> Maybe String
+cachedThumbUrl _ cache card =
+    cachedImageUrl cache card |> Maybe.map thumbnail
+
+
+thumbnail : String -> String
+thumbnail url =
+    CardSource.smallPictureUrl url |> Maybe.withDefault url
+
+
 {-| Look up a card's image URL from the cache, falling back to a name-based
 search when the card has a name-as-ID (e.g. from a no-ID log or a stadium
 re-use line). This is the single point of truth for card→image resolution.
@@ -3564,6 +3609,37 @@ cachedImageUrlFor cache card =
                 |> List.head
 
 
+{-| Everything known about a card: its cached data (by id, else by name), or for a
+basic Energy its fallback picture. The picture is the one `cachedImageUrl` finds. -}
+cachedCardData : Dict String CardData -> Action.CardRef -> Maybe CardData
+cachedCardData cache card =
+    let
+        byName =
+            Dict.values cache |> List.filter (\data -> data.name == Just card.name) |> List.head
+    in
+    Dict.get card.id cache
+        |> orElseMaybe byName
+        |> orElseMaybe (basicEnergyCardData card.name)
+        |> Maybe.map (\data -> { data | imageUrl = cachedImageUrl cache card |> orElseMaybe data.imageUrl })
+
+
+{-| The big view of one card anywhere it is shown large: the picture with the
+card's text beside it. Without data yet, just the picture (or the name). -}
+viewBigCard : Dict String CardData -> String -> Action.CardRef -> Html Msg
+viewBigCard cache maxHeight card =
+    case cachedCardData cache card of
+        Just data ->
+            viewCardDetailSized maxHeight data
+
+        Nothing ->
+            div
+                [ style "color" "white"
+                , style "font-style" "italic"
+                , style "padding" "4rem 3rem"
+                ]
+                [ text (card.name ++ "…") ]
+
+
 {-| A Basic Energy known by name, as card data with its fallback picture. -}
 basicEnergyCardData : String -> Maybe CardData
 basicEnergyCardData name =
@@ -3578,6 +3654,7 @@ basicEnergyCardData name =
                 , regulation = Nothing
                 , subtypes = [ "Basic Energy" ]
                 , rule = Nothing
+                , stats = Nothing
                 }
             )
 
@@ -3589,7 +3666,7 @@ handCardImage cache maybeCard =
             Nothing
 
         Just card ->
-            cachedImageUrl cache card
+            cachedThumbUrl 240 cache card
 
 
 viewHandCard : Bool -> String -> (Maybe Action.CardRef -> Maybe String) -> Maybe Action.CardRef -> Html Msg
@@ -3620,18 +3697,16 @@ viewHandCard upsideDown color imageFor maybeCard =
         Just card ->
             case imageFor maybeCard of
                 Just imageUrl ->
-                    div
+                    pictureOverPlaceholder
                         (baseStyles
                             ++ rotationStyles
-                            ++ [ style "background-image" ("url('" ++ imageUrl ++ "')")
-                               , style "background-size" "cover"
-                               , style "background-position" "top center"
-                               , style "background-color" "#e2e8f0"
-                               , style "cursor" "pointer"
+                            ++ [ style "cursor" "pointer"
                                , onClick (CardClicked card.id card.name)
                                ]
                         )
-                        []
+                        card.name
+                        imageUrl
+                        "top center"
 
                 Nothing ->
                     viewNoImageCard
@@ -3745,6 +3820,39 @@ withInstanceMarker maybeIid inner =
             inner
 
 
+{-| A card picture on top of the name placeholder. The picture comes through an
+image resizer that can be slow, and a background image shows nothing until it has
+loaded, and a picture that arrives piece by piece is painted top-down. So the
+picture is an `img` that stays transparent until the browser says it has loaded
+completely (the `reveal` class; see index.html), then fades in over the placeholder. `outer` is the card's size, shape,
+click and rotation. -}
+pictureOverPlaceholder : List (Html.Attribute Msg) -> String -> String -> String -> Html Msg
+pictureOverPlaceholder outer name url position =
+    div
+        (outer ++ [ style "position" "relative", style "overflow" "hidden" ])
+        [ viewNoImageCard
+            [ style "position" "absolute"
+            , style "inset" "0"
+            , style "width" "100%"
+            , style "height" "100%"
+            , style "box-sizing" "border-box"
+            ]
+            name
+        , img
+            [ src url
+            , alt ""
+            , class "reveal"
+            , style "position" "absolute"
+            , style "inset" "0"
+            , style "width" "100%"
+            , style "height" "100%"
+            , style "object-fit" "cover"
+            , style "object-position" position
+            ]
+            []
+        ]
+
+
 {-| Fallback for any known card whose image hasn't loaded yet.
 Shows a dark card with the card name centered, so it's clear what the card is.
 -}
@@ -3791,7 +3899,7 @@ viewAttachmentCircle : Dict String CardData -> Action.CardRef -> Html Msg
 viewAttachmentCircle cache item =
     let
         maybeUrl =
-            cachedImageUrl cache item
+            cachedThumbUrl 160 cache item
 
         isBasicEnergy =
             basicEnergyImageUrl item.name /= Nothing
@@ -3816,8 +3924,20 @@ viewAttachmentCircle cache item =
         , style "pointer-events" "auto"
         , onClick (CardClicked item.id item.name)
         ]
-        [ case maybeUrl of
-            Just u ->
+        [ case ( CardSource.energyIconOfName item.name, maybeUrl ) of
+            -- A basic Energy shows its type's icon (the colour shows until it loads).
+            ( Just icon, _ ) ->
+                div
+                    [ style "width" "100%"
+                    , style "height" "100%"
+                    , style "background-color" (basicEnergyColor item.name |> Maybe.withDefault "#e2e8f0")
+                    , style "background-image" ("url('" ++ icon ++ "')")
+                    , style "background-size" "cover"
+                    , style "background-position" "center"
+                    ]
+                    []
+
+            ( Nothing, Just u ) ->
                 div
                     [ style "width" "100%"
                     , style "height" "100%"
@@ -3827,7 +3947,7 @@ viewAttachmentCircle cache item =
                     ]
                     []
 
-            Nothing ->
+            ( Nothing, Nothing ) ->
                 case basicEnergyColor item.name of
                     Just color ->
                         div
@@ -3857,7 +3977,7 @@ viewAttachmentRect : Dict String CardData -> Action.CardRef -> Html Msg
 viewAttachmentRect cache item =
     let
         maybeUrl =
-            cachedImageUrl cache item
+            cachedThumbUrl 240 cache item
     in
     div
         [ style "width" "34px"
@@ -3904,7 +4024,7 @@ viewBenchCard : Bool -> Dict String CardData -> List Action.CardRef -> List Acti
 viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card =
     let
         maybeUrl =
-            cachedImageUrl cache card
+            cachedThumbUrl 360 cache card
 
         -- Special conditions are shown as tokens (see statusTokens), never by
         -- turning the card; the only rotation is the opponent's viewing flip.
@@ -3935,16 +4055,7 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
         cardDiv =
             case maybeUrl of
                 Just u ->
-                    div
-                        (cardStyles
-                            ++ rotStyles
-                            ++ [ style "background-image" ("url('" ++ u ++ "')")
-                               , style "background-size" "cover"
-                               , style "background-position" "center"
-                               , style "background-color" "#e2e8f0"
-                               ]
-                        )
-                        []
+                    pictureOverPlaceholder (cardStyles ++ rotStyles) card.name u "center"
 
                 Nothing ->
                     viewNoImageCard (cardStyles ++ rotStyles) card.name
@@ -4022,7 +4133,7 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
                                                 , style "font-size" "10px"
                                                 , style "font-weight" "700"
                                                 , style "color" "white"
-                                                , style "text-shadow" "0 0 3px rgba(0,0,0,0.8)"
+                                                , style "text-shadow" "0 0 2px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.9), 0 1px 3px rgba(0,0,0,0.9), 0 0 5px rgba(0,0,0,0.7)"
                                                 , style "pointer-events" "none"
                                                 ]
                                                 [ text (String.fromInt count) ]
@@ -4424,7 +4535,7 @@ viewKnownCardThumb : Bool -> Dict String CardData -> Action.CardRef -> Html Msg
 viewKnownCardThumb upsideDown cache card =
     let
         maybeUrl =
-            cachedImageUrl cache card
+            cachedThumbUrl 240 cache card
 
         baseStyles =
             [ style "width" cardW
@@ -4439,15 +4550,7 @@ viewKnownCardThumb upsideDown cache card =
     in
     case maybeUrl of
         Just imageUrl ->
-            div
-                (baseStyles
-                    ++ [ style "background-image" ("url('" ++ imageUrl ++ "')")
-                       , style "background-size" "cover"
-                       , style "background-position" "center"
-                       , style "background-color" "#e2e8f0"
-                       ]
-                )
-                []
+            pictureOverPlaceholder baseStyles card.name imageUrl "center"
 
         Nothing ->
             viewNoImageCard baseStyles card.name
@@ -6145,18 +6248,13 @@ viewPrizesModal cache playerName taken remaining =
                 , style "cursor" "pointer"
                 , onClick (PileCardClicked card.id card.name)
                 ]
-                [ case cachedImageUrl cache card of
+                [ case cachedThumbUrl 240 cache card of
                     Just u ->
-                        div
-                            [ style "width" "100%"
-                            , style "height" "100%"
-                            , style "border-radius" "5px"
-                            , style "background-image" ("url('" ++ u ++ "')")
-                            , style "background-size" "cover"
-                            , style "background-position" "center"
-                            , style "background-color" "#e2e8f0"
-                            ]
-                            []
+                        pictureOverPlaceholder
+                            [ style "width" "100%", style "height" "100%", style "border-radius" "5px" ]
+                            card.name
+                            u
+                            "center"
 
                     Nothing ->
                         viewNoImageCard
@@ -6301,17 +6399,9 @@ viewDiscardModal cache playerName cards =
                 , style "cursor" "pointer"
                 , onClick (PileCardClicked card.id card.name)
                 ]
-                ([ case cachedImageUrl cache card of
+                ([ case cachedThumbUrl 240 cache card of
                     Just u ->
-                        div
-                            (tileStyles
-                                ++ [ style "background-image" ("url('" ++ u ++ "')")
-                                   , style "background-size" "cover"
-                                   , style "background-position" "center"
-                                   , style "background-color" "#e2e8f0"
-                                   ]
-                            )
-                            []
+                        pictureOverPlaceholder tileStyles card.name u "center"
 
                     Nothing ->
                         viewNoImageCard tileStyles card.name
@@ -6419,25 +6509,12 @@ viewStackGallery cache cards index =
                         "Tool"
 
         bigImage =
-            case selected |> Maybe.andThen (cachedImageUrl cache) of
-                Just url ->
-                    img
-                        [ src (url)
-                        , style "max-height" "62vh"
-                        , style "max-width" "90vw"
-                        , style "border-radius" "8px"
-                        , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
-                        , style "display" "block"
-                        ]
-                        []
+            case selected of
+                Just card ->
+                    viewBigCard cache "62vh" card
 
                 Nothing ->
-                    div
-                        [ style "color" "white"
-                        , style "font-style" "italic"
-                        , style "padding" "4rem 3rem"
-                        ]
-                        [ text ((selected |> Maybe.map .name |> Maybe.withDefault "") ++ "…") ]
+                    text ""
 
         countBadge count =
             if count > 1 then
@@ -6505,7 +6582,7 @@ viewStackGallery cache cards index =
                             "0.7"
                         )
                     , style "background-image"
-                        (case cachedImageUrl cache card of
+                        (case cachedThumbUrl 240 cache card of
                             Just url ->
                                 "url('" ++ url ++ "')"
 
@@ -6605,20 +6682,7 @@ viewCardPopup cache popup =
                     [ text ("Card not found: " ++ id) ]
 
             ShowingCard _ cardData ->
-                case cardData.imageUrl of
-                    Just imageUrl ->
-                        img
-                            [ src (imageUrl)
-                            , style "max-height" "80vh"
-                            , style "max-width" "90vw"
-                            , style "border-radius" "8px"
-                            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
-                            , style "display" "block"
-                            ]
-                            []
-
-                    Nothing ->
-                        text ""
+                viewCardDetail cardData
 
             ShowingMove cardData moveName ->
                 viewMoveDetail cardData moveName
@@ -6634,25 +6698,40 @@ viewCardPopup cache popup =
                 viewStackGallery cache cards index
 
             ShowingHalves cards ->
-                div [ style "display" "flex", style "gap" "0" ]
-                    (List.map
-                        (\card ->
-                            case cachedImageUrl cache card of
-                                Just u ->
-                                    img
-                                        [ src (u)
-                                        , style "max-height" "80vh"
-                                        , style "max-width" "45vw"
-                                        , style "display" "block"
-                                        , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
-                                        ]
-                                        []
+                div
+                    [ style "display" "flex"
+                    , style "flex-wrap" "wrap"
+                    , style "gap" "1.2rem"
+                    , style "align-items" "center"
+                    , style "justify-content" "center"
+                    ]
+                    [ div [ style "display" "flex", style "gap" "0" ]
+                        (List.map
+                            (\card ->
+                                case cachedImageUrl cache card of
+                                    Just u ->
+                                        img
+                                            [ src u
+                                            , class "reveal"
+                                            , style "max-height" "80vh"
+                                            , style "max-width" "45vw"
+                                            , style "display" "block"
+                                            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+                                            ]
+                                            []
 
-                                Nothing ->
-                                    text ""
+                                    Nothing ->
+                                        text ""
+                            )
+                            cards
                         )
-                        cards
-                    )
+                    , case cards |> List.head |> Maybe.andThen (cachedCardData cache) of
+                        Just data ->
+                            viewCardInfo "80vh" data
+
+                        Nothing ->
+                            text ""
+                    ]
         ]
 
 
@@ -6722,7 +6801,7 @@ viewAbilityDetail ability =
             , style "line-height" "1.6"
             , style "margin" "0"
             ]
-            [ text ability.effect ]
+            (viewRichText ability.effect)
         ]
 
 
@@ -6773,22 +6852,398 @@ viewAttackDetail attack =
                 , style "line-height" "1.6"
                 , style "margin" "0"
                 ]
-                [ text attack.effect ]
+                (viewRichText attack.effect)
         ]
+
+
+{-| The big card: the picture and, beside it, what the card does, with only what
+matters in a game (no ids, numbers or rarity). -}
+viewCardDetail : CardData -> Html Msg
+viewCardDetail data =
+    viewCardDetailSized "80vh" data
+
+
+viewCardDetailSized : String -> CardData -> Html Msg
+viewCardDetailSized maxHeight data =
+    let
+        -- The picture's box is sized before the picture arrives (cards are
+        -- 733 x 1024), so the text beside it does not jump when it loads.
+        pictureHeight =
+            "min(" ++ maxHeight ++ ", calc(min(90vw, 28rem) * 1024 / 733))"
+    in
+    div
+        [ style "display" "flex"
+        , style "flex-wrap" "wrap"
+        , style "gap" "1.2rem"
+        , style "align-items" "center"
+        , style "justify-content" "center"
+        , style "max-width" "95vw"
+        ]
+        [ case data.imageUrl of
+            Just imageUrl ->
+                img
+                    [ src imageUrl
+                    , alt (Maybe.withDefault "" data.name)
+                    , class "reveal"
+                    , style "height" pictureHeight
+                    , style "aspect-ratio" "733 / 1024"
+                    , style "object-fit" "contain"
+                    , style "border-radius" "8px"
+                    , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+                    , style "display" "block"
+                    ]
+                    []
+
+            Nothing ->
+                div [ style "height" pictureHeight, style "aspect-ratio" "733 / 1024" ] []
+        , viewCardInfo maxHeight data
+        ]
+
+
+viewCardInfo : String -> CardData -> Html Msg
+viewCardInfo maxHeight data =
+    let
+        -- The lettering the cards print on their banners: coloured for Trainers
+        -- and ACE SPEC, grey for Pokémon stages and Energy.
+        badgeColour label =
+            case label of
+                "Item" ->
+                    "#1b6ac9"
+
+                "Supporter" ->
+                    "#e8651b"
+
+                "Stadium" ->
+                    "#2f9e3f"
+
+                "Pokémon Tool" ->
+                    "#5b3fb0"
+
+                "ACE SPEC" ->
+                    "#d6247f"
+
+                _ ->
+                    "#4a5058"
+
+        stageBadge label =
+            span
+                [ style "font-size" "0.8rem"
+                , style "font-weight" "800"
+                , style "font-style" "italic"
+                , style "padding" "0.1rem 0.6rem"
+                , style "border-radius" "4px"
+                , style "background" "linear-gradient(#f4f6f8, #cdd3da)"
+                , style "border" "1px solid #b8c0c9"
+                , style "color" (badgeColour label)
+                ]
+                [ text label ]
+
+        badgeLabel subtype =
+            case subtype of
+                "Basic Stage" ->
+                    "Basic"
+
+                "Tool" ->
+                    "Pokémon Tool"
+
+                _ ->
+                    subtype
+
+        panel =
+            [ style "background" "white"
+            , style "color" "#2d3748"
+            , style "border-radius" "10px"
+            , style "padding" "1rem 1.1rem"
+            , style "width" "min(90vw, 26rem)"
+            , style "max-height" maxHeight
+            , style "overflow-y" "auto"
+            , style "box-shadow" "0 8px 32px rgba(0,0,0,0.5)"
+            , style "cursor" "default"
+            , style "box-sizing" "border-box"
+            , -- A click on the text is not a click on the backdrop.
+              Html.Events.stopPropagationOn "click" (Decode.succeed ( NoOp, True ))
+            ]
+
+        energyIcons size types =
+            List.map (\t -> viewEnergyCostSized size t) types
+
+        header =
+            div [ style "margin-bottom" "0.8rem" ]
+                [ div
+                    [ style "display" "flex"
+                    , style "align-items" "center"
+                    , style "justify-content" "space-between"
+                    , style "gap" "0.6rem"
+                    ]
+                    [ div
+                        [ style "display" "flex"
+                        , style "flex-wrap" "wrap"
+                        , style "align-items" "center"
+                        , style "gap" "0.35rem"
+                        ]
+                        (data.subtypes
+                            |> List.filter (\t -> String.toLower t /= "trainer-owned")
+                            |> List.map (badgeLabel >> stageBadge)
+                        )
+                    , case
+                        if List.member "Basic Energy" data.subtypes then
+                            Nothing
+
+                        else
+                            data.regulation
+                      of
+                        Just mark ->
+                            span
+                                [ Html.Attributes.title ("Regulation mark " ++ mark)
+                                , style "display" "inline-flex"
+                                , style "align-items" "center"
+                                , style "justify-content" "center"
+                                , style "min-width" "1.2rem"
+                                , style "height" "1.2rem"
+                                , style "box-sizing" "border-box"
+                                , style "padding" "0 0.2rem"
+                                , style "border" "1.5px solid #2d3748"
+                                , style "border-radius" "3px"
+                                , style "font-size" "0.75rem"
+                                , style "font-weight" "800"
+                                , style "color" "#2d3748"
+                                , style "line-height" "1"
+                                ]
+                                [ text mark ]
+
+                        Nothing ->
+                            text ""
+                    ]
+                , div
+                    [ style "display" "flex"
+                    , style "align-items" "center"
+                    , style "justify-content" "space-between"
+                    , style "gap" "0.6rem"
+                    , style "margin-top" "0.35rem"
+                    ]
+                    [ span [ style "font-size" "1.25rem", style "font-weight" "800" ] [ text (Maybe.withDefault "" data.name) ]
+                    , case data.stats of
+                        Just stats ->
+                            span
+                                [ style "display" "inline-flex"
+                                , style "align-items" "center"
+                                , style "gap" "0.35rem"
+                                , style "white-space" "nowrap"
+                                ]
+                                (List.filterMap identity
+                                    [ stats.hp
+                                        |> Maybe.map
+                                            (\hp ->
+                                                span [ style "display" "inline-flex", style "align-items" "baseline", style "gap" "0.2rem" ]
+                                                    [ span [ style "font-size" "0.65rem", style "font-weight" "800", style "color" "#4a5568" ] [ text "HP" ]
+                                                    , span [ style "font-size" "1.5rem", style "font-weight" "800", style "line-height" "1" ] [ text hp ]
+                                                    ]
+                                            )
+                                    ]
+                                    ++ energyIcons 20 stats.types
+                                )
+
+                        Nothing ->
+                            text ""
+                    ]
+                , case data.stats |> Maybe.andThen .evolvesFrom of
+                    Just from ->
+                        div [ style "font-size" "0.8rem", style "color" "#718096", style "margin-top" "0.3rem" ]
+                            [ text ("Evolves from " ++ from) ]
+
+                    Nothing ->
+                        text ""
+                ]
+
+        block children =
+            div
+                [ style "background" "#f7fafc"
+                , style "border" "1px solid #e2e8f0"
+                , style "border-radius" "8px"
+                , style "padding" "0.6rem 0.75rem"
+                , style "margin-bottom" "0.55rem"
+                ]
+                children
+
+        description effect =
+            if String.isEmpty effect then
+                text ""
+
+            else
+                p
+                    [ style "margin" "0.4rem 0 0 0"
+                    , style "font-size" "0.85rem"
+                    , style "line-height" "1.5"
+                    , style "color" "#4a5568"
+                    ]
+                    (viewRichText effect)
+
+        abilityBlock ability =
+            block
+                [ div [ style "display" "flex", style "align-items" "center", style "gap" "0.5rem" ]
+                    [ span
+                        [ style "background" "#c53030"
+                        , style "color" "white"
+                        , style "font-size" "0.65rem"
+                        , style "font-weight" "800"
+                        , style "letter-spacing" "0.05em"
+                        , style "text-transform" "uppercase"
+                        , style "padding" "0.12rem 0.5rem"
+                        , style "border-radius" "999px"
+                        ]
+                        [ text "Ability" ]
+                    , span [ style "font-weight" "700", style "color" "#c53030" ] [ text ability.name ]
+                    ]
+                , description ability.effect
+                ]
+
+        attackBlock attack =
+            block
+                [ div [ style "display" "flex", style "align-items" "center", style "gap" "0.5rem" ]
+                    [ div [ style "display" "flex", style "gap" "2px" ] (List.map viewEnergyCost attack.cost)
+                    , span [ style "font-weight" "700", style "flex" "1" ] [ text attack.name ]
+                    , span [ style "font-weight" "800" ] [ text attack.damage ]
+                    ]
+                , description attack.effect
+                ]
+
+        matchupText label matchup =
+            div [ style "display" "flex", style "flex-wrap" "wrap", style "align-items" "center", style "justify-content" "center", style "gap" "0.1rem 0.3rem", style "font-size" "0.8rem" ]
+                [ span [ style "color" "#718096", style "text-transform" "uppercase", style "font-size" "0.6rem", style "font-weight" "700", style "letter-spacing" "0.03em" ] [ text label ]
+                , case matchup of
+                    Just m ->
+                        span [ style "display" "inline-flex", style "align-items" "center", style "gap" "0.2rem", style "font-weight" "700", style "white-space" "nowrap" ]
+                            [ viewEnergyCostSized 18 m.energy, text m.value ]
+
+                    Nothing ->
+                        text ""
+                ]
+
+        footer stats =
+            div
+                [ style "display" "grid"
+                , style "grid-template-columns" "repeat(3, minmax(0, 1fr))"
+                , style "gap" "0.4rem 0.5rem"
+                , style "border-top" "1px solid #e2e8f0"
+                , style "padding-top" "0.6rem"
+                , style "margin-top" "0.2rem"
+                ]
+                [ matchupText "Weakness" stats.weakness
+                , matchupText "Resistance" stats.resistance
+                , div [ style "display" "flex", style "flex-wrap" "wrap", style "align-items" "center", style "justify-content" "center", style "gap" "0.1rem 0.3rem", style "font-size" "0.8rem" ]
+                    [ span [ style "color" "#718096", style "text-transform" "uppercase", style "font-size" "0.6rem", style "font-weight" "700", style "letter-spacing" "0.03em" ] [ text "Retreat" ]
+                    , if List.isEmpty stats.retreat then
+                        text ""
+
+                      else
+                        span [ style "display" "inline-flex", style "gap" "2px" ] (List.map (viewEnergyCostSized 18) stats.retreat)
+                    ]
+                ]
+    in
+    div panel
+        (header
+            :: List.map abilityBlock data.abilities
+            ++ List.map attackBlock data.attacks
+            ++ (case data.rule of
+                    Just rule ->
+                        [ block [ p [ style "margin" "0", style "font-size" "0.88rem", style "line-height" "1.5" ] (viewRichText rule) ] ]
+
+                    Nothing ->
+                        []
+               )
+            ++ (case data.stats of
+                    Just stats ->
+                        [ footer stats ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+viewEnergyCostSized : Int -> String -> Html Msg
+viewEnergyCostSized size energyType =
+    case CardSource.energyIconUrl energyType of
+        Just icon ->
+            viewEnergyIcon size energyType icon
+
+        Nothing ->
+            text energyType
 
 
 viewEnergyCost : String -> Html Msg
 viewEnergyCost energyType =
-    span
-        [ style "font-size" "0.72em"
-        , style "font-weight" "600"
-        , style "background" "#e2e8f0"
-        , style "color" "#4a5568"
-        , style "padding" "0.15em 0.4em"
-        , style "border-radius" "999px"
-        , style "white-space" "nowrap"
+    case CardSource.energyIconUrl energyType of
+        Just icon ->
+            viewEnergyIcon 20 energyType icon
+
+        Nothing ->
+            span
+                [ style "font-size" "0.72em"
+                , style "font-weight" "600"
+                , style "background" "#e2e8f0"
+                , style "color" "#4a5568"
+                , style "padding" "0.15em 0.4em"
+                , style "border-radius" "999px"
+                , style "white-space" "nowrap"
+                ]
+                [ text energyType ]
+
+
+{-| An Energy type's icon, `size` pixels square; `title` says which type. -}
+viewEnergyIcon : Int -> String -> String -> Html Msg
+viewEnergyIcon size title icon =
+    img
+        [ src icon
+        , alt title
+        , Html.Attributes.title title
+        , style "width" (String.fromInt size ++ "px")
+        , style "height" (String.fromInt size ++ "px")
+        , style "vertical-align" "middle"
+        , style "flex-shrink" "0"
         ]
-        [ text energyType ]
+        []
+
+
+{-| Card text with its Energy tokens (`{R}`) shown as the type's little icon, in
+the text's own size. -}
+viewRichText : String -> List (Html Msg)
+viewRichText text_ =
+    case String.split "{" text_ of
+        [] ->
+            []
+
+        first :: rest ->
+            text first
+                :: List.concatMap
+                    (\piece ->
+                        case String.split "}" piece of
+                            token :: after :: more ->
+                                let
+                                    afterText =
+                                        String.join "}" (after :: more)
+                                in
+                                case CardSource.energyIconUrl token of
+                                    Just icon ->
+                                        [ img
+                                            [ src icon
+                                            , alt token
+                                            , style "height" "1.15em"
+                                            , style "width" "1.15em"
+                                            , style "vertical-align" "-0.2em"
+                                            , style "margin" "0 0.05em"
+                                            ]
+                                            []
+                                        , text afterText
+                                        ]
+
+                                    Nothing ->
+                                        [ text (token ++ afterText) ]
+
+                            _ ->
+                                [ text ("{" ++ piece) ]
+                    )
+                    rest
 
 
 viewDamageDetail : DamageInfo -> Html Msg

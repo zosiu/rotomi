@@ -13,7 +13,25 @@ card id name =
 suite : Test
 suite =
     describe "CardSource"
-        [ describe "lookupFor"
+        [ describe "smallPictureUrl"
+            [ test "a real set code is turned into the server's own set id" <|
+                \_ ->
+                    CardSource.smallPictureUrl "https://images.pokedata.ovh/en/PRE/4"
+                        |> Expect.equal (Just "https://images.pokedata.ovh/en/sv8pt5/4.webp")
+            , test "an id the server already uses is kept" <|
+                \_ ->
+                    CardSource.smallPictureUrl "https://images.pokedata.ovh/en/svalt/221"
+                        |> Expect.equal (Just "https://images.pokedata.ovh/en/svalt/221.webp")
+            , test "basic energy pictures" <|
+                \_ ->
+                    CardSource.smallPictureUrl "https://images.pokedata.ovh/en/SVE/1"
+                        |> Expect.equal (Just "https://images.pokedata.ovh/en/sve/1.webp")
+            , test "an unknown set or another host stays as it is" <|
+                \_ ->
+                    ( CardSource.smallPictureUrl "https://images.pokedata.ovh/en/ZZZ/4", CardSource.smallPictureUrl "https://example.com/a.png" )
+                        |> Expect.equal ( Nothing, Nothing )
+            ]
+        , describe "lookupFor"
             [ test "an ordinary log id is asked for by its real set code and number, the special-print suffix dropped" <|
                 \_ ->
                     CardSource.lookupFor (card "sv8-5_71_sph" "Dreepy")
@@ -88,6 +106,12 @@ suite =
                                       , regulation = Just "H"
                                       , subtypes = [ "Tool" ]
                                       , rule = Just "Move an Energy."
+                                      , hp = Nothing
+                                      , types = []
+                                      , weakness = Nothing
+                                      , resistance = Nothing
+                                      , retreatCost = []
+                                      , evolvesFrom = Nothing
                                       , attacks = []
                                       , abilities = []
                                       }
@@ -115,6 +139,40 @@ suite =
                 \_ ->
                     CardSource.decodeResponse "<html>"
                         |> Expect.equal Nothing
+            ]
+        , describe "energy icons"
+            [ test "a type name or letter has its icon" <|
+                \_ ->
+                    ( CardSource.energyIconUrl "Fire", CardSource.energyIconUrl "L", CardSource.energyIconUrl "Colorless" )
+                        |> Expect.equal
+                            ( Just "https://images.pokedata.ovh/energies/R.png"
+                            , Just "https://images.pokedata.ovh/energies/L.png"
+                            , Just "https://images.pokedata.ovh/energies/C.png"
+                            )
+            , test "the API calls Darkness just Dark in costs, types and weaknesses" <|
+                \_ ->
+                    CardSource.energyIconUrl "Dark"
+                        |> Expect.equal (Just "https://images.pokedata.ovh/energies/D.png")
+            , test "an unknown type has none" <|
+                \_ ->
+                    CardSource.energyIconUrl "Banana"
+                        |> Expect.equal Nothing
+            , test "a basic Energy card has its type's icon, a special one has none" <|
+                \_ ->
+                    ( CardSource.energyIconOfName "Basic Psychic Energy", CardSource.energyIconOfName "Telepathic Psychic Energy" )
+                        |> Expect.equal ( Just "https://images.pokedata.ovh/energies/P.png", Nothing )
+            ]
+        , describe "Energy types written as words"
+            [ test "'fire Energy' in a description becomes the type's token, so it shows as an icon" <|
+                \_ ->
+                    CardSource.cleanText "50 damage for each fire Energy and each Lightning Energy; Basic metal Energy; darkness Energy; Special Energy"
+                        |> Expect.equal "50 damage for each {R} Energy and each {L} Energy; Basic {M} Energy; {D} Energy; Special Energy"
+            ]
+        , describe "cleanText"
+            [ test "keeps the Energy tokens for icons but removes markup and placeholders" <|
+                \_ ->
+                    CardSource.cleanText "Pokémon {ex} and v_atk <i>(rules)</i> take {R}{R} damage"
+                        |> Expect.equal "Pokémon ex and V (rules) take {R}{R} damage"
             ]
         , describe "sanitiseText"
             [ test "removes markup and placeholders" <|

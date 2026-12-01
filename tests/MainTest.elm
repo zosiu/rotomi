@@ -14,13 +14,13 @@ import Test exposing (Test, describe, test)
 
 cardDataWithImage : String -> CardData
 cardDataWithImage url =
-    { imageUrl = Just url, attacks = [], abilities = [], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing }
+    { imageUrl = Just url, attacks = [], abilities = [], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing, stats = Nothing }
 
 
 {-| What the card API answers for one Pokémon, as the card data we expect from it. -}
 pokemonCardData : String -> String -> CardData
 pokemonCardData name url =
-    { imageUrl = Just url, attacks = [], abilities = [], category = Just "pokemon", name = Just name, regulation = Just "H", subtypes = [ "Basic Stage" ], rule = Nothing }
+    { imageUrl = Just url, attacks = [], abilities = [], category = Just "pokemon", name = Just name, regulation = Just "H", subtypes = [ "Basic Stage" ], rule = Nothing, stats = Just { hp = Nothing, types = [], weakness = Nothing, resistance = Nothing, retreat = [], evolvesFrom = Nothing } }
 
 
 {-| The card API's answer for a single Pokémon (set code, number, name, image). -}
@@ -525,7 +525,7 @@ suite =
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
                         ability = { abilityType = "Ability", name = "Recon Directive", effect = "Once during your turn..." }
-                        cardData = { imageUrl = Just "https://images.pokedata.ovh/en/PRE/72", attacks = [], abilities = [ ability ], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing }
+                        cardData = { imageUrl = Just "https://images.pokedata.ovh/en/PRE/72", attacks = [], abilities = [ ability ], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing, stats = Nothing }
                         cache = Dict.fromList [ ( "sv8-5_72_sph", cardData ) ]
                     in
                     update (MoveClicked "sv8-5_72_sph" "Recon Directive") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty })
@@ -544,7 +544,7 @@ suite =
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
                         json = "{\"cards\":{\"Pokémon\":[{\"id\":\"sv4_160\",\"name\":\"Foo\",\"set\":\"PAR\",\"#\":\"160\",\"image\":\"https://images.pokedata.ovh/en/SV4/160\",\"regulation\":\"G\",\"subtypes\":[\"Stage 1\"],\"attacks\":[{\"name\":\"Tackle\",\"text\":\"Hit <i>hard</i>.\",\"cost\":[\"Colorless\"],\"damage\":\"10\"}]}]}}"
-                        expectedData = { imageUrl = Just "https://images.pokedata.ovh/en/SV4/160", attacks = [ { name = "Tackle", cost = [ "Colorless" ], damage = "10", effect = "Hit hard." } ], abilities = [], category = Just "pokemon", name = Just "Foo", regulation = Just "G", subtypes = [ "Stage 1" ], rule = Nothing }
+                        expectedData = { imageUrl = Just "https://images.pokedata.ovh/en/SV4/160", attacks = [ { name = "Tackle", cost = [ "Colorless" ], damage = "10", effect = "Hit hard." } ], abilities = [], category = Just "pokemon", name = Just "Foo", regulation = Just "G", subtypes = [ "Stage 1" ], rule = Nothing, stats = Just { hp = Nothing, types = [], weakness = Nothing, resistance = Nothing, retreat = [], evolvesFrom = Nothing } }
                     in
                     update (GotCards [ { id = "sv4_160", name = "sv4_160" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingMove "sv4_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
                         |> Tuple.first
@@ -557,12 +557,13 @@ suite =
                         expectedData =
                             { imageUrl = Just "https://example.com/img"
                             , attacks = [ { name = "Scratch", cost = [ "Colorless" ], damage = "10", effect = "" } ]
-                            , abilities = [ { abilityType = "Ability", name = "Swift Run", effect = "Once per turn, like Pokémon V. Do Fire damage." } ]
+                            , abilities = [ { abilityType = "Ability", name = "Swift Run", effect = "Once per turn, like Pokémon V. Do {R} damage." } ]
                             , category = Just "pokemon"
                             , name = Just "Mega ex"
                             , regulation = Just "I"
                             , subtypes = [ "ex" ]
                             , rule = Nothing
+                            , stats = Just { hp = Nothing, types = [], weakness = Nothing, resistance = Nothing, retreat = [], evolvesFrom = Nothing }
                             }
                     in
                     update (GotCards [ { id = "sv4_1", name = "Mega ex" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_1" "Mega ex")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty })
@@ -2243,7 +2244,7 @@ suite =
                 \_ ->
                     let
                         withCategory cat =
-                            Dict.fromList [ ( "x_1", { imageUrl = Nothing, attacks = [], abilities = [], category = Just cat, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing } ) ]
+                            Dict.fromList [ ( "x_1", { imageUrl = Nothing, attacks = [], abilities = [], category = Just cat, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing, stats = Nothing } ) ]
 
                         card =
                             { id = "x_1", name = "Energy Recycler" }

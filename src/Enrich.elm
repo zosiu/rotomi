@@ -3250,6 +3250,11 @@ attachSourceChoices ctx group =
                 []
                 holders
 
+        activeHolder st =
+            Instances.activeSlot state st.player
+                |> Maybe.map .instance
+                |> Maybe.andThen (\iid -> if List.member iid st.allHolders then Just iid else Nothing)
+
         slotText player iid =
             (if Instances.activeSlot state player |> Maybe.map .instance |> (==) (Just iid) then
                 "Active"
@@ -3278,7 +3283,18 @@ attachSourceChoices ctx group =
                     -- the target at the moment: picking the one that is the target
                     -- just moves the target elsewhere.
                     offered =
-                        st.allHolders
+                        -- ...except for an effect that always moves it off the
+                        -- Active Pokémon (Volt Cyclone, Handheld Fan): no question.
+                        case activeHolder st of
+                            Just active ->
+                                if isActiveAttachGroup group then
+                                    [ active ]
+
+                                else
+                                    st.allHolders
+
+                            Nothing ->
+                                st.allHolders
                 in
                 case ( distinct st.player offered, st.source ) of
                     ( _ :: _ :: _ as options, Just chosen ) ->

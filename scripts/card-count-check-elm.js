@@ -8768,8 +8768,8 @@ var $author$project$Enrich$attachSourceChoices = F2(
 							$elm$core$List$head(
 								A2(
 									$elm$core$List$filter,
-									function (_v2) {
-										var i = _v2.b;
+									function (_v3) {
+										var i = _v3.b;
 										return _Utils_eq(i, iid);
 									},
 									A2(
@@ -8841,10 +8841,32 @@ var $author$project$Enrich$attachSourceChoices = F2(
 					_List_Nil,
 					holders);
 			});
+		var activeHolder = function (st) {
+			return A2(
+				$elm$core$Maybe$andThen,
+				function (iid) {
+					return A2($elm$core$List$member, iid, st.allHolders) ? $elm$core$Maybe$Just(iid) : $elm$core$Maybe$Nothing;
+				},
+				A2(
+					$elm$core$Maybe$map,
+					function ($) {
+						return $.instance;
+					},
+					A2($author$project$Instances$activeSlot, state, st.player)));
+		};
 		return A2(
 			$elm$core$List$filterMap,
 			function (st) {
-				var offered = st.allHolders;
+				var offered = function () {
+					var _v2 = activeHolder(st);
+					if (_v2.$ === 'Just') {
+						var active = _v2.a;
+						return $author$project$Enrich$isActiveAttachGroup(group) ? _List_fromArray(
+							[active]) : st.allHolders;
+					} else {
+						return st.allHolders;
+					}
+				}();
 				var _v0 = _Utils_Tuple2(
 					A2(distinct, st.player, offered),
 					st.source);

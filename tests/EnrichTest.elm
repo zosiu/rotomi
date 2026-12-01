@@ -1229,6 +1229,21 @@ suite =
                         |> Maybe.map (\g -> List.map (\m -> ( m.from, m.to, List.length m.cards )) (List.filter (\m -> m.to == ZHand) g.moves))
                         |> Expect.equal (Just [ ( ZActive, ZHand, 1 ), ( ZActive, ZHand, 1 ) ])
             ]
+        , describe "Volt Cyclone choices"
+            [ test "the energy always comes off the Active attacker: no question even when a benched Pokémon holds the same energy" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (sv6_77) Iron Thorns ex to the Active Spot."
+                        , TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A attached (mee_12) Basic Lightning Energy to (sv6_77) Iron Thorns ex in the Active Spot."
+                        , TopLine "A attached (mee_12) Basic Lightning Energy to (aaa_1) Foo on the Bench."
+                        , TopLine "A attached (mee_12) Basic Lightning Energy to (sv6_77) Iron Thorns ex in the Active Spot."
+                        , TopLine "A's (sv6_77) Iron Thorns ex used Volt Cyclone on B's (bbb_1) Baz for 140 damage."
+                        , DetailLine "A attached (mee_12) Basic Lightning Energy to (aaa_1) Foo on the Bench."
+                        ]
+                        |> Maybe.map (\g -> List.filter (\c -> c.role == 1) g.choicePoints |> List.length)
+                        |> Expect.equal (Just 0)
+            ]
         , describe "Delightful Kiss"
             [ test "both energy go to the same Pokémon: one choice, the second attach follows the first" <|
                 \_ ->
