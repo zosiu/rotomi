@@ -9679,8 +9679,8 @@ var $author$project$Enrich$choicePointsOf = F5(
 					var target = action.a.target;
 					return A2(
 						$elm$core$List$any,
-						function (_v10) {
-							var earlier = _v10.b;
+						function (_v12) {
+							var earlier = _v12.b;
 							if (earlier.$ === 'Attached') {
 								var e = earlier.a;
 								return _Utils_eq(e.target.player, target.player) && _Utils_eq(e.target.card.id, target.card.id);
@@ -9702,33 +9702,59 @@ var $author$project$Enrich$choicePointsOf = F5(
 		};
 		var identicalHitsOnAllCopies = F3(
 			function (line, info, action) {
-				if (action.$ === 'TookDamage') {
-					var pokemon = action.a.pokemon;
-					var amount = action.a.amount;
-					var sameHit = function (a) {
-						if (a.$ === 'TookDamage') {
-							var h = a.a;
-							return _Utils_eq(h.pokemon.player, pokemon.player) && (_Utils_eq(h.pokemon.card.id, pokemon.card.id) && _Utils_eq(h.amount, amount));
-						} else {
-							return false;
-						}
-					};
-					var hits = $elm$core$List$length(
-						A2(
-							$elm$core$List$filter,
-							function (_v6) {
-								var a = _v6.b;
-								return sameHit(a);
-							},
-							pairs));
-					return (!A2(
-						$elm$core$Dict$member,
-						_Utils_Tuple2(line, info.role),
-						ctx.groupChoices)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id) >= 2) && (_Utils_cmp(
-						hits,
-						A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id)) > -1));
-				} else {
-					return false;
+				switch (action.$) {
+					case 'TookDamage':
+						var pokemon = action.a.pokemon;
+						var amount = action.a.amount;
+						var sameHit = function (a) {
+							if (a.$ === 'TookDamage') {
+								var h = a.a;
+								return _Utils_eq(h.pokemon.player, pokemon.player) && (_Utils_eq(h.pokemon.card.id, pokemon.card.id) && _Utils_eq(h.amount, amount));
+							} else {
+								return false;
+							}
+						};
+						var hits = $elm$core$List$length(
+							A2(
+								$elm$core$List$filter,
+								function (_v6) {
+									var a = _v6.b;
+									return sameHit(a);
+								},
+								pairs));
+						return (!A2(
+							$elm$core$Dict$member,
+							_Utils_Tuple2(line, info.role),
+							ctx.groupChoices)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id) >= 2) && (_Utils_cmp(
+							hits,
+							A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id)) > -1));
+					case 'PlacedDamageCounters':
+						var pokemon = action.a.pokemon;
+						var count = action.a.count;
+						var sameHit = function (a) {
+							if (a.$ === 'PlacedDamageCounters') {
+								var h = a.a;
+								return _Utils_eq(h.pokemon.player, pokemon.player) && (_Utils_eq(h.pokemon.card.id, pokemon.card.id) && _Utils_eq(h.count, count));
+							} else {
+								return false;
+							}
+						};
+						var hits = $elm$core$List$length(
+							A2(
+								$elm$core$List$filter,
+								function (_v8) {
+									var a = _v8.b;
+									return sameHit(a);
+								},
+								pairs));
+						return (!A2(
+							$elm$core$Dict$member,
+							_Utils_Tuple2(line, info.role),
+							ctx.groupChoices)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id) >= 2) && (_Utils_cmp(
+							hits,
+							A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id)) > -1));
+					default:
+						return false;
 				}
 			});
 		var earlierAttachments = F2(

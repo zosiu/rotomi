@@ -776,8 +776,8 @@ choicePointsOf ctx guessed group post lineStates =
         onePokemon =
             has CardKnowledge.AttachesToOnePokemon group
 
-        -- "X took 110 damage" lines as many as there are copies of X in play, all
-        -- for the same amount: every copy is hit exactly once, so which line is
+        -- "X took 110 damage" / "put 4 damage counters on X" lines as many as there
+        -- are copies of X in play, all for the same amount: every copy is hit exactly once, so which line is
         -- which copy changes nothing (unless the user already chose).
         identicalHitsOnAllCopies line info action =
             case action of
@@ -787,6 +787,23 @@ choicePointsOf ctx guessed group post lineStates =
                             case a of
                                 TookDamage h ->
                                     h.pokemon.player == pokemon.player && h.pokemon.card.id == pokemon.card.id && h.amount == amount
+
+                                _ ->
+                                    False
+
+                        hits =
+                            List.length (List.filter (\( _, a, _ ) -> sameHit a) pairs)
+                    in
+                    not (Dict.member ( line, info.role ) ctx.groupChoices)
+                        && copiesInPlay ctx pokemon.player pokemon.card.id >= 2
+                        && hits >= copiesInPlay ctx pokemon.player pokemon.card.id
+
+                PlacedDamageCounters { pokemon, count } ->
+                    let
+                        sameHit a =
+                            case a of
+                                PlacedDamageCounters h ->
+                                    h.pokemon.player == pokemon.player && h.pokemon.card.id == pokemon.card.id && h.count == count
 
                                 _ ->
                                     False

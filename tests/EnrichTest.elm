@@ -1200,6 +1200,20 @@ suite =
                         |> Maybe.map (\g -> List.length g.choicePoints)
                         |> Expect.equal (Just 0)
             ]
+        , describe "identical counters on every copy"
+            [ test "as many identical counter lines as copies in play need no choice" <|
+                \_ ->
+                    lastGroup
+                        [ TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "A attached (mee_1) Basic Fire Energy to (aaa_1) Foo on the Bench."
+                        , TopLine "A played (aaa_1) Foo to the Bench."
+                        , TopLine "B's (bbb_1) Bar used Spin."
+                        , DetailLine "B put 4 damage counters on A's (aaa_1) Foo."
+                        , DetailLine "B put 4 damage counters on A's (aaa_1) Foo."
+                        ]
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 0)
+            ]
         , describe "Delightful Kiss"
             [ test "both energy go to the same Pokémon: one choice, the second attach follows the first" <|
                 \_ ->
