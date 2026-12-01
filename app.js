@@ -22370,6 +22370,43 @@ var $author$project$Main$viewNoImageCard = F2(
 					$elm$html$Html$text(name)
 				]));
 	});
+var $author$project$Main$pictureOverPlaceholder = F4(
+	function (outer, name, url, position) {
+		return A2(
+			$elm$html$Html$div,
+			_Utils_ap(
+				outer,
+				_List_fromArray(
+					[
+						A2($elm$html$Html$Attributes$style, 'position', 'relative'),
+						A2($elm$html$Html$Attributes$style, 'overflow', 'hidden')
+					])),
+			_List_fromArray(
+				[
+					A2(
+					$author$project$Main$viewNoImageCard,
+					_List_fromArray(
+						[
+							A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
+							A2($elm$html$Html$Attributes$style, 'inset', '0'),
+							A2($elm$html$Html$Attributes$style, 'width', '100%'),
+							A2($elm$html$Html$Attributes$style, 'height', '100%'),
+							A2($elm$html$Html$Attributes$style, 'box-sizing', 'border-box')
+						]),
+					name),
+					A2(
+					$elm$html$Html$div,
+					_List_fromArray(
+						[
+							A2($elm$html$Html$Attributes$style, 'position', 'absolute'),
+							A2($elm$html$Html$Attributes$style, 'inset', '0'),
+							A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (url + '\')')),
+							A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
+							A2($elm$html$Html$Attributes$style, 'background-position', position)
+						]),
+					_List_Nil)
+				]));
+	});
 var $author$project$Main$viewPileModalShell = F2(
 	function (title, body) {
 		return A2(
@@ -22462,18 +22499,7 @@ var $author$project$Main$viewDiscardModal = F3(
 							var _v3 = A3($author$project$Main$cachedThumbUrl, 240, cache, card);
 							if (!_v3.$) {
 								var u = _v3.a;
-								return A2(
-									$elm$html$Html$div,
-									_Utils_ap(
-										tileStyles,
-										_List_fromArray(
-											[
-												A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (u + '\')')),
-												A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-												A2($elm$html$Html$Attributes$style, 'background-position', 'center'),
-												A2($elm$html$Html$Attributes$style, 'background-color', '#e2e8f0')
-											])),
-									_List_Nil);
+								return A4($author$project$Main$pictureOverPlaceholder, tileStyles, card.aD, u, 'center');
 							} else {
 								return A2($author$project$Main$viewNoImageCard, tileStyles, card.aD);
 							}
@@ -22970,20 +22996,12 @@ var $author$project$Main$viewBenchCard = F7(
 		var cardDiv = function () {
 			if (!maybeUrl.$) {
 				var u = maybeUrl.a;
-				return A2(
-					$elm$html$Html$div,
-					_Utils_ap(
-						cardStyles,
-						_Utils_ap(
-							rotStyles,
-							_List_fromArray(
-								[
-									A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (u + '\')')),
-									A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-									A2($elm$html$Html$Attributes$style, 'background-position', 'center'),
-									A2($elm$html$Html$Attributes$style, 'background-color', '#e2e8f0')
-								]))),
-					_List_Nil);
+				return A4(
+					$author$project$Main$pictureOverPlaceholder,
+					_Utils_ap(cardStyles, rotStyles),
+					card.aD,
+					u,
+					'center');
 			} else {
 				return A2(
 					$author$project$Main$viewNoImageCard,
@@ -23288,18 +23306,7 @@ var $author$project$Main$viewKnownCardThumb = F3(
 				]) : _List_Nil);
 		if (!maybeUrl.$) {
 			var imageUrl = maybeUrl.a;
-			return A2(
-				$elm$html$Html$div,
-				_Utils_ap(
-					baseStyles,
-					_List_fromArray(
-						[
-							A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (imageUrl + '\')')),
-							A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-							A2($elm$html$Html$Attributes$style, 'background-position', 'center'),
-							A2($elm$html$Html$Attributes$style, 'background-color', '#e2e8f0')
-						])),
-				_List_Nil);
+			return A4($author$project$Main$pictureOverPlaceholder, baseStyles, card.aD, imageUrl, 'center');
 		} else {
 			return A2($author$project$Main$viewNoImageCard, baseStyles, card.aD);
 		}
@@ -24180,23 +24187,21 @@ var $author$project$Main$viewHandCard = F4(
 			var _v1 = imageFor(maybeCard);
 			if (!_v1.$) {
 				var imageUrl = _v1.a;
-				return A2(
-					$elm$html$Html$div,
+				return A4(
+					$author$project$Main$pictureOverPlaceholder,
 					_Utils_ap(
 						baseStyles,
 						_Utils_ap(
 							rotationStyles,
 							_List_fromArray(
 								[
-									A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (imageUrl + '\')')),
-									A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-									A2($elm$html$Html$Attributes$style, 'background-position', 'top center'),
-									A2($elm$html$Html$Attributes$style, 'background-color', '#e2e8f0'),
 									A2($elm$html$Html$Attributes$style, 'cursor', 'pointer'),
 									$elm$html$Html$Events$onClick(
 									A2($author$project$Main$CardClicked, card.aC, card.aD))
 								]))),
-					_List_Nil);
+					card.aD,
+					imageUrl,
+					'top center');
 			} else {
 				return A2(
 					$author$project$Main$viewNoImageCard,
@@ -24670,19 +24675,17 @@ var $author$project$Main$viewPrizesModal = F4(
 						var _v2 = A3($author$project$Main$cachedThumbUrl, 240, cache, card);
 						if (!_v2.$) {
 							var u = _v2.a;
-							return A2(
-								$elm$html$Html$div,
+							return A4(
+								$author$project$Main$pictureOverPlaceholder,
 								_List_fromArray(
 									[
 										A2($elm$html$Html$Attributes$style, 'width', '100%'),
 										A2($elm$html$Html$Attributes$style, 'height', '100%'),
-										A2($elm$html$Html$Attributes$style, 'border-radius', '5px'),
-										A2($elm$html$Html$Attributes$style, 'background-image', 'url(\'' + (u + '\')')),
-										A2($elm$html$Html$Attributes$style, 'background-size', 'cover'),
-										A2($elm$html$Html$Attributes$style, 'background-position', 'center'),
-										A2($elm$html$Html$Attributes$style, 'background-color', '#e2e8f0')
+										A2($elm$html$Html$Attributes$style, 'border-radius', '5px')
 									]),
-								_List_Nil);
+								card.aD,
+								u,
+								'center');
 						} else {
 							return A2(
 								$author$project$Main$viewNoImageCard,
