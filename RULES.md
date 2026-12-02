@@ -179,7 +179,7 @@ card). Rules and who has them:
 | `AttachesToNewestCopy` | goes to the last copy played | Mega Rayquaza ex *Ruler's Roar* |
 | `AttachesToOnePokemon` | all attaches go to one Pokémon | Smoochum *Delightful Kiss* |
 | `EvolvesFromDeck` | evolution cards come from the deck | Grand Tree, Technical Machine: Evolution |
-| `ShufflesFromDiscard` | shuffled cards come from the discard | Energy Recycler, Super Rod |
+| `ShufflesFromDiscard` | shuffled cards come from the discard | Energy Recycler, Sacred Ash, Super Rod |
 | `ReturnsFromBoardToHand` | Pokémon + attachments leave the board | Scoop Up Cyclone, Penny, Meowth ex *Tuck Tail* |
 | `DiscardsFromDeck` | discards come off the deck | Explorer's Guidance, Slowking *Seek Inspiration* |
 | `DiscardsFromHand` | the discard is a cost paid from the hand | Earthen Vessel |

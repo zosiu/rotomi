@@ -21,10 +21,7 @@ import Replay
 import Url
 
 
-port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Bool, choices : String } -> Cmd msg
-
-
-port saveLanguage : String -> Cmd msg
+port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Bool, choices : String, language : String } -> Cmd msg
 
 
 port onSwipe : (String -> msg) -> Sub msg
@@ -523,7 +520,7 @@ update msg model =
                 Loaded url replay _ _ _ cache ctx ->
                     ( Loaded url replay 0 0 Nothing cache ctx
                     , Cmd.batch
-                        [ pushUrl { url = url, index = 0, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                        [ pushUrl { url = url, index = 0, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                         , scrollToTop
                         , Cmd.none
                         ]
@@ -538,7 +535,7 @@ update msg model =
                     if g > 0 then
                         ( Loaded url replay i (g - 1) Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i, groupIndex = g - 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                            [ pushUrl { url = url, index = i, groupIndex = g - 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                             , scrollToTop
                             , Cmd.none
                             ]
@@ -560,7 +557,7 @@ update msg model =
                         in
                         ( Loaded url replay newI newG Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = newI, groupIndex = newG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                            [ pushUrl { url = url, index = newI, groupIndex = newG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                             , scrollToTop
                             , Cmd.none
                             ]
@@ -588,7 +585,7 @@ update msg model =
                     if g < totalGroups - 1 then
                         ( Loaded url replay i (g + 1) Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i, groupIndex = g + 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                            [ pushUrl { url = url, index = i, groupIndex = g + 1, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                             , scrollToTop
                             , Cmd.none
                             ]
@@ -597,7 +594,7 @@ update msg model =
                     else if i < totalSections - 1 then
                         ( Loaded url replay (i + 1) 0 Nothing cache ctx
                         , Cmd.batch
-                            [ pushUrl { url = url, index = i + 1, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                            [ pushUrl { url = url, index = i + 1, groupIndex = 0, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                             , scrollToTop
                             , Cmd.none
                             ]
@@ -627,7 +624,7 @@ update msg model =
                     in
                     ( Loaded url replay lastI lastG Nothing cache ctx
                     , Cmd.batch
-                        [ pushUrl { url = url, index = lastI, groupIndex = lastG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                        [ pushUrl { url = url, index = lastI, groupIndex = lastG, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                         , scrollToTop
                         , Cmd.none
                         ]
@@ -751,7 +748,7 @@ update msg model =
                                 Dict.insert key iid ctx.choices
                     in
                     ( Loaded url replay i g popup cache { ctx | choices = choices }
-                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices choices }
+                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices choices, language = ctx.language }
                     )
 
                 _ ->
@@ -761,7 +758,7 @@ update msg model =
             case model of
                 Loaded url replay i g popup cache ctx ->
                     ( Loaded url replay i g popup cache { ctx | choices = Dict.empty }
-                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = "" }
+                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = "", language = ctx.language }
                     )
 
                 _ ->
@@ -783,7 +780,7 @@ update msg model =
                     in
                     ( Loaded url replay i g Nothing cache ctx
                     , Cmd.batch
-                        [ pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+                        [ pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
                         , scrollToTop
                         , Cmd.none
                         ]
@@ -976,7 +973,10 @@ update msg model =
                                 |> List.map (\( id, data ) -> { id = id, name = Maybe.withDefault id data.name })
                     in
                     ( Loaded url replay i g popup cache { ctx | language = language }
-                    , Cmd.batch [ saveLanguage language, fetchTranslations language refs ]
+                    , Cmd.batch
+                        [ pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = language }
+                        , fetchTranslations language refs
+                        ]
                     )
 
                 _ ->
@@ -1115,7 +1115,7 @@ loadReplay url requestedIndex requestedGroupIndex ctx content =
     else
         ( Loaded url replay index groupIndex Nothing Dict.empty ctx
         , Cmd.batch
-            [ pushUrl { url = url, index = index, groupIndex = groupIndex, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices }
+            [ pushUrl { url = url, index = index, groupIndex = groupIndex, flipOpponent = ctx.flipOpponent, choices = encodeChoices ctx.choices, language = ctx.language }
             , fetchCards (cardRefsInContent content)
             , fetchSidecarChoices url
             ]
@@ -5208,7 +5208,9 @@ languageSelect model =
                                         "0.5"
                                     )
                                 ]
-                                [ text (languageFlag code) ]
+                                [ span [ class "lang-emoji" ] [ text (languageFlag code) ]
+                                , span [ class "lang-code" ] [ text (languageLetters code) ]
+                                ]
                         )
                 )
 
@@ -5235,7 +5237,18 @@ languageFlag code =
             "🇧🇷"
 
         _ ->
-            "🇬🇧"
+            "🇺🇸"
+
+
+{-| What stands in for the flag where the system has no flag emoji (Windows). -}
+languageLetters : String -> String
+languageLetters code =
+    case code of
+        "ptbr" ->
+            "PT"
+
+        _ ->
+            String.toUpper code
 
 
 {-| Copies the page's current link (replay, section and group, flip, choices) to

@@ -181,6 +181,13 @@ benchPromotion state player cardId =
 -- LIFECYCLE
 
 
+{-| A promotion is done: the Pokémon that went to the Bench with it (a retreat, a
+switching effect) is no longer special. -}
+forgetMoved : String -> InstanceState -> InstanceState
+forgetMoved player state =
+    { state | lastMoved = Dict.filter (\( owner, _ ) _ -> owner /= player) state.lastMoved }
+
+
 removeFromBench : String -> InstanceId -> InstanceState -> InstanceState
 removeFromBench player iid state =
     { state | bench = Dict.update player (Maybe.map (List.filter (\i -> i /= iid))) state.bench }
@@ -293,7 +300,7 @@ applyActionToInstances action state =
                         state
 
                     else
-                        { state | lastMoved = Dict.remove ( pokemon.player, pokemon.card.id ) state.lastMoved }
+                        forgetMoved pokemon.player state
                             |> removeFromBench pokemon.player iid
                             |> setActive pokemon.player iid
 
@@ -306,7 +313,7 @@ applyActionToInstances action state =
                 incoming s =
                     case fromInstance of
                         Just f ->
-                            s |> removeFromBench player f |> setActive player f
+                            forgetMoved player s |> removeFromBench player f |> setActive player f
 
                         Nothing ->
                             s

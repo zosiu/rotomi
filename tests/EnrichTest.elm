@@ -1020,6 +1020,37 @@ suite =
                         |> Maybe.map (\g -> g.choicePoints |> List.concatMap (\c -> List.map .slot c.candidates))
                         |> Expect.equal (Just [ "Bench 1 · Bar", "Bench 2 · Baz" ])
             ]
+        , describe "retreat and promote are one unit"
+            [ test "the copy that just retreated is not offered to be promoted again" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (bbb_1) Bar to the Active Spot."
+                            , TopLine "A played (bbb_1) Bar to the Bench."
+                            , TopLine "A retreated (bbb_1) Bar to the Bench."
+                            , TopLine "A's (bbb_1) Bar is now in the Active Spot."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            ]
+        , describe "a switching effect and the promotion after it are one unit too"
+            [ test "the copy switched out to the Bench is not offered to come back up" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A played (aaa_1) Foo to the Bench."
+                            , TopLine "A played (bbb_1) Bar to the Bench."
+                            , TopLine "A's (bbb_1) Bar was switched with A's (aaa_1) Foo to become the Active Pokémon."
+                            , TopLine "A's (aaa_1) Foo is now in the Active Spot."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map .choicePoints
+                        |> Expect.equal (Just [])
+            ]
         , describe "both players shuffle (Unfair Stamp)"
             [ test "a named-card shuffle next to a count-only one: the count-only one is the opponent's" <|
                 \_ ->

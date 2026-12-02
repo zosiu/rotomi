@@ -506,6 +506,9 @@ type alias RoleInfo =
       minDamage : Int
     , -- A copy it cannot be: counters are moved to a different Pokémon.
       exclude : Maybe InstanceId
+    , -- A promotion: not the copy that just retreated or switched out (retreat and
+      -- promote are one unit).
+      notJustMoved : Bool
     , -- For a devolve: the card it devolves to, which must be right under the
       -- Pokémon's top card.
       devolvesTo : Maybe CardRef
@@ -528,7 +531,7 @@ roleInfos : Maybe String -> Where -> List CardRef -> List CardRef -> Action -> L
 roleInfos defenderOwner countersAt groupListed listed action =
     let
         info role ref kind where__ =
-            { role = role, player = ref.player, card = ref.card, kind = kind, where_ = where__, mustHold = [], coveredBy = Nothing, minDamage = 0, exclude = Nothing, devolvesTo = Nothing }
+            { role = role, player = ref.player, card = ref.card, kind = kind, where_ = where__, mustHold = [], coveredBy = Nothing, minDamage = 0, exclude = Nothing, notJustMoved = False, devolvesTo = Nothing }
 
         holding cards i =
             { i | mustHold = cards }
@@ -596,10 +599,10 @@ roleInfos defenderOwner countersAt groupListed listed action =
             ]
 
         MovedToActive m ->
-            [ info 0 m.pokemon AtLine BenchOnly ]
+            [ (\i -> { i | notJustMoved = True }) (info 0 m.pokemon AtLine BenchOnly) ]
 
         Switched sw ->
-            [ info 0 { player = sw.player, card = sw.from, instance = Nothing } AtLine BenchOnly ]
+            [ (\i -> { i | notJustMoved = True }) (info 0 { player = sw.player, card = sw.from, instance = Nothing } AtLine BenchOnly) ]
 
         CardDiscardedFrom d ->
             [ holding [ d.card ] (info 0 d.pokemon AtLine Anywhere) ]
@@ -1045,12 +1048,29 @@ choicePoint ctx line now post guessAction finalAction info =
                             matching
 
         notExcluded =
-            case info.exclude of
+            (case info.exclude of
                 Nothing ->
                     devolvable
 
                 Just other ->
                     List.filter (\iid -> iid /= other) devolvable
+            )
+                |> notJustMoved
+
+        -- The copy that just retreated or switched out is not the one promoted
+        -- (unless it is the only one there is).
+        notJustMoved copies_ =
+            case ( info.notJustMoved, Dict.get ( info.player, info.card.id ) state.lastMoved ) of
+                ( True, Just moved ) ->
+                    case List.filter (\iid -> iid /= moved) copies_ of
+                        [] ->
+                            copies_
+
+                        others ->
+                            others
+
+                _ ->
+                    copies_
 
         copies =
             case info.coveredBy of
@@ -2918,7 +2938,7 @@ resolveAction env isTop n action =
         Switched info ->
             Switched
                 { info
-                    | fromInstance = fill (List.head (benchOf env.now info.player info.from.id)) info.fromInstance
+                    | fromInstance = fill (Instances.benchPromotion env.now info.player info.from.id) info.fromInstance
                     , toInstance =
                         fill
                             (if String.isEmpty info.to.id then

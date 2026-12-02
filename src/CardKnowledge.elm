@@ -223,6 +223,11 @@ entries =
       , rule = ReturnsFromBoardToHand
       , note = "Put 1 of your Basic Pokémon and all attached cards into your hand."
       }
+    , { name = "Sacred Ash"
+      , appearsAs = PlayedTrainer "Sacred Ash"
+      , rule = ShufflesFromDiscard
+      , note = "Shuffle up to 5 Pokémon from your discard pile into your deck."
+      }
     , { name = "Scoop Up Cyclone"
       , appearsAs = PlayedTrainer "Scoop Up Cyclone"
       , rule = ReturnsFromBoardToHand

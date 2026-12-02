@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rotomi</title>
     <style>
+      .lang-code { display: none; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; }
+      html[data-text-flags] .lang-emoji { display: none; }
+      html[data-text-flags] .lang-code { display: inline; }
       html, body {
         height: 100%;
         margin: 0;
@@ -169,6 +172,8 @@
           });
         });
       })();
+      // Windows draws flag emoji as two letters; show our own letters instead.
+      if (/Windows/.test(navigator.userAgent)) document.documentElement.setAttribute("data-text-flags", "");
       (function () {
         const replayUrl = readReplayUrl(window.location.search);
         const app = Elm.Main.init({
@@ -180,14 +185,11 @@
             flipOpponent: readFlipOpponent(window.location.search),
             debug: readDebug(window.location.search),
             choices: readChoices(window.location.search),
-            language: (function () { try { return localStorage.getItem("rotomi-language") || "en"; } catch (e) { return "en"; } })(),
+            language: readLanguage(window.location.search),
           },
         });
-        app.ports.saveLanguage.subscribe(function (code) {
-          try { localStorage.setItem("rotomi-language", code); } catch (e) {}
-        });
-        app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent, choices }) {
-          history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent, choices) || window.location.pathname);
+        app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent, choices, language }) {
+          history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent, choices, language) || window.location.pathname);
         });
 
         var touchStartX = 0;

@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { readReplayUrl, readSectionIndex, readGroupIndex, readChoices, buildShareUrl, trainingCourtLogId } = require("../url-params.js");
+const { readReplayUrl, readSectionIndex, readGroupIndex, readChoices, readLanguage, buildShareUrl, trainingCourtLogId } = require("../url-params.js");
 
 test("readReplayUrl: returns URL from replay_url param", () => {
   assert.equal(
@@ -123,4 +123,15 @@ test("buildShareUrl: choices survive a round trip and are left out when empty", 
   const url = buildShareUrl("https://example.com/r.txt", 5, 10, false, "5.10.1.0:7,6.2.0.0:3");
   assert.equal(readChoices(url), "5.10.1.0:7,6.2.0.0:3");
   assert.equal(buildShareUrl("https://example.com/r.txt", 5, 10, false, "").includes("choices"), false);
+});
+
+test("readLanguage: English unless the link says otherwise", () => {
+  assert.equal(readLanguage(""), "en");
+  assert.equal(readLanguage("?lang=de"), "de");
+});
+
+test("buildShareUrl: a language other than English is kept, English is left out", () => {
+  const url = buildShareUrl("https://example.com/r.txt", 0, 0, false, "", "de");
+  assert.equal(readLanguage(url), "de");
+  assert.equal(buildShareUrl("https://example.com/r.txt", 0, 0, false, "", "en").includes("lang"), false);
 });
