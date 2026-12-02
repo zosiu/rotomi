@@ -180,7 +180,11 @@
             flipOpponent: readFlipOpponent(window.location.search),
             debug: readDebug(window.location.search),
             choices: readChoices(window.location.search),
+            language: (function () { try { return localStorage.getItem("rotomi-language") || "en"; } catch (e) { return "en"; } })(),
           },
+        });
+        app.ports.saveLanguage.subscribe(function (code) {
+          try { localStorage.setItem("rotomi-language", code); } catch (e) {}
         });
         app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent, choices }) {
           history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent, choices) || window.location.pathname);

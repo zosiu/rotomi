@@ -3130,6 +3130,8 @@ type alias SourceStep =
     , item : CardRef
     , holders : List InstanceId
     , allHolders : List InstanceId
+    , -- The Pokémon the card goes to, when only one Pokémon fits the log's words for it.
+      receiver : Maybe InstanceId
     , source : Maybe InstanceId
     }
 
@@ -3161,6 +3163,13 @@ attachSourceRun ctx choices group =
                             allHolders =
                                 attachHolders ctx (isActiveAttachGroup group) taken player item Nothing
 
+                            receiver =
+                                if copiesInPlay ctx target.player target.card.id == 1 then
+                                    target.instance
+
+                                else
+                                    Nothing
+
                             source =
                                 chosen |> orElse (List.head holders)
 
@@ -3172,7 +3181,7 @@ attachSourceRun ctx choices group =
                                     Nothing ->
                                         taken
                         in
-                        ( taken2, steps ++ [ { line = line, player = player, item = item, holders = holders, allHolders = allHolders, source = source } ] )
+                        ( taken2, steps ++ [ { line = line, player = player, item = item, holders = holders, allHolders = allHolders, receiver = receiver, source = source } ] )
 
                     _ ->
                         ( taken, steps )
@@ -3291,10 +3300,15 @@ attachSourceChoices ctx group =
                                     [ active ]
 
                                 else
-                                    st.allHolders
+                                    fromOthers st.allHolders
 
                             Nothing ->
-                                st.allHolders
+                                fromOthers st.allHolders
+
+                    -- A Pokémon the log names without doubt as the receiver cannot
+                    -- be where the card came from.
+                    fromOthers holders =
+                        List.filter (\iid -> Just iid /= st.receiver) holders
                 in
                 case ( distinct st.player offered, st.source ) of
                     ( _ :: _ :: _ as options, Just chosen ) ->

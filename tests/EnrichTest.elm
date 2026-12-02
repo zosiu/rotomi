@@ -1001,6 +1001,25 @@ suite =
                             )
                         |> Expect.equal (Just ( [ ( ZHand, ZDiscard ), ( ZBench, ZActive ) ], 1 ))
             ]
+        , describe "Energy Switch: where the energy came from"
+            [ test "the Pokémon the log names as receiving it is not offered as the source" <|
+                \_ ->
+                    let
+                        lines =
+                            [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                            , TopLine "A played (bbb_1) Bar to the Bench."
+                            , TopLine "A played (ccc_1) Baz to the Bench."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (bbb_1) Bar on the Bench."
+                            , TopLine "A attached (mee_8) Basic Metal Energy to (ccc_1) Baz on the Bench."
+                            , TopLine "A played (sv1_173) Energy Switch."
+                            , DetailLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo in the Active Spot."
+                            ]
+                    in
+                    lastGroup lines
+                        |> Maybe.map (\g -> g.choicePoints |> List.concatMap (\c -> List.map .slot c.candidates))
+                        |> Expect.equal (Just [ "Bench 1 · Bar", "Bench 2 · Baz" ])
+            ]
         , describe "both players shuffle (Unfair Stamp)"
             [ test "a named-card shuffle next to a count-only one: the count-only one is the opponent's" <|
                 \_ ->

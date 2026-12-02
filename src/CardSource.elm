@@ -13,6 +13,8 @@ module CardSource exposing
     , lookupFor
     , nameKey
     , nameLookup
+    , inLanguage
+    , languages
     , requestBody
     , smallPictureUrl
     , sanitiseName
@@ -209,10 +211,35 @@ energyTypeNumber name =
             Nothing
 
 
-{-| The form body for a list of lines. -}
-requestBody : List String -> String
-requestBody lines =
-    "decklist=" ++ Url.percentEncode (String.join "\n" lines) ++ "&lang=en"
+{-| The languages the card server has (its image folders: images.pokedata.ovh/de/…),
+as code and the name in that language. -}
+languages : List ( String, String )
+languages =
+    [ ( "de", "Deutsch" )
+    , ( "en", "English" )
+    , ( "es", "Español" )
+    , ( "fr", "Français" )
+    , ( "it", "Italiano" )
+    , ( "ptbr", "Português" )
+    ]
+
+
+{-| A card picture address in another language: the language is its first path
+part (`/en/PRE/4` is `/de/PRE/4`). -}
+inLanguage : String -> String -> String
+inLanguage lang url =
+    case String.split "/" url of
+        [ "https:", "", host, _, set, number ] ->
+            String.join "/" [ "https:", "", host, lang, set, number ]
+
+        _ ->
+            url
+
+
+{-| The form body for a list of lines, with the cards in that language. -}
+requestBody : String -> List String -> String
+requestBody lang lines =
+    "decklist=" ++ Url.percentEncode (String.join "\n" lines) ++ "&lang=" ++ lang
 
 
 
@@ -514,7 +541,7 @@ set not in this list stays on the full picture. Set list: images.pokedata.ovh/en
 smallPictureUrl : String -> Maybe String
 smallPictureUrl url =
     case String.split "/" url of
-        [ "https:", "", "images.pokedata.ovh", "en", set, number ] ->
+        [ "https:", "", "images.pokedata.ovh", lang, set, number ] ->
             let
                 lower =
                     String.toLower set
@@ -526,7 +553,11 @@ smallPictureUrl url =
                     else
                         Dict.get lower smallPictureCodes
             in
-            internal |> Maybe.map (\id -> "https://images.pokedata.ovh/en/" ++ id ++ "/" ++ number ++ ".webp")
+            if List.member lang (List.map Tuple.first languages) then
+                internal |> Maybe.map (\id -> "https://images.pokedata.ovh/" ++ lang ++ "/" ++ id ++ "/" ++ number ++ ".webp")
+
+            else
+                Nothing
 
         _ ->
             Nothing

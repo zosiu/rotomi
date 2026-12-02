@@ -24,22 +24,25 @@ import Url
 port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Bool, choices : String } -> Cmd msg
 
 
+port saveLanguage : String -> Cmd msg
+
+
 port onSwipe : (String -> msg) -> Sub msg
 
 
-init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String } -> ( Model, Cmd Msg )
+init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String } -> ( Model, Cmd Msg )
 init flags =
     let
         url =
             String.trim flags.replayUrl
     in
     if String.isEmpty url then
-        ( EnteringUrl "", Cmd.none )
+        ( EnteringUrl "" (validLanguage flags.language), Cmd.none )
 
     else
         let
             ctx =
-                { flipOpponent = flags.flipOpponent, debug = flags.debug, choices = decodeChoices flags.choices }
+                { flipOpponent = flags.flipOpponent, debug = flags.debug, choices = decodeChoices flags.choices, language = validLanguage flags.language }
         in
         case trainingCourtLogId url of
             Just uuid ->
@@ -53,7 +56,7 @@ init flags =
                 )
 
 
-main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String } Model Msg
+main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String } Model Msg
 main =
     Browser.element
         { init = init
@@ -106,6 +109,16 @@ type alias CardStats =
     }
 
 
+{-| What a card says in a language other than English. The English data stays
+what the replay's own names are matched against; this is only shown. -}
+type alias CardText =
+    { name : String
+    , attacks : List CardAttack
+    , abilities : List CardAbility
+    , rule : Maybe String
+    }
+
+
 type alias CardData =
     { imageUrl : Maybe String
     , attacks : List CardAttack
@@ -116,6 +129,7 @@ type alias CardData =
     , subtypes : List String
     , rule : Maybe String
     , stats : Maybe CardStats
+    , localized : Maybe CardText
     }
 
 
@@ -213,11 +227,13 @@ type alias ViewContext =
     , debug : Bool
     , -- Which same-name Pokémon the user says a line means, keyed "section.group.line.role".
       choices : Dict String Int
+    , -- The language of the big card's text and pictures (a code in CardSource.languages).
+      language : String
     }
 
 
 type Model
-    = EnteringUrl String
+    = EnteringUrl String String
     | Loading String Int Int ViewContext
     | Retrying String Int Int ViewContext
     | Loaded String Replay.Replay Int Int (Maybe CardPopup) (Dict String CardData) ViewContext
@@ -227,7 +243,7 @@ type Model
 currentUrl : Model -> String
 currentUrl model =
     case model of
-        EnteringUrl url ->
+        EnteringUrl url _ ->
             url
 
         Loading url _ _ _ ->
@@ -257,6 +273,35 @@ currentFlipOpponent model =
 
         _ ->
             False
+
+
+currentLanguage : Model -> String
+currentLanguage model =
+    case model of
+        EnteringUrl _ language ->
+            language
+
+        Loading _ _ _ ctx ->
+            ctx.language
+
+        Retrying _ _ _ ctx ->
+            ctx.language
+
+        Loaded _ _ _ _ _ _ ctx ->
+            ctx.language
+
+        Failed _ _ ->
+            "en"
+
+
+{-| A saved language that is still one the server has, else English. -}
+validLanguage : String -> String
+validLanguage code =
+    if List.member code (List.map Tuple.first CardSource.languages) then
+        code
+
+    else
+        "en"
 
 
 currentChoices : Model -> Dict String Int
@@ -392,7 +437,8 @@ type Msg
     | DamageClicked DamageInfo
     | GotCards (List Action.CardRef) (Result Http.Error String)
     | GotFallbackCards (List Action.CardRef) (Result Http.Error String)
-    | FlipOpponentToggled
+    | LanguageSelected String
+    | GotTranslations String (List Action.CardRef) (Result Http.Error String)
     | CloseCard
     | NoOp
 
@@ -401,7 +447,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         UrlChanged url ->
-            ( EnteringUrl url, Cmd.none )
+            ( EnteringUrl url (currentLanguage model), Cmd.none )
 
         LoadClicked ->
             let
@@ -420,7 +466,7 @@ update msg model =
             else
                 let
                     ctx =
-                        { flipOpponent = flip, debug = debug, choices = currentChoices model }
+                        { flipOpponent = flip, debug = debug, choices = currentChoices model, language = currentLanguage model }
                 in
                 case trainingCourtLogId url of
                     Just uuid ->
@@ -861,7 +907,10 @@ update msg model =
                                     refs |> List.filter (\ref -> not (Dict.member ref.id newCache))
                             in
                             ( Loaded url replay i g (resolveCardPopup newCache (List.map .id unresolved) outerPopup) newCache ctx
-                            , fetchFallbackCards unresolved
+                            , Cmd.batch
+                                [ fetchFallbackCards unresolved
+                                , fetchTranslations ctx.language (refs |> List.filter (\ref -> Dict.member ref.id newCache))
+                                ]
                             )
 
                         Err _ ->
@@ -907,7 +956,75 @@ update msg model =
                         newCache =
                             List.foldl (\( id, data ) acc -> Dict.insert id data acc) cache found
                     in
-                    ( Loaded url replay i g (resolveCardPopup newCache [] outerPopup) newCache ctx, Cmd.none )
+                    ( Loaded url replay i g (resolveCardPopup newCache [] outerPopup) newCache ctx
+                    , fetchTranslations ctx.language (refs |> List.filter (\ref -> Dict.member ref.id newCache))
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        LanguageSelected code ->
+            case model of
+                Loaded url replay i g popup cache ctx ->
+                    let
+                        language =
+                            validLanguage code
+
+                        refs =
+                            cache
+                                |> Dict.toList
+                                |> List.map (\( id, data ) -> { id = id, name = Maybe.withDefault id data.name })
+                    in
+                    ( Loaded url replay i g popup cache { ctx | language = language }
+                    , Cmd.batch [ saveLanguage language, fetchTranslations language refs ]
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotTranslations language refs result ->
+            case ( model, result ) of
+                ( Loaded url replay i g popup cache ctx, Ok body ) ->
+                    if language /= ctx.language then
+                        -- The reader has moved on to another language since.
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            byKey =
+                                CardSource.decodeResponse body
+                                    |> Maybe.map .cards
+                                    |> Maybe.withDefault []
+                                    |> List.map (\c -> ( c.key, c ))
+                                    |> Dict.fromList
+
+                            newCache =
+                                List.foldl
+                                    (\ref acc ->
+                                        case
+                                            ( Dict.get ref.id acc
+                                            , translationLookup ref |> Maybe.andThen (\lookup -> Dict.get lookup.key byKey)
+                                            )
+                                        of
+                                            ( Just entry, Just api ) ->
+                                                Dict.insert ref.id (withTranslation language ref api entry) acc
+
+                                            _ ->
+                                                acc
+                                    )
+                                    cache
+                                    refs
+
+                            -- A card being shown right now changes with the rest.
+                            refreshed =
+                                case popup of
+                                    Just (ShowingCard id _) ->
+                                        Dict.get id newCache |> Maybe.map (ShowingCard id) |> orElseMaybe popup
+
+                                    _ ->
+                                        popup
+                        in
+                        ( Loaded url replay i g refreshed newCache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -920,20 +1037,6 @@ update msg model =
 
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g Nothing cache ctx, Cmd.none )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        FlipOpponentToggled ->
-            case model of
-                Loaded url replay i g popup cache ctx ->
-                    let
-                        newFlip =
-                            not ctx.flipOpponent
-                    in
-                    ( Loaded url replay i g popup cache { ctx | flipOpponent = newFlip }
-                    , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = newFlip, choices = encodeChoices ctx.choices }
-                    )
 
                 _ ->
                     ( model, Cmd.none )
@@ -1038,6 +1141,68 @@ cardEndpoint =
     "https://pokedata.ovh/decklist/"
 
 
+{-| How a card is asked for again in another language: by its set and number (a
+card known only by name, or by a guess, is left in English). -}
+translationLookup : Action.CardRef -> Maybe CardSource.Lookup
+translationLookup ref =
+    CardSource.lookupFor ref |> orElseMaybe (CardSource.energyLookup ref)
+
+
+{-| Ask the card API for these cards, in the reader's language, all in one
+request. English is asked for too: it restores what a language had changed. -}
+fetchTranslations : String -> List Action.CardRef -> Cmd Msg
+fetchTranslations language refs =
+    let
+        lines =
+            refs
+                |> List.filterMap translationLookup
+                |> List.map .line
+                |> uniqueStrings
+    in
+    if List.isEmpty lines then
+        Cmd.none
+
+    else
+        Http.post
+            { url = cardEndpoint
+            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody language lines)
+            , expect = Http.expectString (GotTranslations language refs)
+            }
+
+
+{-| A card's cached data with the picture and the text of a language laid over
+it. The English names, attacks and abilities stay in the data, since the log's own
+words are matched against them; `localized` is what is shown. -}
+withTranslation : String -> Action.CardRef -> CardSource.ApiCard -> CardData -> CardData
+withTranslation language ref api entry =
+    let
+        translated =
+            apiCardToCardData api
+
+        picture =
+            case CardSource.exactImageFor ref of
+                Just exact ->
+                    Just (CardSource.inLanguage language exact)
+
+                Nothing ->
+                    translated.imageUrl
+    in
+    { entry
+        | imageUrl = picture |> orElseMaybe entry.imageUrl
+        , localized =
+            if language == "en" then
+                Nothing
+
+            else
+                Just
+                    { name = Maybe.withDefault "" translated.name
+                    , attacks = translated.attacks
+                    , abilities = translated.abilities
+                    , rule = translated.rule
+                    }
+    }
+
+
 {-| Ask the card API for these cards, all in one request. Cards whose id cannot be
 turned into a set and number are left out. -}
 fetchCards : List Action.CardRef -> Cmd Msg
@@ -1055,7 +1220,7 @@ fetchCards refs =
     else
         Http.post
             { url = cardEndpoint
-            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody lines)
+            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody "en" lines)
             , expect = Http.expectString (GotCards refs)
             }
 
@@ -1081,7 +1246,7 @@ fetchFallbackCards refs =
     else
         Http.post
             { url = cardEndpoint
-            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody lines)
+            , body = Http.stringBody "application/x-www-form-urlencoded" (CardSource.requestBody "en" lines)
             , expect = Http.expectString (GotFallbackCards refs)
             }
 
@@ -1305,6 +1470,7 @@ imageOnlyCardData ref =
                 , subtypes = []
                 , rule = Nothing
                 , stats = Nothing
+                , localized = Nothing
                 }
             )
 
@@ -1336,6 +1502,7 @@ apiCardToCardData card =
 
         else
             Nothing
+    , localized = Nothing
     }
 
 
@@ -3655,6 +3822,7 @@ basicEnergyCardData name =
                 , subtypes = [ "Basic Energy" ]
                 , rule = Nothing
                 , stats = Nothing
+                , localized = Nothing
                 }
             )
 
@@ -4929,9 +5097,6 @@ view model =
 viewSettings : Model -> Html Msg
 viewSettings model =
     let
-        flip =
-            currentFlipOpponent model
-
         debug =
             currentDebug model
     in
@@ -4948,55 +5113,7 @@ viewSettings model =
             , style "justify-content" "space-between"
             , style "gap" "0.5rem"
             ]
-            [ div
-            [ style "display" "flex"
-            , style "align-items" "center"
-            , style "gap" "0.5rem"
-            , style "cursor" "pointer"
-            , onClick FlipOpponentToggled
-            ]
-            [ -- Toggle switch
-              div
-                [ style "width" "32px"
-                , style "height" "18px"
-                , style "border-radius" "9px"
-                , style "background"
-                    (if flip then
-                        "#4a5568"
-
-                     else
-                        "#cbd5e0"
-                    )
-                , style "position" "relative"
-                , style "flex-shrink" "0"
-                , style "transition" "background 0.15s"
-                ]
-                [ div
-                    [ style "width" "12px"
-                    , style "height" "12px"
-                    , style "border-radius" "50%"
-                    , style "background" "white"
-                    , style "position" "absolute"
-                    , style "top" "3px"
-                    , style "left"
-                        (if flip then
-                            "17px"
-
-                         else
-                            "3px"
-                        )
-                    , style "transition" "left 0.15s"
-                    ]
-                    []
-                ]
-            , span
-                [ style "font-size" "0.75rem"
-                , style "color" "#4a5568"
-                , style "user-select" "none"
-                , style "white-space" "nowrap"
-                ]
-                [ text "Flip opponent's cards" ]
-            ]
+            [ languageSelect model
             , shareButton model
             ]
         , -- Debug tools get a row of their own so nothing wraps in the narrow sidebar.
@@ -5038,6 +5155,87 @@ viewSettings model =
           else
             text ""
         ]
+
+
+{-| Which language the big card's text and pictures are in. Only once a replay
+is loaded; the reader's choice is remembered by the page script. -}
+languageSelect : Model -> Html Msg
+languageSelect model =
+    case model of
+        Loaded _ _ _ _ _ _ ctx ->
+            div
+                [ style "display" "inline-flex"
+                , style "gap" "2px"
+                , style "flex-shrink" "0"
+                ]
+                (CardSource.languages
+                    |> List.map
+                        (\( code, name ) ->
+                            Html.button
+                                [ onClick (LanguageSelected code)
+                                , Html.Attributes.title name
+                                , Html.Attributes.attribute "aria-pressed"
+                                    (if code == ctx.language then
+                                        "true"
+
+                                     else
+                                        "false"
+                                    )
+                                , style "cursor" "pointer"
+                                , style "padding" "0 0.2rem"
+                                , style "line-height" "1.3"
+                                , style "font-size" "0.95rem"
+                                , style "border-radius" "4px"
+                                , style "border"
+                                    (if code == ctx.language then
+                                        "1px solid #4a5568"
+
+                                     else
+                                        "1px solid transparent"
+                                    )
+                                , style "background"
+                                    (if code == ctx.language then
+                                        "white"
+
+                                     else
+                                        "transparent"
+                                    )
+                                , style "opacity"
+                                    (if code == ctx.language then
+                                        "1"
+
+                                     else
+                                        "0.5"
+                                    )
+                                ]
+                                [ text (languageFlag code) ]
+                        )
+                )
+
+        _ ->
+            text ""
+
+
+languageFlag : String -> String
+languageFlag code =
+    case code of
+        "de" ->
+            "🇩🇪"
+
+        "es" ->
+            "🇪🇸"
+
+        "fr" ->
+            "🇫🇷"
+
+        "it" ->
+            "🇮🇹"
+
+        "ptbr" ->
+            "🇧🇷"
+
+        _ ->
+            "🇬🇧"
 
 
 {-| Copies the page's current link (replay, section and group, flip, choices) to
@@ -5182,7 +5380,7 @@ onEnter msg =
 viewContent : Model -> Html Msg
 viewContent model =
     case model of
-        EnteringUrl _ ->
+        EnteringUrl _ _ ->
             text ""
 
         Loading _ _ _ _ ->
@@ -6615,11 +6813,6 @@ viewStackGallery cache cards index =
         , style "max-width" "95vw"
         ]
         [ bigImage
-        , div
-            [ style "color" "white"
-            , style "font-size" "0.9rem"
-            ]
-            [ text (selected |> Maybe.map .name |> Maybe.withDefault "") ]
         , if List.length cards > 1 then
             div
                 [ style "display" "flex"
@@ -6856,6 +7049,18 @@ viewAttackDetail attack =
         ]
 
 
+{-| The card's name, attacks, abilities and rule text in the reader's language,
+when it has been fetched. -}
+localizedView : CardData -> CardData
+localizedView data =
+    case data.localized of
+        Just text ->
+            { data | name = Just text.name, attacks = text.attacks, abilities = text.abilities, rule = text.rule }
+
+        Nothing ->
+            data
+
+
 {-| The big card: the picture and, beside it, what the card does, with only what
 matters in a game (no ids, numbers or rarity). -}
 viewCardDetail : CardData -> Html Msg
@@ -6864,8 +7069,11 @@ viewCardDetail data =
 
 
 viewCardDetailSized : String -> CardData -> Html Msg
-viewCardDetailSized maxHeight data =
+viewCardDetailSized maxHeight shownData =
     let
+        data =
+            localizedView shownData
+
         -- The picture's box is sized before the picture arrives (cards are
         -- 733 x 1024), so the text beside it does not jump when it loads.
         pictureHeight =
@@ -6901,8 +7109,11 @@ viewCardDetailSized maxHeight data =
 
 
 viewCardInfo : String -> CardData -> Html Msg
-viewCardInfo maxHeight data =
+viewCardInfo maxHeight shownData =
     let
+        data =
+            localizedView shownData
+
         -- The lettering the cards print on their banners: coloured for Trainers
         -- and ACE SPEC, grey for Pokémon stages and Energy.
         badgeColour label =

@@ -26,6 +26,14 @@ suite =
                 \_ ->
                     CardSource.smallPictureUrl "https://images.pokedata.ovh/en/SVE/1"
                         |> Expect.equal (Just "https://images.pokedata.ovh/en/sve/1.webp")
+            , test "other languages keep their language folder" <|
+                \_ ->
+                    CardSource.smallPictureUrl "https://images.pokedata.ovh/de/PRE/4"
+                        |> Expect.equal (Just "https://images.pokedata.ovh/de/sv8pt5/4.webp")
+            , test "a language the server does not have stays as it is" <|
+                \_ ->
+                    CardSource.smallPictureUrl "https://images.pokedata.ovh/xx/PRE/4"
+                        |> Expect.equal Nothing
             , test "an unknown set or another host stays as it is" <|
                 \_ ->
                     ( CardSource.smallPictureUrl "https://images.pokedata.ovh/en/ZZZ/4", CardSource.smallPictureUrl "https://example.com/a.png" )
@@ -85,10 +93,20 @@ suite =
                     CardSource.exactImageFor (card "sv8-5_4" "Budew")
                         |> Expect.equal Nothing
             ]
+        , describe "inLanguage"
+            [ test "the language is the first part of the path" <|
+                \_ ->
+                    CardSource.inLanguage "fr" "https://images.pokedata.ovh/en/svalt/221"
+                        |> Expect.equal "https://images.pokedata.ovh/fr/svalt/221"
+            , test "an address of another shape stays as it is" <|
+                \_ ->
+                    CardSource.inLanguage "fr" "https://example.com/a.png"
+                        |> Expect.equal "https://example.com/a.png"
+            ]
         , describe "requestBody"
             [ test "is a form body with the lines percent-encoded" <|
                 \_ ->
-                    CardSource.requestBody [ "1 X sv8-5 71", "1 X sve 2" ]
+                    CardSource.requestBody "en" [ "1 X sv8-5 71", "1 X sve 2" ]
                         |> Expect.equal "decklist=1%20X%20sv8-5%2071%0A1%20X%20sve%202&lang=en"
             ]
         , describe "decodeResponse"
