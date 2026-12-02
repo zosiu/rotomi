@@ -20336,7 +20336,7 @@ var $author$project$Main$viewCardInfo = F2(
 				A2($elm$html$Html$Attributes$style, 'color', '#2d3748'),
 				A2($elm$html$Html$Attributes$style, 'border-radius', '10px'),
 				A2($elm$html$Html$Attributes$style, 'padding', '1rem 1.1rem'),
-				A2($elm$html$Html$Attributes$style, 'width', 'min(90vw, 25rem)'),
+				A2($elm$html$Html$Attributes$style, 'width', 'min(90vw, 26rem)'),
 				A2($elm$html$Html$Attributes$style, 'max-height', maxHeight),
 				A2($elm$html$Html$Attributes$style, 'overflow-y', 'auto'),
 				A2($elm$html$Html$Attributes$style, 'box-shadow', '0 8px 32px rgba(0,0,0,0.5)'),
@@ -20355,10 +20355,11 @@ var $author$project$Main$viewCardInfo = F2(
 					_List_fromArray(
 						[
 							A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+							A2($elm$html$Html$Attributes$style, 'flex-wrap', 'wrap'),
 							A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
-							A2($elm$html$Html$Attributes$style, 'gap', '0.3rem'),
-							A2($elm$html$Html$Attributes$style, 'font-size', '0.8rem'),
-							A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
+							A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
+							A2($elm$html$Html$Attributes$style, 'gap', '0.1rem 0.3rem'),
+							A2($elm$html$Html$Attributes$style, 'font-size', '0.8rem')
 						]),
 					_List_fromArray(
 						[
@@ -20386,7 +20387,8 @@ var $author$project$Main$viewCardInfo = F2(
 											A2($elm$html$Html$Attributes$style, 'display', 'inline-flex'),
 											A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
 											A2($elm$html$Html$Attributes$style, 'gap', '0.2rem'),
-											A2($elm$html$Html$Attributes$style, 'font-weight', '700')
+											A2($elm$html$Html$Attributes$style, 'font-weight', '700'),
+											A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
 										]),
 									_List_fromArray(
 										[
@@ -20394,16 +20396,7 @@ var $author$project$Main$viewCardInfo = F2(
 											$elm$html$Html$text(m.fh)
 										]));
 							} else {
-								return A2(
-									$elm$html$Html$span,
-									_List_fromArray(
-										[
-											A2($elm$html$Html$Attributes$style, 'color', '#a0aec0')
-										]),
-									_List_fromArray(
-										[
-											$elm$html$Html$text('–')
-										]));
+								return $elm$html$Html$text('');
 							}
 						}()
 						]));
@@ -20413,10 +20406,9 @@ var $author$project$Main$viewCardInfo = F2(
 				$elm$html$Html$div,
 				_List_fromArray(
 					[
-						A2($elm$html$Html$Attributes$style, 'display', 'flex'),
-						A2($elm$html$Html$Attributes$style, 'flex-wrap', 'wrap'),
-						A2($elm$html$Html$Attributes$style, 'gap', '0.4rem 0.6rem'),
-						A2($elm$html$Html$Attributes$style, 'justify-content', 'space-between'),
+						A2($elm$html$Html$Attributes$style, 'display', 'grid'),
+						A2($elm$html$Html$Attributes$style, 'grid-template-columns', 'repeat(3, minmax(0, 1fr))'),
+						A2($elm$html$Html$Attributes$style, 'gap', '0.4rem 0.5rem'),
 						A2($elm$html$Html$Attributes$style, 'border-top', '1px solid #e2e8f0'),
 						A2($elm$html$Html$Attributes$style, 'padding-top', '0.6rem'),
 						A2($elm$html$Html$Attributes$style, 'margin-top', '0.2rem')
@@ -20430,10 +20422,11 @@ var $author$project$Main$viewCardInfo = F2(
 						_List_fromArray(
 							[
 								A2($elm$html$Html$Attributes$style, 'display', 'flex'),
+								A2($elm$html$Html$Attributes$style, 'flex-wrap', 'wrap'),
 								A2($elm$html$Html$Attributes$style, 'align-items', 'center'),
-								A2($elm$html$Html$Attributes$style, 'gap', '0.3rem'),
-								A2($elm$html$Html$Attributes$style, 'font-size', '0.8rem'),
-								A2($elm$html$Html$Attributes$style, 'white-space', 'nowrap')
+								A2($elm$html$Html$Attributes$style, 'justify-content', 'center'),
+								A2($elm$html$Html$Attributes$style, 'gap', '0.1rem 0.3rem'),
+								A2($elm$html$Html$Attributes$style, 'font-size', '0.8rem')
 							]),
 						_List_fromArray(
 							[
@@ -20451,16 +20444,7 @@ var $author$project$Main$viewCardInfo = F2(
 									[
 										$elm$html$Html$text('Retreat')
 									])),
-								$elm$core$List$isEmpty(stats.bx) ? A2(
-								$elm$html$Html$span,
-								_List_fromArray(
-									[
-										A2($elm$html$Html$Attributes$style, 'color', '#a0aec0')
-									]),
-								_List_fromArray(
-									[
-										$elm$html$Html$text('–')
-									])) : A2(
+								$elm$core$List$isEmpty(stats.bx) ? $elm$html$Html$text('') : A2(
 								$elm$html$Html$span,
 								_List_fromArray(
 									[
@@ -20884,6 +20868,7 @@ var $author$project$Main$viewCardInfo = F2(
 	});
 var $author$project$Main$viewCardDetailSized = F2(
 	function (maxHeight, data) {
+		var pictureHeight = 'min(' + (maxHeight + ', calc(min(90vw, 28rem) * 1024 / 733))');
 		return A2(
 			$elm$html$Html$div,
 			_List_fromArray(
@@ -20909,15 +20894,23 @@ var $author$project$Main$viewCardDetailSized = F2(
 									$elm$html$Html$Attributes$alt(
 									A2($elm$core$Maybe$withDefault, '', data.aC)),
 									$elm$html$Html$Attributes$class('reveal'),
-									A2($elm$html$Html$Attributes$style, 'max-height', maxHeight),
-									A2($elm$html$Html$Attributes$style, 'max-width', 'min(90vw, 28rem)'),
+									A2($elm$html$Html$Attributes$style, 'height', pictureHeight),
+									A2($elm$html$Html$Attributes$style, 'aspect-ratio', '733 / 1024'),
+									A2($elm$html$Html$Attributes$style, 'object-fit', 'contain'),
 									A2($elm$html$Html$Attributes$style, 'border-radius', '8px'),
 									A2($elm$html$Html$Attributes$style, 'box-shadow', '0 8px 32px rgba(0,0,0,0.5)'),
 									A2($elm$html$Html$Attributes$style, 'display', 'block')
 								]),
 							_List_Nil);
 					} else {
-						return $elm$html$Html$text('');
+						return A2(
+							$elm$html$Html$div,
+							_List_fromArray(
+								[
+									A2($elm$html$Html$Attributes$style, 'height', pictureHeight),
+									A2($elm$html$Html$Attributes$style, 'aspect-ratio', '733 / 1024')
+								]),
+							_List_Nil);
 					}
 				}(),
 					A2($author$project$Main$viewCardInfo, maxHeight, data)
