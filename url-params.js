@@ -4,6 +4,7 @@ const GROUP_PARAM = "group";
 const FLIP_PARAM = "flip";
 const DEBUG_PARAM = "debug";
 const CHOICES_PARAM = "choices";
+const LANGUAGE_PARAM = "lang";
 
 // TrainingCourt logs are stored in Supabase. The anon key is public by design
 // (exposed in their open-source app and compiled client JS).
@@ -65,7 +66,12 @@ function readChoices(search) {
   return new URLSearchParams(search).get(CHOICES_PARAM) ?? "";
 }
 
-function buildShareUrl(replayUrl, sectionIndex, groupIndex, flipOpponent, choices) {
+// The language of the card pictures and text; English when absent.
+function readLanguage(search) {
+  return new URLSearchParams(search).get(LANGUAGE_PARAM) ?? "en";
+}
+
+function buildShareUrl(replayUrl, sectionIndex, groupIndex, flipOpponent, choices, language) {
   if (!replayUrl) return "";
   const params = new URLSearchParams();
   params.set(REPLAY_URL_PARAM, replayUrl);
@@ -73,8 +79,9 @@ function buildShareUrl(replayUrl, sectionIndex, groupIndex, flipOpponent, choice
   if (groupIndex > 0) params.set(GROUP_PARAM, groupIndex);
   if (flipOpponent === true) params.set(FLIP_PARAM, "1");
   if (choices) params.set(CHOICES_PARAM, choices);
+  if (language && language !== "en") params.set(LANGUAGE_PARAM, language);
   return "?" + params.toString();
 }
 
 if (typeof module !== "undefined")
-  module.exports = { readReplayUrl, readSectionIndex, readGroupIndex, readFlipOpponent, readDebug, readChoices, buildShareUrl, trainingCourtLogId, resolveReplayUrl };
+  module.exports = { readReplayUrl, readSectionIndex, readGroupIndex, readFlipOpponent, readDebug, readChoices, readLanguage, buildShareUrl, trainingCourtLogId, resolveReplayUrl };
