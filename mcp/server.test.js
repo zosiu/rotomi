@@ -1,0 +1,400 @@
+// The server end to end: a real MCP client talking to the real server over stdio, on the fixture replays.
+// The logic itself is tested in Elm (tests/); this checks that the tools are wired to it.
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+
+const MATCH = "replay_fixtures/match_875c8c29.txt";
+const DUMMY = "replay_fixtures/dummy_layout.txt";
+
+// replay_fixtures/ is git-ignored (local replays), so a fresh checkout has none: those tests are skipped, not failed.
+const hasFixtures = fs.existsSync(path.join(__dirname, "..", MATCH)) && fs.existsSync(path.join(__dirname, "..", DUMMY));
+function fixtureTest(name, fn) {
+  return test(name, { skip: hasFixtures ? false : "replay_fixtures/ is missing (git-ignored); fetch some with npm run fetch-fixture" }, fn);
+}
+
+let client;
+let outDir;
+
+test.before(async () => {
+  outDir = fs.mkdtempSync(path.join(os.tmpdir(), "rotomi-out-"));
+  client = new Client({ name: "test", version: "1" });
+  await client.connect(
+    new StdioClientTransport({
+      command: "node",
+      args: [path.join(__dirname, "server.js")],
+      cwd: path.join(__dirname, ".."),
+      env: { ...process.env, ROTOMI_OUT_DIR: outDir },
+    })
+  );
+});
+
+test.after(async () => {
+  await client.close();
+});
+
+async function call(name, args) {
+  const result = await client.callTool({ name, arguments: args });
+  return { error: result.isError === true, text: result.content.map((c) => c.text).join("\n") };
+}
+
+test("the tools are all there", async () => {
+  const { tools } = await client.listTools();
+  assert.deepStrictEqual(
+    tools.map((t) => t.name).sort(),
+    ["check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "timeline"]
+  );
+});
+
+test("get_rules gives a section, or says which sections there are", async () => {
+  assert.match((await call("get_rules", { section: "special COND" })).text, /Poisoned/);
+  const unknown = await call("get_rules", { section: "nonsense" });
+  assert.ok(unknown.error);
+  assert.match(unknown.text, /Sections: .*Turn structure/);
+});
+
+fixtureTest("timeline, search_log, get_log and review_range read the same game", async () => {
+  const timeline = await call("timeline", { link: MATCH, highlights_only: true });
+  assert.match(timeline.text, /Players: .* \(red, the recorder\) vs/);
+  assert.match(timeline.text, /\{used Talon Hunt \(150 damage\)/);
+
+  const search = JSON.parse((await call("search_log", { link: MATCH, query: "energy switch" })).text);
+  assert.ok(search.steps >= 2);
+
+  assert.match((await call("get_log", { link: MATCH, from_section: 7 })).text, /## \[7\] Turn 7/);
+
+  const review = (await call("review_range", { link: MATCH, from: "7.4" })).text;
+  assert.match(review, /7\.4 +zosiu played Energy Switch/);
+  assert.match(review, /moves +zosiu: hand → discard: Energy Switch/);
+  assert.ok((await call("review_range", { link: MATCH, from: "turn 7" })).error);
+});
+
+fixtureTest("draw_odds works from a decklist and the position", async () => {
+  const result = await call("draw_odds", { link: MATCH, section: 7, group: 4, decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2", targets: ["Ultra Ball"], draws: [1] });
+  const odds = JSON.parse(result.text);
+  assert.ok(odds.pool.size > 0);
+  assert.ok(odds.results["Ultra Ball"].byDraws[0].atLeastOne >= 0);
+  assert.ok(odds.warnings.length > 0, "a made-up list does not match the game, and the answer says so");
+});
+
+fixtureTest("draw_chain follows a chain where a draw unlocks the next event", async () => {
+  const result = JSON.parse(
+    (
+      await call("draw_chain", {
+        link: MATCH,
+        section: 7,
+        group: 4,
+        decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+        events: [{ label: "draw 2", draw: 2 }, { label: "draw 2 more if an Ultra Ball showed up", draw: 2, when: [{ card: "Ultra Ball" }] }],
+        goals: [{ card: "Ultra Ball", atLeast: 1 }],
+        include_hand: false,
+      })
+    ).text
+  );
+  const [first, second] = result.events;
+  assert.strictEqual(first.probabilityItHappens, 1);
+  assert.ok(second.probabilityItHappens > 0 && second.probabilityItHappens < 1);
+  assert.ok(result.goals[0].probability >= second.probabilityItHappens, "drawing 2 more can only help");
+});
+
+fixtureTest("draw_chain models a search, a discard cost and a move out of the hand", async () => {
+  const result = JSON.parse(
+    (
+      await call("draw_chain", {
+        link: MATCH,
+        section: 7,
+        group: 4,
+        decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+        include_hand: false,
+        events: [
+          { label: "search", search: [{ card: "Ultra Ball" }] },
+          { label: "attach it", moves: [{ card: "Ultra Ball" }], when: [{ card: "Ultra Ball" }] },
+          { label: "draw", draw: 1 },
+        ],
+        goals: [{ card: "Ultra Ball", atLeast: 1, zone: "moved" }],
+      })
+    ).text
+  );
+  assert.deepStrictEqual(result.events.map((e) => e.label), ["search", "attach it", "draw"]);
+  const found = result.events[1].probabilityItHappens;
+  assert.ok(found > 0.5 && found <= 1, "the search finds one unless every copy is a Prize card");
+  assert.strictEqual(result.goals[0].probability, found);
+});
+
+fixtureTest("draw_chain: look at the top cards and take some, the rest goes back", async () => {
+  const chain = async (rest) =>
+    JSON.parse(
+      (
+        await call("draw_chain", {
+          link: MATCH,
+          section: 7,
+          group: 4,
+          decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+          include_hand: false,
+          events: [{ label: "look at 4", look: { count: 4, take: [{ card: "Basic Fire Energy" }], rest } }],
+          goals: [{ card: "Basic Fire Energy", atLeast: 1 }],
+        })
+      ).text
+    );
+  const shuffled = await chain(undefined);
+  assert.ok(shuffled.goals[0].probability > 0.9, "4 random cards from a deck that is mostly Energy");
+  assert.strictEqual((await chain("bottom")).goals[0].probability, shuffled.goals[0].probability, "where the rest goes cannot change this event's own odds");
+});
+
+fixtureTest("draw_chain from plain actions: look at 4, one Energy into play, the other 3 on the bottom; and where cards are in the deck", async () => {
+  const ask = async (events) =>
+    JSON.parse(
+      (
+        await call("draw_chain", {
+          link: MATCH,
+          section: 7,
+          group: 4,
+          decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+          include_hand: false,
+          events,
+          goals: [
+            { card: "Basic Fire Energy", atLeast: 1, zone: "moved" },
+            { card: "Ultra Ball", atLeast: 1, zone: "bottom", depth: 3 },
+          ],
+        })
+      ).text
+    );
+  const none = await ask([{ label: "nothing", draw: 0 }]);
+  const chain = await ask([
+    {
+      label: "look at 4",
+      actions: [{ do: "reveal", count: 4 }, { do: "move", card: "Basic Fire Energy", from: "revealed", to: "board" }, { do: "rest", to: "bottom" }],
+    },
+  ]);
+  assert.ok(chain.goals[0].probability > 0.99, "4 random cards from a deck that is mostly Energy");
+  assert.strictEqual(none.goals[0].probability, 0);
+  assert.ok(chain.goals[1].probability > none.goals[1].probability, "the 3 cards put on the bottom are the ones that were not taken, so they are likelier to be Ultra Balls than a random bottom");
+});
+
+fixtureTest("draw_chain: optional events get a policy, and alternatives are compared", async () => {
+  const roar = { label: "roar", actions: [{ do: "reveal", count: 4 }, { do: "move", card: "Basic Fire Energy", from: "revealed", to: "board" }, { do: "rest", to: "bottom" }] };
+  const poffin = { label: "poffin", optional: true, actions: [{ do: "shuffle" }] };
+  const ask = async (extra) =>
+    JSON.parse(
+      (
+        await call("draw_chain", {
+          link: MATCH,
+          section: 7,
+          group: 4,
+          decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+          include_hand: false,
+          goals: [{ card: "Basic Fire Energy", atLeast: 2, zone: "moved" }],
+          ...extra,
+        })
+      ).text
+    );
+  const policy = await ask({ events: [roar, poffin, roar] });
+  assert.ok(policy.decisions.length >= 1);
+  assert.ok(policy.decisions[0].situations.every((s) => "bestToPlay" in s && "chanceIfPlayed" in s && "chanceIfSkipped" in s));
+  const compared = await ask({ alternatives: [{ label: "roar twice", events: [roar, roar] }, { label: "with poffin between", events: [roar, poffin, roar] }] });
+  assert.strictEqual(compared.alternatives.length, 2);
+  assert.ok(compared.best.label);
+  assert.ok(compared.best.chanceOfFirstGoal >= policy.goals[0].probability - 1e-9);
+});
+
+fixtureTest("draw_chain: facts about the deck and Prize cards, and taking a Prize card", async () => {
+  const ask = async (extra) =>
+    JSON.parse(
+      (
+        await call("draw_chain", {
+          link: MATCH,
+          section: 7,
+          group: 4,
+          decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+          include_hand: false,
+          events: [{ label: "search", search: [{ card: "Ultra Ball" }] }],
+          goals: [{ card: "Ultra Ball", atLeast: 1, zone: "hand" }],
+          ...extra,
+        })
+      ).text
+    );
+  const sure = await ask({ in_deck: [{ card: "Ultra Ball", count: 1 }] });
+  assert.strictEqual(sure.goals[0].probability, 1);
+  const prize = await ask({ events: [{ label: "take a prize", actions: [{ do: "prize", count: 1 }, { do: "rest", to: "hand" }] }], in_deck: [{ card: "Ultra Ball", count: 4 }] });
+  assert.strictEqual(prize.goals[0].probability, 0);
+  const known = await ask({ prized: [{ card: "Ultra Ball", count: 4 }] });
+  assert.strictEqual(known.goals[0].probability, 0);
+});
+
+fixtureTest("draw_chain: facts about where a card is in the deck", async () => {
+  const ask = async (extra, events) =>
+    JSON.parse(
+      (
+        await call("draw_chain", {
+          link: MATCH,
+          section: 7,
+          group: 4,
+          decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2",
+          include_hand: false,
+          events: events || [{ label: "draw 1", draw: 1 }],
+          goals: [{ card: "Ultra Ball", atLeast: 1, zone: "hand" }],
+          ...extra,
+        })
+      ).text
+    );
+  const top = await ask({ in_top: [{ card: "Ultra Ball", depth: 1 }] });
+  assert.strictEqual(top.goals[0].probability, 1);
+  const none = await ask({ not_in_top: [{ card: "Ultra Ball", depth: 5 }] }, [{ label: "draw 5", draw: 5 }]);
+  assert.strictEqual(none.goals[0].probability, 0);
+  // Several stretches at once, and no decklist at all: only what the facts say exists.
+  const nested = JSON.parse(
+    (
+      await call("draw_chain", {
+        link: MATCH,
+        section: 7,
+        group: 4,
+        include_hand: false,
+        events: [{ label: "draw 3", draw: 3 }],
+        goals: [{ card: "Alpha", atLeast: 1 }, { card: "Beta", atLeast: 1 }],
+        in_top: [{ card: "Alpha", depth: 3 }, { card: "Beta", depth: 5 }],
+        in_bottom: [{ card: "Gamma", depth: 6 }],
+      })
+    ).text
+  );
+  assert.strictEqual(nested.goals[0].probability, 1);
+  assert.ok(nested.goals[1].probability > 0.3 && nested.goals[1].probability < 1);
+  const impossible = await call("draw_chain", { link: MATCH, section: 7, group: 4, events: [{ draw: 1 }], goals: [{ card: "Alpha" }], in_top: [{ card: "Alpha", depth: 1 }, { card: "Beta", depth: 1 }] });
+  assert.match(JSON.stringify(impossible), /cannot all hold/);
+});
+
+fixtureTest("draw_odds with facts and no decklist; check_plan carries odds", async () => {
+  const odds = JSON.parse((await call("draw_odds", { link: MATCH, section: 7, group: 4, targets: ["Alpha"], draws: [1, 3], in_top: [{ card: "Alpha", depth: 3 }] })).text);
+  const rows = odds.results.Alpha.byDraws;
+  assert.strictEqual(rows[0].atLeastOne, 0.3333);
+  assert.strictEqual(rows[1].atLeastOne, 1);
+  const none = JSON.parse((await call("draw_odds", { link: MATCH, section: 7, group: 4, targets: ["Alpha"], draws: [3], in_deck: [{ card: "Alpha" }], not_in_top: [{ card: "Alpha", depth: 3 }] })).text);
+  assert.strictEqual(none.results.Alpha.byDraws[0].atLeastOne, 0);
+  const plan = JSON.parse(
+    (
+      await call("check_plan", {
+        link: MATCH,
+        section: 7,
+        group: 4,
+        steps: [{ kind: "pass" }],
+        odds: { events: [{ label: "draw 3", draw: 3 }], goals: [{ card: "Alpha", atLeast: 1 }], in_top: [{ card: "Alpha", depth: 3 }], include_hand: false },
+      })
+    ).text
+  );
+  assert.strictEqual(plan.odds.goals[0].probability, 1);
+});
+
+fixtureTest("odds_state turns the position into pool, zones and facts that the odds tools take back", async () => {
+  const state = JSON.parse((await call("odds_state", { link: MATCH, section: 7, group: 4, decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2" })).text);
+  assert.ok(state.pool.deck > 0 && state.pool.prizes >= 0 && state.pool.size >= state.pool.deck);
+  assert.strictEqual(typeof state.hand.unknownCount, "number");
+  assert.ok(state.unseenCopies["Basic Fire Energy"] > 0);
+  assert.strictEqual(state.facts.prizes, state.pool.prizes);
+  // Add a fact of our own and hand the whole object back.
+  const facts = { ...state.facts, in_top: [{ card: "Ultra Ball", depth: 2 }] };
+  const odds = JSON.parse((await call("draw_odds", { link: MATCH, section: 7, group: 4, decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2", targets: ["Ultra Ball"], draws: [2], facts })).text);
+  assert.strictEqual(odds.results["Ultra Ball"].byDraws[0].atLeastOne, 1);
+});
+
+test("draw_chain and draw_odds work with no link, from a situation described in words", async () => {
+  // 21 cards, 3 Metal Energy; Metal Maker twice: look at 4, Energy to play, the rest to the bottom.
+  const maker = { label: "Metal Maker", actions: [{ do: "reveal", count: 4 }, { do: "move", card: "Metal Energy", from: "revealed", to: "board" }, { do: "rest", to: "bottom" }] };
+  const chain = JSON.parse(
+    (await call("draw_chain", { deck_size: 21, copies: [{ card: "Metal Energy", count: 3 }], events: [maker, maker], goals: [{ card: "Metal Energy", atLeast: 1, zone: "moved" }] })).text
+  );
+  assert.ok(Math.abs(chain.goals[0].probability - 0.785) < 0.001, String(chain.goals[0].probability));
+  const odds = JSON.parse((await call("draw_odds", { deck_size: 21, copies: [{ card: "Metal Energy", count: 3 }], targets: ["Metal Energy"], draws: [4] })).text);
+  assert.ok(Math.abs(odds.results["Metal Energy"].byDraws[0].atLeastOne - 0.4887) < 0.0002);
+  const missing = await call("draw_chain", { events: [{ draw: 1 }], goals: [{ card: "X" }] });
+  assert.match(JSON.stringify(missing), /deck_size/);
+});
+
+fixtureTest("a picture of a position, and of an alternative with edits", async () => {
+  const plain = await call("render_position", { link: DUMMY, section: 3, group: 2, art: false });
+  assert.match(plain.text, /Board at Turn 3/);
+  const file = plain.text.match(/saved to (\S+\.svg)/)[1];
+  assert.match(fs.readFileSync(file, "utf8"), /<svg/);
+
+  const changes = [
+    { op: "switch", to: "Celebi" },
+    { op: "attach", card: "Basic Darkness Energy", to: "active" },
+    { op: "damage", pokemon: "Yveltal", amount: 30 },
+  ];
+  const alternative = await call("render_position", { link: DUMMY, section: 3, group: 2, art: false, label: "Celebi in", changes });
+  assert.match(alternative.text, /Alternative to Turn 3.*not rule-checked.*zosiu switches Celebi in for Beldum/);
+  const svg = fs.readFileSync(alternative.text.match(/saved to (\S+\.svg)/)[1], "utf8");
+  assert.match(svg, />Celebi in</);
+  assert.match(svg, />90</, "Yveltal's damage 60 + 30");
+});
+
+fixtureTest("legal_actions: options before a step, and the move played is one of them", async () => {
+  const result = JSON.parse((await call("legal_actions", { link: MATCH, section: 7, group: 4 })).text);
+  assert.strictEqual(result.player, "zosiu");
+  assert.strictEqual(result.turn.alreadyThisTurn.supporterPlayed, true);
+  assert.ok(!result.options.some((o) => o.kind === "supporter"), "one Supporter per turn");
+  assert.ok(result.options.some((o) => o.kind === "pass"));
+  assert.deepStrictEqual(result.played, { move: { kind: "item", card: "Energy Switch" }, listed: true });
+});
+
+fixtureTest("review_range with_options lists the options before each move and whether the played move was among them", async () => {
+  const text = (await call("review_range", { link: MATCH, from: "7.2", to: "7.6", with_options: true })).text;
+  assert.match(text, /Options before each move/);
+  assert.match(text, /7\.4 +zosiu could: .*item/);
+  assert.match(text, /played: item Energy Switch \(listed\)/);
+  assert.ok(!/NOT listed/.test(text));
+});
+
+fixtureTest("describe_position carries the options before the step", async () => {
+  const result = JSON.parse((await call("describe_position", { link: MATCH, section: 7, group: 4 })).text);
+  assert.match(result.optionsBeforeThisStep, /7\.4 +zosiu could: .*\n +played: item Energy Switch \(listed\)/);
+});
+
+fixtureTest("describe_position reports cards a player took by choice (search effects), not random draws", async () => {
+  const result = JSON.parse((await call("describe_position", { link: "replay_fixtures/match_6b2bae99.txt", section: 2, group: 2 })).text);
+  const searches = result.tutoring.searches;
+  assert.deepStrictEqual(
+    searches.map((s) => [s.position, s.player, s.source, s.kind, s.cards]),
+    [
+      ["1.2", "zosiu", "Ultra Ball", "search", ["Slowpoke"]],
+      ["2.2", "yaykalani", "Metallic Signal", "search", ["Metang", "Metang"]],
+    ]
+  );
+  assert.match(result.tutoring.note, /BY CHOICE/);
+});
+
+fixtureTest("review_range notes a search under its step", async () => {
+  const text = (await call("review_range", { link: "replay_fixtures/match_6b2bae99.txt", from: "2" })).text;
+  assert.match(text, /2\.2 .*Metallic Signal\.[\s\S]*moves +yaykalani: deck → hand: Metang, Metang[\s\S]*SEARCH yaykalani chose by Metallic Signal \(search\): Metang, Metang/);
+});
+
+fixtureTest("check_plan stops at the second Supporter of a turn and says why", async () => {
+  // Before 7.4 the turn already has its Supporter (Crispin at 7.2).
+  const own = JSON.parse((await call("check_plan", { link: MATCH, section: 7, group: 4, steps: [{ kind: "item", card: "Energy Switch" }, { kind: "supporter", card: "Boss's Orders" }, { kind: "pass" }] })).text);
+  assert.strictEqual(own.valid, false);
+  assert.deepStrictEqual(own.steps.map((s) => s.ok), [true, false, false]);
+  assert.match(own.steps[1].problem, /Supporter was already played/);
+  assert.match(own.steps[2].problem, /not checked/);
+  assert.ok(own.steps[0].stillAllowedAfter.length > 0);
+});
+
+fixtureTest("check_plan: one Supporter then attack ends the turn", async () => {
+  const plan = JSON.parse((await call("check_plan", { link: MATCH, section: 7, group: 2, steps: [{ kind: "supporter", card: "Crispin" }, { kind: "attack", card: "Rapid-Fire Combo" }, { kind: "item", card: "Ultra Ball" }] })).text);
+  assert.deepStrictEqual(plan.steps.map((s) => s.ok), [true, true, false]);
+  assert.match(plan.steps[2].problem, /turn already ended with an attack/);
+});
+
+fixtureTest("legal_actions: the first player's first turn has no Supporter and no attack", async () => {
+  const result = JSON.parse((await call("legal_actions", { link: MATCH, section: 1, group: 3 })).text);
+  assert.ok(!result.options.some((o) => o.kind === "supporter" || o.kind === "attack"));
+  assert.ok(result.notes.some((n) => /First player's first turn/.test(n)));
+});
+
+fixtureTest("a change that cannot be made is an error that says why", async () => {
+  const result = await call("render_position", { link: DUMMY, section: 3, group: 2, art: false, changes: [{ op: "attach", card: "Boss's Orders", to: "active" }] });
+  assert.ok(result.error);
+  assert.match(result.text, /Change 1 \(attach\).*not in zosiu's known hand/);
+});

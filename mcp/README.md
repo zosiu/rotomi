@@ -1,0 +1,327 @@
+# rotomi MCP server
+
+A local [MCP](https://modelcontextprotocol.io) server that lets Claude read a rotomi replay. Paste a viewer link and ask: *what is the position, was this move correct, what are my odds of drawing X, walk me through turn 5, what else could I have played*.
+
+What it gives Claude: the board at any step, a step-by-step review of what changed, the log (timeline, search, full text), the card text, draw odds from a decklist you paste, the rules (as a document), a rules-based list of the legal actions before a move, and pictures of positions and "what if" alternatives for you to look at.
+
+What it cannot do: replays are the recorder's view, so the opponent's hand and both deck orders are unknown. Card effects are free text and are not executed: there is no rules engine, and anything that depends on a card's text is labelled `check-card-text`, never silently allowed or dropped. See [Limits](#limits).
+
+## Setup
+
+Needs Node.js ≥ 18 and Elm 0.19.1 (see the root README). From the repo root:
+
+```bash
+npm install          # the MCP SDK and zod are in package.json
+npm run mcp:build    # builds mcp/state-export-elm.js (generated, git-ignored); rerun after changing src/
+```
+
+**Claude Code** picks the server up from `.mcp.json` in the repo root; start `claude` in the repo and approve it. Or register it yourself:
+
+```bash
+claude mcp add rotomi -- node /absolute/path/to/rotomi/mcp/server.js
+```
+
+**Claude Desktop**: add to its config (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "rotomi": { "command": "node", "args": ["/absolute/path/to/rotomi/mcp/server.js"] } } }
+```
+
+The server is started by the client and reads the built Elm file when it starts, so **restart it after `npm run mcp:build`** (in Claude Code: `/mcp`, or start a new session), or Claude keeps using the old logic. Check it is the current one by asking for a tool's newer parameters, or run `node --test mcp/*.test.js`.
+
+Environment variables: `ROTOMI_VIEWER_URL` (address used for links back to the viewer), `ROTOMI_OUT_DIR` (where pictures go, default `mcp/out/`).
+
+## Example prompts
+
+- *"Describe the position at <link> and tell me whether the Energy Switch was a good play."*
+- *"Summarise this game from <link>: who took the prizes and when did the game turn?"*
+- *"Review turn 7 of <link> and compare each move with what else was possible. Show me the board for your best alternative to step 7.4."*
+- *"At <link>, here is my list: … What are my chances of drawing a Boss's Orders or Iono within the next 3 cards?"*
+
+## Tools
+
+| Tool | For |
+| --- | --- |
+| `describe_position` | The board, hands, log lines, card text and the options before one step |
+| `timeline`, `search_log`, `get_log` | Navigate the game: one line per step, find a moment, a turn's full text |
+| `review_range` | A stretch step by step: what each step changed, optionally with the options before each move |
+| `legal_actions` | What the rules allowed right before a step, and whether the move played was among it |
+| `check_plan` | A line of several moves in one turn, each checked against what the earlier ones used up |
+| `draw_odds` | Draw chances from a pasted decklist |
+| `odds_state` | The position as pool, zones, unseen copies and facts for the odds tools |
+| `draw_chain` | Odds for a chain of events where each draw changes what comes next |
+| `render_position` | A picture of a position, or of an alternative with edits (for you, not Claude) |
+| `lookup_card`, `get_rules` | Card text; the rules document |
+
+### `describe_position {link, section?, group?, lang?}`
+
+`link` is one of:
+
+- a rotomi viewer link (`…?replay_url=…&section=7&group=4&choices=…`): the position and your saved choices come from the link;
+- a TrainingCourt log link (position 0 unless `section`/`group` are given);
+- a path to a fixture file such as `replay_fixtures/match_875c8c29.txt` (its `.choices` file is used if present).
+
+Returns JSON: `position`, `players`, `recorder`, `step` (log lines, card moves, problems, ambiguities), `board` per player (Active, Bench, evolution stacks, attached cards, damage, conditions, hand, deck, discard, prizes) and `stadium`.
+
+For a player's move it also has `optionsBeforeThisStep`: one line of what the rules allowed right before the step (the `legal_actions` options in compact form, `?` = depends on card text) and the move played with `(listed)` / `(NOT listed …)` / `(hand not fully known)`. It is left out for steps that are not a move (setup, result).
+
+**Tutoring.** `tutoring.searches` lists the cards a player took from their deck **by choice** up to this step: a deck-to-hand move whose source card's text says to search the deck (or look at the top cards and take some). Each entry: `position`, `player`, `source`, `kind` (`search` or `look-at-top`), `count`, `cards` (names the log shows, or `null` when only the count is known) and `possiblyDisruptedBy` (later steps that shuffled the hand into the deck or discarded 3+ cards from it). A search is strong information about a hidden hand, so Claude is told to assume the opponent holds what they fetched unless disrupted. It relies on card text, so a draw by a card whose data is missing is not listed.
+
+Card text: the answer also has `cardText`, one entry per card that appears anywhere in the position (HP, type, weakness/resistance, retreat, abilities and attacks with full text, Trainer rules text, regulation mark). `cardTextMissing` lists ids the card database did not know; `cardTextError` appears if the database could not be reached (the board is still returned). `lang` (`en` default, also `de es fr it ptbr`) picks the text language.
+
+### Odds without a replay
+
+`draw_odds` and `draw_chain` do not need a link. For a situation described in words (a hypothetical, or a game that is not in a log) leave `link` out and give `deck_size`, `hand`, `in_play`, `discard` and the facts (`prizes`, `prized`, `in_deck`, `in_top`, `known_top`, `copies`, ...). Example: *"21 cards in my deck, 3 are Metal Energy, I have two Metal Maker Metang to use; which route gives me the better chance?"* becomes one `draw_chain` call with `deck_size: 21`, `copies: [{card: "Metal Energy", count: 3}]` and the two routes as `alternatives`. The server instructions tell Claude to use them for any such question, link or not.
+
+### Plans and legal actions without a replay
+
+`check_plan` and `legal_actions` also work with no link. Leave `link` out and describe your turn: `active` and `bench` (each `{card, attached, damage, evolved_from, conditions, came_this_turn}`), `hand`, `discard`, `stadium`, `turn_number` (the game's turn count, 1 = the first player's first turn), `going_first`, and what the turn already used (`energy_attached`, `supporter_played`, `stadium_played`, `retreated`). The same rules check run on that state, with card text looked up by name. `check_plan.odds` then uses the same board, hand and discard, so one call says whether a line is legal and how likely it is. Card names must be exact; Claude asks which printing you mean when it matters.
+
+Architecture: the replay log (`Replay`, `StateExport`), the game state (`Position`) and the rules (`LegalActions`, `PlanCheck`) are separate. `Situation` builds a `Position` and a `LegalActions.Turn` from a description, exactly as the replay side does from a log, so the rules code never knows where its input came from.
+
+### `odds_state {link, decklist?, player?, section?, group?}`
+
+The position as input for the odds tools. Returns the `pool` (deck size, unknown Prize cards, hidden hand), what is in the `hand` (known cards by name, the unknown count), in `board` (every card in play, including attached cards and evolution stacks) and in the `discard`, with a decklist the `unseenCopies` of each card, and `facts`: only what the log really shows (the number of Prize cards, a card known to be on top of the deck after a "put on top"). Nothing is guessed. Face-down Prize cards have no identity in the log, so known Prize cards come from you ("I checked my Prizes at the first search and remember X, Y, Z"), which Claude passes as `prized`; effects that reveal Prize cards are not handled yet. Claude is told to call it before any odds question, add what it knows from card effects (a card put on the bottom, "a Pokémon is in the top 6", known Prize cards) to `facts`, and pass the object as `facts` to `draw_odds`, `draw_chain` or `check_plan.odds`. Fields given next to `facts` are added to it.
+
+### `draw_odds {link, decklist?, targets, draws?, facts?, player?, section?, group?}`
+
+Chances of drawing cards from the position in `link`, for a 60-card decklist you paste.
+
+- `decklist`: one `count name [set number]` per line, as exported by PTCG Live (`4 Boss's Orders SVI 172`); section headers (`Pokémon: 12`), `Total Cards:` lines and `#` comments are ignored. The same card on two lines (two printings) is merged.
+- `targets`: card names; `Ultra Ball|Nest Ball` means any of those cards.
+- `draws`: how many cards from the top of the deck (default 1, 2, 3, 5, 7, 10).
+- `player`: `red` (the recorder, default), `blue`, or a player name. For the opponent pass **their** decklist; their hidden hand counts as unseen.
+
+Per target and number of draws you get P(at least one), P(exactly k), the expected copies, plus the chance that at least one copy, or all copies, are among the Prize cards.
+
+How it is computed: unseen cards = decklist minus everything the player has seen (Pokémon in play with their evolution stack and attached cards, the known hand, the discard pile, the Stadium), matched by **name** because printings differ. Those unseen cards are in the deck, the Prize cards or the opponent's hidden hand, and nothing says which, so the top n cards of the deck are a uniform random n-subset of them: P(at least one) = 1 − C(M−K, n) / C(M, n) with M = unseen pool and K = unseen copies. Ignored: information from searches and shuffles (a card put on top, a search that failed on purpose).
+
+`warnings` appear when the numbers do not agree: a list that is not 60 cards, a seen card missing from the list (wrong deck?), or when decklist minus seen cards does not equal deck + prizes + hidden hand (for example cards in the Lost Zone, which are not tracked). Then the odds are approximate; Claude is told to report them.
+
+**With facts** (`in_top`, `not_in_top`, `in_deck`, `prized`, `known_top`, `copies`, ... see the Facts paragraph under `draw_chain`) the same answer is computed by the chain engine, exactly for what is known, and the decklist is optional. The Prize statistics and the hypergeometric formula are then not used.
+
+Try: *"At <link>, here is my list: … What are my chances of drawing a Boss's Orders or Iono within the next 3 cards, and how likely is it that they are prized?"*
+
+### `draw_chain {link, decklist?, events | alternatives, goals, facts?, include_hand?, player?, section?, group?}`
+
+`draw_odds` answers for a fixed number of draws from the current pool. A **chain** is different: every event changes the state the next one sees. Cards are drawn, searched, put back, discarded or attached, and a draw can unlock the next event ("how likely is it that this turn plays out as planned?"). `draw_chain` follows the state through the chain **exactly** (every way the cards can fall, not a simulation).
+
+**Claude does the translation.** The tool knows no card. Claude reads each card's text and writes down what it does as plain state changes, then reports the probability with the assumptions it made. The state is the deck (a stack), the hand, the board, the discard pile and the cards just looked at (`revealed`).
+
+The deck is the unseen cards in random order (deck + prizes + hidden hand), **except** the blocks the chain itself puts on its top or bottom. Those are remembered: a draw takes the unknown middle first, and when that runs out it reaches the bottom blocks in order. A `shuffle` forgets them. A block of several cards is in random order among itself; a single card is a block of one.
+
+Each event has `actions`, in order:
+
+| `do` | Meaning |
+| --- | --- |
+| `reveal` | Look at the top (or `from: "bottom"`) `count` cards. Random like a draw, or known where an earlier action put them. They wait in `revealed` |
+| `move` | One card (`card`, `A|B`: first one present) from a place to another, `count` times. Places: `revealed`, `hand`, `board`, `discard`, `deck`. From `deck` it is a **search** (found unless every copy left is a Prize card; a copy in a known block is found for certain). To `top` / `bottom` it goes on that end of the deck, to `deck` it is shuffled in |
+| `rest` | Everything still revealed goes to `to`: `hand`, `board`, `discard`, `top`, `bottom` or `deck` (shuffled in) |
+| `shuffle` | Forget everything put on the top or bottom: the cards are anywhere again |
+| `discardAny` | `count` other cards leave the hand (assumed to be ones the goal does not need) |
+
+Revealed cards you do not place go back on top. Around the actions: `when` conditions (`{card, atLeast?, atMost?, zone?}`: copies in `hand`, `board`, `moved`, `total`, `unused`, `discard`, or the `handSize`) decide whether the event happens at all; `consumes` uses up one copy of a card (a once-per-copy Ability); `repeat` runs the event up to N times.
+
+Short forms for the common cases (they run before `actions`: costs, look, search, draw): `draw: n`, `look: {count, take, rest}`, `search`, `discards`, `moves`, `any_discards`. The cards a cost moves out of the hand must be in the hand: that condition is added for you.
+
+Examples:
+
+```jsonc
+// Draw 2
+{ "draw": 2 }
+
+// Ultra Ball: play it, discard 2 other cards, search the deck for a Pokémon
+{ "discards": [{ "card": "Ultra Ball" }], "any_discards": 2, "search": [{ "card": "Mega Rayquaza ex" }] }
+
+// Look at the top 4, put 1 Energy into play, put the other 3 on the bottom
+{ "actions": [
+    { "do": "reveal", "count": 4 },
+    { "do": "move", "card": "Basic Fire Energy|Basic Lightning Energy", "from": "revealed", "to": "board" },
+    { "do": "rest", "to": "bottom" } ] }
+```
+
+The Ultra Ball needs a hand of at least 3 and takes the fetched card out of the deck, so the cards drawn afterwards come from a deck that is one card smaller and holds one fewer Mega Rayquaza.
+
+`goals` are the same kind of condition, measured at the end (`zone` defaults to `total`: hand plus moved). Zone `board` is what the board already holds (Pokémon, evolutions, attached cards, read from the position) plus what the chain put there, so "7 Energy in play" is `{card: "Basic Fire Energy|Basic Lightning Energy", atLeast: 7, zone: "board"}` with nothing to subtract. A goal can also ask where a card is in the deck: `{card: "Mega Rayquaza ex", zone: "top", depth: 5}` is the chance it is among the top 5 cards (`bottom`: the bottom ones). That includes cards the chain put there, so "how likely is the card I put on the bottom to still be reachable" is a question you can ask.
+
+**Choices and ordering.** Mark an event `"optional": true` when the player may play it or not depending on what happened (play Buddy-Buddy Poffin after seeing the 3 cards that went to the bottom?). The tool solves the best policy exactly (backward induction, maximising the **first goal**) and reports `decisions`: for each optional event, the situations it can meet, how likely each is, `bestToPlay`, `chanceIfPlayed` and `chanceIfSkipped`. Example: 10 cards in the deck, 2 Energy, two Ruler's Roar hits needed, a Poffin (shuffle) in hand: `events: [roar, {label: "Poffin", optional: true, actions: [{do: "shuffle"}]}, roar]` gives 0.415 with the best policy (shuffle only when the other Energy was among the 3 buried cards) against 0.356 never shuffling. The zone `stacked` (copies in the known top / bottom blocks of the deck) can be used in `when` and goals. To compare whole orders (Roar first or Poffin first), pass `alternatives: [{label, events}]` instead of `events`: each is evaluated (optional events inside still optimally) and the answer lists them with `best`.
+
+**Facts.** The state is yours to assemble from the log and the card effects, so the tool does not have to assume. Every fact is taken as stated and none is derived from another (say `prized` as well as `not_in_deck` if both hold). They work in `draw_chain`, `draw_odds` and `check_plan` (`odds`), and with **no decklist** (then the copies the facts mention are all that are assumed to exist; `copies` says how many are unseen). Position-free: `in_deck` (copies are in the deck at random places, never Prize cards), `not_in_deck`, `prized` (copies are Prize cards; they stay in the Prize zone until an effect moves them), `not_prized` (in the model those copies are in the deck), `prizes` (how many Prize cards are still unknown), `copies`. Position: `known_top` / `known_bottom` (exact cards, in order), and any number of `in_top` / `in_bottom` / `not_in_top` / `not_in_bottom` with any depths (`{card, count?, depth}`: "X in the top 3, Y in the top 5, Z in the bottom 6, no X in the top 2"). Stretch facts are worked out exactly: every way the cards can sit is counted, the rest of the stretch is drawn lazily from the unseen cards (so a choice cannot peek at it), and facts that cannot all hold are an error. Approximations: "at least N" means N copies are in the place and the others are random; a card searched from a stretch is taken out without shifting the depths of the other facts. The second one rarely matters because every search effect seen so far is followed by a shuffle (written as `{do: "shuffle"}` after the search), which drops all stretch facts. That is an assumption, not a rule: a search without a shuffle could exist or be printed in the future, and then the depths of the remaining facts would be slightly off.
+
+**Choosing the order (`choose_order`).** A list of actions the player may play in any order, each at most once, picking the next one from what has been revealed so far (e.g. Roar 1, Roar 2, Ultra Ball, Crispin, two Energy attachments). The server expands it into every order (`optional` + `once` events, one pass per action) and the engine solves the best next action in every situation (backward induction on the first goal). The answer has a `playbook`: rows in play order, each an action the best policy plays in a situation (what is in hand, on the board, in the discard pile and known on the deck's top / bottom), with the situation's probability and the success chance after the action; an action not listed in a situation is not played there. `once` on an event limits it to one use (events with the same label share the mark); ties between playing now and later go to playing now. Limits: at most 6 actions and 6 distinct card names, about 15 s for 6 actions. `consumes` counts copies in hand or put into play during the chain, not Pokémon already on the board: use `once` for "once per Pokémon" Abilities of those.
+
+**General sequencing rules (`cases`, `choicePoints`, `choicePatterns`).** With `choose_order`, the answer also lists `choicePoints`: every situation where more than one action could be played next, with the best action, the runner-up, both success chances and the gap in percentage points (the engine reports every playable action per situation, `options`). `choicePatterns` groups them by kind ("Roar 2 over Crispin", "Crispin over Roar 2") with the number of situations, their total probability, the gap range and examples. Nothing is filtered by probability or count: a rare case (say, a Roar that shows 4 Energy) still appears, because a rule is judged by its cases, not by how likely they are. `cases` sweeps the same question over several situations in one call, each case overriding inputs such as `deck_size`, `hand`, `copies`, `prized` or `in_deck`; use it for questions like "when is it better to Crispin before the second Roar, by deck size and Energy split?". Run the default order as plain `events` to say what ignoring the rule costs.
+
+**Prize cards.** The action `{do: "prize", count: N}` turns over N Prize cards (the known prized ones and random unknown ones), then `rest` / `move` puts them somewhere: "take 1 Prize card" is `[{do:"prize",count:1},{do:"rest",to:"hand"}]`. `prize` is also a place: `rest` / `move` with `to: "prize"` puts cards into the Prize zone, so Redeemable Ticket is `[{do:"prize",count:6},{do:"rest",to:"bottom"},{do:"reveal",count:6},{do:"rest",to:"prize"}]` (the hand and the Prize cards have no order; only the deck does). With X prized and Y on top, the Ticket puts X on the bottom and Y into the Prize cards. The cards are face down in the game, but the chain knows what they are: that does not change any probability, but an `optional` choice made after such a move can peek, and the answer warns about it. Cards put back into the deck (`rest`/`move` to `deck`, a shuffle of the known top and bottom blocks) are known to be in the deck from then on. Remaining approximation: a card searched from the unknown part of the deck with unknown Prize cards around is "found unless every copy is prized".
+
+The answer has each event's `probabilityItHappens`, each goal's `probability` and `expectedCopies`, the pool and the same `warnings` as `draw_odds`.
+
+Limits: at most 6 different card names across the conditions, goals and actions; 20 cards per reveal. The Prize cards are treated as a uniformly random part of the unseen cards, which is slightly off after a search found something (the error is small). The order of a block you put on the top or bottom is random inside the block; put cards one at a time (several `move`s) to fix their order, the last one placed to `top` ends up on top and the last one placed to `bottom` ends deepest.
+
+### `timeline {link, highlights_only?, from_section?, to_section?}`
+
+The whole game, one line per step, grouped by section (Setup, each Turn, Result). Every line starts with its position `section.group`, which you can give to `describe_position`, and ends with tags: `used X (n damage)` (the log says "used" for attacks and Abilities alike), `KO …`, `prize xN`, `stadium …`, `evolve …`, `retreat …`, `problem`. `highlights_only` keeps only tagged steps: a short game summary. Card ids are left out. A whole game is about 8 KB, highlights about 4.5 KB.
+
+Try: *"Summarise this game from <link>: who took the prizes and when did the game turn?"*
+
+### `search_log {link, query, max_results?}`
+
+Steps whose text contains the phrase (case-insensitive): a card, a Pokémon, an attack, a player. Returns position, section title, the step's first line and the matching lines (default 40 results).
+
+Try: *"Where did I use Iono, and what did my opponent have in hand afterwards?"*
+
+### `get_log {link, from_section, to_section?, max_lines?, card_ids?}`
+
+The full text of whole sections (a turn is one section) including each step's detail lines: discards, damage, knock-outs. Capped at `max_lines` (default 300) and says where it was cut. `card_ids: true` keeps the ids.
+
+`describe_position` now also includes each step's detail lines in `step.lines` (earlier only the top line was shown).
+
+### `review_range {link, from, to?, max_lines?}`
+
+A stretch of the game step by step, with what each step **changed**, so a turn can be reviewed without describing every position. `from` and `to` are positions as the timeline shows them: `"7"` is the whole of turn section 7, `"7.4"` one step; `"7"` to `"9"` runs from the start of section 7 to the end of section 9. Per step you get:
+
+- the log lines (names, no ids);
+- `moves`: where cards went, zone to zone (`hand → discard: Energy Switch`); `(inferred)` marks the viewer's guesses;
+- `damage`: what each Pokémon gained or lost (`Beedrill ex +150 (now 150)`);
+- `counts`: only the hand, deck, discard and Prize counts that changed, with the change;
+- `PROBLEM` lines and the number of choices the viewer had to guess.
+
+A step that took cards from the deck **by choice** (a search effect, see `tutoring` under `describe_position`) gets a `SEARCH …` line under it with the cards (or their count, when the log does not name them) and any later step that may have disrupted the hand.
+
+Output is capped at `max_lines` (default 400) and says which step to continue from. For the whole board at one step use `describe_position`.
+
+Try: *"Review turn 8 of <link> and tell me where the opponent could have played differently."*
+
+### `render_position {link, section?, group?, art?}`
+
+A picture of the board at one step, **for you to look at**, not for Claude (Claude has the same position as data from `describe_position` and does not receive the image). It shows both sides' Active and Benched Pokémon with attached Energy, damage and conditions, hands (known cards face up and grouped, hidden ones as one back with a count), Prize cards, deck and discard counts, and the Stadium (both halves of a Legendary Stadium). The step's first log line is under the title. Card art is downloaded from the card server (small versions, cached in your temp folder); `art: false` draws name tiles instead, offline.
+
+The picture is one standalone SVG file in `mcp/out/` (set `ROTOMI_OUT_DIR` to change it): the card art is embedded in it. The answer gives the path, and Claude is told to hand it to you as a link, so you can open it, for example when it summarises a moment and a quick look helps.
+
+It is a drawing of the position data, not a screenshot of the viewer. The drawing is `src/BoardImage.elm`: a pure function from a position to SVG text, so the web app uses the same code: with `debug=1` in the viewer's address there is a **Board image** button in the DEBUG row that shows it.
+
+**Alternatives ("what if").** With `changes` (and a short `label`) the tool draws a *different* play from the same starting position, so a review can show what a suggestion would have led to. The position is the one at `section`/`group`, so give the step *before* the play; the edits are then applied in order:
+
+| change | fields | what it does |
+| --- | --- | --- |
+| `attach` | `card`, `to`, `from?` | a card onto a Pokémon; from `hand` (default), `discard` or another Pokémon |
+| `discard` | `card`, `from?` | a card from the hand (default) or a Pokémon to the discard pile |
+| `bench` | `card` | a Basic Pokémon from the hand to the Bench |
+| `evolve` | `pokemon`, `card` | a card from the hand evolves the Pokémon |
+| `damage` | `pokemon`, `amount` | adds damage (negative heals) |
+| `switch` | `to` | the benched Pokémon becomes Active; the old Active goes to the Bench and loses its conditions |
+| `ko` | `pokemon` | the Pokémon and all its cards go to the discard pile |
+| `stadium` | `card` | a Stadium in play (`none` clears it) |
+| `condition` | `pokemon`, `condition`, `remove?` | Asleep, Confused, Paralyzed, Burned or Poisoned |
+| `prize` | `count?` | Prize cards taken; they join the hand, unseen |
+| `draw` | `cards?` or `count?` | known cards (by name) or unseen cards into the hand |
+
+Every change takes an optional `player` (`red`, the recorder, is the default; `blue`, or a name). A Pokémon is `active`, `bench 2` (1 = leftmost) or its card name. The recorder's cards must be in their known hand (or discard, or attached); for the opponent, whose hand is hidden, a named card is taken from the unseen part. A change that cannot be applied stops the picture with a message that lists what is there.
+
+**The edits are not checked against the rules**: they only move cards and numbers (an attach is not tested for being legal, damage is not tied to an attack). The picture is a drawing of what was asked for, titled "What if", with the label under it. The files are named `what-if-*.svg`.
+
+Try: *"Review turn 7 of <link>. Where could I have done better? Show me the board for your best alternative to step 7.4."*
+
+Try: *"Summarise turn 7 of <link> and show me the board after the Energy Switch."*
+
+### Links to a moment
+
+So an answer can point at the exact step it talks about, the tools return viewer links:
+
+- `describe_position` and `draw_odds` put `position.viewerLink` on the step they describe.
+- `timeline`, `get_log` and `search_log` give one **link template** with `{section}` and `{group}` slots (`…?replay_url=…&section={section}&group={group}&choices=…`), and Claude fills in the `section.group` position shown on each line (7.4 is section 7, group 4). Per-line links would triple the size of a timeline.
+- Claude is told (in the server instructions) to cite moments as markdown links, for example `[turn 7, step 4](…)`, and not to invent links.
+
+The links use the viewer's own format (`url-params.js`), carry your saved `choices` and the language, and point to the same viewer the input link came from. For a TrainingCourt link or a fixture the viewer address is not known: set the environment variable `ROTOMI_VIEWER_URL` (for example `https://rotomi.example.com/`), otherwise `http://localhost:8000/` is used. A fixture inside the repo links by its path (`replay_url=replay_fixtures/…`), which works while the dev server (`npm run dev`) is running. A file outside the repo has no address, so those answers carry no links.
+
+### `legal_actions {link, section?, group?, lang?}`
+
+What the player whose turn it is could do right **before** a step, as far as the rules decide it. Use it to check an alternative before suggesting it, and to compare the move actually played with what else was possible.
+
+| Option | Rule it applies |
+| --- | --- |
+| `attach` | One Energy per turn, onto any Pokémon in play |
+| `bench` | A Basic from the hand, while the Bench has fewer than 5 |
+| `evolve` | The right Pokémon, not one that came into play or evolved this turn, never on a player's first turn |
+| `retreat` | Once per turn, not Asleep or Paralyzed, Energy for the cost |
+| `attack` | Not on the first player's first turn, not Asleep or Paralyzed, Energy for the cost (Colorless paid by any Energy) |
+| `item`, `tool` | Any Item; a Tool on a Pokémon without one |
+| `supporter` | One per turn, none for the first player's first turn |
+| `stadium` | One per turn, not the same name as the Stadium in play |
+| `pass` | Always |
+| `ability` | Listed with its text, never judged (Pokémon in play and in hand) |
+| `effect` | A Tool, Special Energy or Stadium in play whose quoted text may grant something (extra attack, evolving, HP); never judged |
+
+Each option is `certain` (the rules allow it) or `check-card-text` (it depends on card text). That covers: Abilities and `effect` options; a Special Energy that may provide more Energy; an attack or retreat whose cost is not met (an Ability may lower it, e.g. Blood Moon); an evolve onto a Pokémon that is new or evolved this turn; a Basic onto a full Bench when a Stadium is in play; a Supporter on the first player's first turn whose text mentions the first turn (e.g. Team Rocket's Proton). Card text is quoted, never executed, so what an Item or Supporter needs, Rare Candy and cost reductions are not checked; `notes` says so.
+
+The answer also has `turn` (whose turn, which turn of the game, what was already used this turn) and, for the step's own move, `played` with `listed`: whether that move is among the options. `listed` is `null` when the hand has cards the log does not show (the opponent's hand, or cards the recorder drew without seeing them), because the move may have used one of those.
+
+`turn.stillAllowedThisTurn` spells out what the turn still allows (`1 Supporter`, `1 Energy attachment`, `1 retreat`, `1 attack (ends the turn)`, …), so a plan does not assume more.
+
+### `check_plan {link, section?, group?, steps, odds?, lang?}`
+
+Checks a **line of several moves in one turn**. `legal_actions` answers for one step only, so a plan built from it can use two Supporters, two Energy attachments or a move after the attack. `check_plan` takes the position before the plan (`section`/`group`, as for `legal_actions`) and the moves in order (`{kind, card?, target?}`: `attach`, `bench`, `evolve`, `retreat`, `attack`, `item`, `supporter`, `tool`, `stadium`, `ability`, `pass`) and checks each against what the earlier ones used up. The Energy goes onto the board, a Basic joins the Bench (so evolving it is only `check-card-text`), a Supporter or Item leaves the hand, a retreat swaps the Active, an attack ends the turn.
+
+Returns `valid`, and per move `ok`, `certainty`, `problem` (why, e.g. *a Supporter was already played this turn*) and `stillAllowedAfter`. The first move that is not allowed stops the check; the later ones say `not checked`. Card effects are not executed, but a step may say what its effect did to the hand: `gains` (cards that entered it, like an Ultra Ball's fetch) and `discards` (other cards that left it). Later moves are then checked with that hand. Without it the notes say the hand may differ. For the odds of a line that depends on draws or searches, use `draw_chain`. Claude is told to run every multi-move plan through it before presenting it. Pass `odds` (the same line as `draw_chain` events and goals, with facts) to get its odds in the same answer: legal and how likely it is to work.
+
+### `review_range` with options
+
+`review_range {…, with_options: true, lang?}` appends, for each move of the turn player in the range (at most 40), one line of what the rules allowed right before it (the `legal_actions` options, compact; `?` marks `check-card-text`) and what was played, with `(listed)`, `(NOT listed …)` or `(hand not fully known)`. Use it to compare each played move with the alternatives; call `legal_actions` at a step for the full option details and card text.
+
+### `lookup_card {cards: string[], lang?}`
+
+Text for several cards in one call, for cards that are not already in a position's `cardText` (a decklist, a card under consideration). Each entry is a log card id (`sv1_173`) or a card name (`Boss's Orders`, which returns some printing with the same rules text). The answer maps each entry to its card, or `null` if unknown.
+
+Try: *"Look at <link>. Which of my Pokémon could use Ruler's Roar this turn, and what would Storm Emerald do?"*
+
+Card text comes from pokedata.ovh, the same source as the viewer, and is cached in your temp folder (`$TMPDIR/rotomi-mcp/cards.json`; delete it to refetch).
+
+### `get_rules {section?}`
+
+The Pokémon TCG rules summary in `mcp/docs/game-rules.md`. `section` is part of a `##` heading (`special conditions`); without it you get the whole document. The same files are MCP resources: `rotomi://rules` and `rotomi://reading-the-log` (how to interpret the output: recorder, known/inferred/unknown, ambiguities).
+
+The rules file is a draft in our own words, not the official rulebook. To correct or extend it, edit `mcp/docs/game-rules.md` (keep `##` headings for the topics; the server picks changes up on restart). The server also sends short instructions on first connect that describe the workflow (position, rules, card lookup) and the known limits.
+
+## Limits
+
+- Replays are the recorder's view. The recorder is `red`; the opponent's hand and both deck orders are unknown.
+- Moves with `inferred: true` and entries in `ambiguities` are the viewer's best guess (`decidedByUser` tells whether a choice came from the link).
+- Card text is data from the card database; it is not interpreted. Claude has to apply it to the position, and effects that depend on hidden information still can't be checked.
+
+## How it is built
+
+The logic is Elm; JavaScript is only where Elm cannot reach (MCP over stdio, network, disk).
+
+| Where | What |
+| --- | --- |
+| `src/StateExport.elm` | The worker the server talks to: position, picture, odds, log views, card requests |
+| `src/Position.elm`, `src/WhatIf.elm` | A position as data; the "what if" edits |
+| `src/GameLog.elm` | timeline, search, log text, review |
+| `src/Odds.elm` | decklist reading and draw odds |
+| `src/CardBrief.elm`, `src/Docs.elm` | Card text for the model; the rules document by section |
+| `src/BoardImage.elm` | The picture (SVG) |
+| `mcp/server.js` | The MCP tools (schemas), asks Elm and returns its answer |
+| `mcp/replay-source.js`, `links.js` | Fetch the log from a link; links back to the viewer (the viewer's own `url-params.js`) |
+| `mcp/cards.js`, `picture.js` | Fetch and cache card text and art |
+
+## Tests
+
+The logic is tested in Elm with the rest of the app; the Node tests check the wiring.
+
+```bash
+npx elm-test                  # Position, WhatIf, GameLog, Odds, LegalActions, Docs, CardBrief and the app
+node --test mcp/*.test.js     # the server end to end, links, card lookup
+```
+
+The Node tests that read replays use the fixtures in `replay_fixtures/`, which is git-ignored (local replays): on a fresh checkout those tests are skipped, not failed. Add a fixture with `npm run fetch-fixture -- <TrainingCourt link>` (the tests use `match_875c8c29.txt` and `dummy_layout.txt`).
+
+Output sizes: a whole-game `timeline` is about 8 KB; `get_log` is capped at 300 lines and `review_range` at 400 (`max_lines`); `review_range` options at 40 moves per call; `describe_position` is the largest (card text once per card, tens of KB late in a game).
+
+## Troubleshooting
+
+- `mcp/state-export-elm.js is missing`: run `npm run mcp:build`.
+- `Cannot find module '@modelcontextprotocol/sdk…'`: run `npm install`.
+- Claude seems to ignore a new feature or parameter: the old server is still running; restart it (see Setup).
+- Card text is missing or stale: the card database (pokedata.ovh) was unreachable (`cardTextError`), or delete `$TMPDIR/rotomi-mcp/cards.json` to refetch.
+- A link answer says the viewer address is unknown: set `ROTOMI_VIEWER_URL`.
+- A fixture path outside the repo works but its answers carry no viewer links.
