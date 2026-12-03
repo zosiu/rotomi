@@ -125,3 +125,7 @@ The app is automatically built and deployed to **GitHub Pages** on every push
 to `main` via the [deploy workflow](.github/workflows/deploy.yml).
 
 Live URL: `https://zosiu.github.io/rotomi/`
+
+## MCP server
+
+`mcp/` holds a local MCP server so Claude can read a replay (positions, review, draw odds, legal actions). Setup and tools: [mcp/README.md](mcp/README.md).
