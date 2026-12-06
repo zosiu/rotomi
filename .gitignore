@@ -5,6 +5,12 @@ elm-stuff/
 app.js
 dist/
 scripts/validate-fixtures-elm.js
+scripts/card-count-check-elm.js
+scripts/fetch-fixture-elm.js
+mcp/state-export-elm.js
+
+# MCP server output (rendered pictures)
+mcp/out/
 
 # Node
 node_modules/
@@ -21,3 +27,6 @@ node_modules/
 .claude/worktrees/
 
 replay_fixtures/
+
+# Throwaway scripts (run from the repo root)
+scratch/
