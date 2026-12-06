@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichEverything, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichEverything, collectAllGroups, boardImage, PositionPieces, computePrizeCards, computeConditions, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, kindOfCategory, cardIdOrder, stadiumCardsInOrder, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -17,6 +17,8 @@ import Http
 import Json.Decode as Decode
 import Task
 import Action
+import BoardImage
+import Json.Encode as Encode
 import Replay
 import Url
 
@@ -217,6 +219,8 @@ type CardPopup
       ShowingStack (List ( Action.CardRef, Int )) Int
     | -- The halves of a Legendary Stadium, shown together as one picture.
       ShowingHalves (List Action.CardRef)
+    | -- Debug: the picture of the current position that BoardImage draws.
+      ShowingBoardImage
 
 
 type alias ViewContext =
@@ -425,6 +429,7 @@ type Msg
     | GotSidecarChoices (Result Http.Error String)
     | ChoiceMade String Int
     | ResetChoices
+    | ShowBoardImage
     | GoToGroup Int Int
     | StackStep Int
     | DiscardClicked String
@@ -760,6 +765,14 @@ update msg model =
                     ( Loaded url replay i g popup cache { ctx | choices = Dict.empty }
                     , pushUrl { url = url, index = i, groupIndex = g, flipOpponent = ctx.flipOpponent, choices = "", language = ctx.language }
                     )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ShowBoardImage ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just ShowingBoardImage) cache ctx, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -1787,6 +1800,71 @@ enrichEverything players choices replay =
             ( emptyKnown, [] )
         |> Tuple.second
         |> List.reverse
+
+
+{-| What a picture of a position is made from: the trackers' state at that
+position, and where to read a card's HP. -}
+type alias PositionPieces =
+    { players : Replay.Players
+    , title : String
+    , subtitle : String
+    , instances : InstanceState
+    , hand : HandState
+    , piles : PileState
+    , attachments : AttachmentState
+    , damage : DamageState
+    , conditions : ConditionState
+    , stadium : Maybe StadiumState
+    , -- Where a card goes in a sorted list of cards: see `kindOfCategory`.
+      kind : Action.CardRef -> Int
+    }
+
+
+{-| Card ids ("sv1_173") in order: by set, then by number, so "sv1_9" comes before
+"sv1_10" and the two halves of a Legendary Stadium sit side by side. -}
+cardIdOrder : String -> ( String, Int )
+cardIdOrder id =
+    case String.split "_" id of
+        [ set, number ] ->
+            ( set, String.toInt (String.filter Char.isDigit number) |> Maybe.withDefault 0 )
+
+        _ ->
+            ( id, 0 )
+
+
+{-| The position as data for `BoardImage`: the one place that turns the trackers'
+state into a picture, for the app and the MCP server alike. -}
+boardImage : PositionPieces -> BoardImage.Board
+boardImage pieces =
+    let
+        pokemonOf slot =
+            { card = slot.card
+            , evolvedFrom = preEvolutions pieces.instances slot.instance
+            , attached = lookupAttachments pieces.attachments slot.instance
+            , damage = Dict.get slot.instance pieces.damage |> Maybe.withDefault 0
+            , conditions = lookupConditions pieces.conditions slot.instance
+            }
+
+        sideOf player hand deckCount discardCount prizes =
+            { player = player
+            , active = activeSlot pieces.instances player |> Maybe.map pokemonOf
+            , bench = List.map pokemonOf (benchSlots pieces.instances player)
+            , handKnown = List.filterMap identity hand |> List.sortBy (\card -> ( pieces.kind card, cardIdOrder card.id ))
+            , handHidden = List.length (List.filter (\c -> c == Nothing) hand)
+            , deck = deckCount
+            , discardCount = discardCount
+            , prizes = prizes
+            }
+
+        players =
+            pieces.players
+    in
+    { title = pieces.title
+    , subtitle = pieces.subtitle
+    , opponent = sideOf players.blue pieces.hand.blue pieces.piles.deckBlue pieces.piles.discardBlue pieces.piles.prizesBlue
+    , recorder = sideOf players.red pieces.hand.red pieces.piles.deckRed pieces.piles.discardRed pieces.piles.prizesRed
+    , stadium = pieces.stadium |> Maybe.map (\st -> { player = st.player, cards = stadiumCardsInOrder st })
+    }
 
 
 collectAndCorrectGroups : Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> List Action.ActionGroup
@@ -5086,6 +5164,9 @@ view model =
                            )
                     )
 
+            Loaded _ replay si gi (Just ShowingBoardImage) cache ctx ->
+                viewBoardImage replay si gi cache ctx
+
             Loaded _ _ _ _ (Just popup) cache _ ->
                 viewCardPopup cache popup
 
@@ -5150,11 +5231,102 @@ viewSettings model =
                     , style "white-space" "nowrap"
                     ]
                     [ text ("Reset choices (" ++ String.fromInt (Dict.size (currentChoices model)) ++ ")") ]
+                , -- The picture of this position that BoardImage draws (for checking it).
+                  Html.button
+                    [ onClick ShowBoardImage
+                    , style "cursor" "pointer"
+                    , style "padding" "0.1rem 0.5rem"
+                    , style "border-radius" "4px"
+                    , style "border" "1px solid #a0aec0"
+                    , style "background" "white"
+                    , style "font-size" "0.7rem"
+                    , style "color" "#4a5568"
+                    , style "white-space" "nowrap"
+                    ]
+                    [ text "Board image" ]
                 ]
 
           else
             text ""
         ]
+
+
+{-| Debug: the picture of the current position that `BoardImage` draws, over the
+page, with a link to download the SVG. Click outside the picture to close it. -}
+viewBoardImage : Replay.Replay -> Int -> Int -> Dict String CardData -> ViewContext -> Html Msg
+viewBoardImage replay si gi cache ctx =
+    case replay.players of
+        Nothing ->
+            text ""
+
+        Just players ->
+            let
+                groups =
+                    collectAndCorrectGroups players ctx.choices replay si gi
+
+                board =
+                    boardImage
+                        { players = players
+                        , title = "Debug board  ·  step " ++ String.fromInt si ++ "." ++ String.fromInt gi
+                        , subtitle = currentGroupFrom replay si gi groups |> Maybe.map .raw |> Maybe.withDefault ""
+                        , instances = computeInstances players groups
+                        , hand = computeHand players groups
+                        , piles = computePiles players groups
+                        , attachments = computeAttachments players groups
+                        , damage = computeDamage players groups
+                        , conditions = computeConditions players groups
+                        , stadium = computeStadium players groups
+                        , kind = discardKind cache
+                        }
+
+                images =
+                    BoardImage.cards board
+                        |> List.filterMap (\card -> cachedThumbUrl 0 cache card |> Maybe.map (Tuple.pair card.id))
+                        |> (++)
+                            (BoardImage.energyTypes
+                                |> List.filterMap
+                                    (\kind ->
+                                        CardSource.energyIconUrl (String.toUpper (String.left 1 kind) ++ String.dropLeft 1 kind)
+                                            |> Maybe.map (Tuple.pair ("icon:" ++ kind))
+                                    )
+                            )
+                        |> Dict.fromList
+
+                svg =
+                    BoardImage.render images board
+            in
+            div
+                [ onClick CloseCard
+                , style "position" "fixed"
+                , style "inset" "0"
+                , style "background" "rgba(0,0,0,0.7)"
+                , style "display" "flex"
+                , style "flex-direction" "column"
+                , style "align-items" "center"
+                , style "justify-content" "center"
+                , style "gap" "0.5rem"
+                , style "z-index" "1000"
+                , style "cursor" "pointer"
+                ]
+                [ Html.a
+                    [ Html.Attributes.href ("data:image/svg+xml;charset=utf-8," ++ Url.percentEncode svg)
+                    , Html.Attributes.download ("board-" ++ String.fromInt si ++ "-" ++ String.fromInt gi ++ ".svg")
+                    , Html.Events.stopPropagationOn "click" (Decode.succeed ( NoOp, True ))
+                    , style "color" "white"
+                    , style "font-size" "0.85rem"
+                    ]
+                    [ text "Download SVG" ]
+                , Html.node "svg-markup"
+                    [ Html.Attributes.attribute "markup" svg
+                    , Html.Events.stopPropagationOn "click" (Decode.succeed ( NoOp, True ))
+                    , style "display" "block"
+                    , style "overflow" "auto"
+                    , style "max-width" "96vw"
+                    , style "max-height" "92vh"
+                    , style "cursor" "default"
+                    ]
+                    []
+                ]
 
 
 {-| Which language the big card's text and pictures are in. Only once a replay
@@ -6520,6 +6692,12 @@ Uses the cached API category; for a card that isn't cached yet it falls back to
 the name (Energy) and otherwise assumes Pokémon. -}
 discardKind : Dict String CardData -> Action.CardRef -> Int
 discardKind cache card =
+    kindOfCategory (Dict.get card.id cache |> Maybe.andThen .category) card
+
+
+{-| The same from a card's category, when it is known. -}
+kindOfCategory : Maybe String -> Action.CardRef -> Int
+kindOfCategory maybeCategory card =
     let
         byName =
             if String.contains "energy" (String.toLower card.name) then
@@ -6528,7 +6706,7 @@ discardKind cache card =
             else
                 0
     in
-    case Dict.get card.id cache |> Maybe.andThen .category of
+    case maybeCategory of
         Just category ->
             case String.toLower category of
                 "pokemon" ->
@@ -6898,6 +7076,10 @@ viewCardPopup cache popup =
 
             -- Rendered by viewDiscardModal instead (needs the discard contents).
             ShowingPile _ _ _ ->
+                text ""
+
+            -- Rendered by viewBoardImage instead (needs the whole replay).
+            ShowingBoardImage ->
                 text ""
 
             ShowingStack cards index ->

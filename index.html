@@ -108,6 +108,21 @@
     <script src="url-params.js"></script>
     <script src="app.js"></script>
     <script>
+        // Elm 0.19.1 refuses the innerHTML property, so a picture drawn as SVG
+        // text (BoardImage) is handed over as an attribute and put in here.
+        customElements.define(
+            "svg-markup",
+            class extends HTMLElement {
+                static get observedAttributes() {
+                    return ["markup"];
+                }
+                attributeChangedCallback(_name, _old, markup) {
+                    this.innerHTML = markup || "";
+                }
+            }
+        );
+    </script>
+    <script>
       (function () {
         // Share: copy the page's current URL (kept up to date by pushUrl).
         document.addEventListener("click", function (e) {

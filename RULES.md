@@ -254,3 +254,7 @@ out of Standard.
   cards to total 60 after **every** group; also lists problems and guessed
   ambiguities. A failure points at the exact group; usually either a missing card
   rule (§7) or a wrong same-name guess (§5).
+
+## 11. The MCP server
+
+`mcp/` is a local MCP server that exposes this pipeline (positions, move ledger, log views, card text) to Claude, plus draw odds and a rules-based legal-action list. Its logic lives in Elm (`src/StateExport.elm` and friends) and reads the same enriched replay as the viewer, so a fix to anything above shows up there after `npm run mcp:build`. See `mcp/README.md`.

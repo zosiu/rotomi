@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rotomi": {
+      "command": "node",
+      "args": ["mcp/server.js"]
+    }
+  }
+}
