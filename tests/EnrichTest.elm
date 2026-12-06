@@ -684,6 +684,34 @@ suite =
                         |> lastGroup
                         |> Maybe.map (\g -> List.map (\cp -> List.map .slot cp.candidates) g.choicePoints)
                         |> Expect.equal (Just [ [ "Bench 1", "Bench 2" ] ])
+            , test "Phantom Dive: as many identical counter lines as benched copies need no choice, though an Active copy exists too" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "B played (bbb_1) Dragapult ex to the Active Spot."
+                    , TopLine "B's (bbb_1) Dragapult ex used Phantom Dive on A's (aaa_1) Foo for 200 damage."
+                    , DetailLine "B put a damage counter on A's (aaa_1) Foo."
+                    , DetailLine "B put a damage counter on A's (aaa_1) Foo."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.choicePoints)
+                        |> Expect.equal (Just 0)
+            , test "Phantom Dive: different counter amounts on two benched copies that differ are a choice between those two" <|
+                \_ ->
+                    [ TopLine "A played (aaa_1) Foo to the Active Spot."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A played (aaa_1) Foo to the Bench."
+                    , TopLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                    , TopLine "B played (bbb_1) Dragapult ex to the Active Spot."
+                    , TopLine "B's (bbb_1) Dragapult ex used Phantom Dive on A's (aaa_1) Foo for 200 damage."
+                    , DetailLine "B put 4 damage counters on A's (aaa_1) Foo."
+                    , DetailLine "B put 2 damage counters on A's (aaa_1) Foo."
+                    ]
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.map (\cp -> List.map .slot cp.candidates) g.choicePoints)
+                        |> Expect.equal (Just [ [ "Bench 1", "Bench 2" ], [ "Bench 1", "Bench 2" ] ])
             ]
         , describe "repeated lines about a single Pokémon"
             [ test "two damage-counter lines on one Pokémon both land on it" <|

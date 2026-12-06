@@ -3027,6 +3027,12 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		rule: $author$project$CardKnowledge$AttachesFromDiscard
 	},
 		{
+		appearsAs: $author$project$CardKnowledge$PlayedTrainer('Brilliant Blender'),
+		name: 'Brilliant Blender',
+		note: 'Search your deck for up to 5 cards and discard them. Then, shuffle your deck.',
+		rule: $author$project$CardKnowledge$DiscardsFromDeck
+	},
+		{
 		appearsAs: $author$project$CardKnowledge$UsedMove(
 			{move: 'Phantom Dive', pokemon: 'Dragapult ex'}),
 		name: 'Dragapult ex',
@@ -3038,6 +3044,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		name: 'Earthen Vessel',
 		note: 'You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.',
 		rule: $author$project$CardKnowledge$DiscardsFromHand
+	},
+		{
+		appearsAs: $author$project$CardKnowledge$UsedMove(
+			{move: 'Dynamotor', pokemon: 'Eelektrik'}),
+		name: 'Eelektrik',
+		note: 'Once during your turn, you may attach a Basic Lightning Energy card from your discard pile to 1 of your Benched Pokémon.',
+		rule: $author$project$CardKnowledge$AttachesFromDiscard
 	},
 		{
 		appearsAs: $author$project$CardKnowledge$PlayedTrainer('Energy Recycler'),
@@ -3123,6 +3136,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		name: 'Mega Rayquaza ex (target)',
 		note: 'It only works as the Pokémon is played, so the energy goes to the copy just played.',
 		rule: $author$project$CardKnowledge$AttachesToNewestCopy
+	},
+		{
+		appearsAs: $author$project$CardKnowledge$UsedMove(
+			{move: 'Solar Transfer', pokemon: 'Mega Venusaur ex'}),
+		name: 'Mega Venusaur ex',
+		note: 'As often as you like during your turn, you may use this Ability. Move a Basic Grass Energy from 1 of your Pokémon to another of your Pokémon.',
+		rule: $author$project$CardKnowledge$AttachesFromBoard
 	},
 		{
 		appearsAs: $author$project$CardKnowledge$UsedMove(
@@ -9801,8 +9821,8 @@ var $author$project$Enrich$choicePointsOf = F5(
 					var target = action.a.target;
 					return A2(
 						$elm$core$List$any,
-						function (_v12) {
-							var earlier = _v12.b;
+						function (_v14) {
+							var earlier = _v14.b;
 							if (earlier.$ === 'Attached') {
 								var e = earlier.a;
 								return _Utils_eq(e.target.player, target.player) && _Utils_eq(e.target.card.id, target.card.id);
@@ -9822,6 +9842,32 @@ var $author$project$Enrich$choicePointsOf = F5(
 				return false;
 			}
 		};
+		var hittableCopies = F2(
+			function (line, info) {
+				var state = A2(
+					$elm$core$Maybe$withDefault,
+					ctx.instances,
+					$elm$core$List$head(
+						A2($elm$core$List$drop, line, lineStates)));
+				var _v10 = $author$project$Enrich$countersWhereOf(group);
+				switch (_v10.$) {
+					case 'BenchOnly':
+						return $elm$core$List$length(
+							A3($author$project$Instances$benchOf, state, info.player, info.card.id));
+					case 'ActiveOnly':
+						return A2(
+							$elm$core$Maybe$withDefault,
+							0,
+							A2(
+								$elm$core$Maybe$map,
+								function (_v11) {
+									return 1;
+								},
+								A3($author$project$Instances$activeOf, state, info.player, info.card.id)));
+					default:
+						return A3($author$project$Enrich$copiesInPlay, ctx, info.player, info.card.id);
+				}
+			});
 		var identicalHitsOnAllCopies = F3(
 			function (line, info, action) {
 				switch (action.$) {
@@ -9872,9 +9918,9 @@ var $author$project$Enrich$choicePointsOf = F5(
 						return (!A2(
 							$elm$core$Dict$member,
 							_Utils_Tuple2(line, info.role),
-							ctx.groupChoices)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id) >= 2) && (_Utils_cmp(
+							ctx.groupChoices)) && ((A2(hittableCopies, line, info) >= 2) && (_Utils_cmp(
 							hits,
-							A3($author$project$Enrich$copiesInPlay, ctx, pokemon.player, pokemon.card.id)) > -1));
+							A2(hittableCopies, line, info)) > -1));
 					default:
 						return false;
 				}
@@ -11023,7 +11069,15 @@ var $author$project$Enrich$isPokemonAbilityGroup = function (group) {
 				var _v1 = d.action;
 				if (_v1.$ === 'ShuffledInto') {
 					var info = _v1.a;
-					return _Utils_eq(info.card, $elm$core$Maybe$Nothing) && A2(
+					return A2(
+						$elm$core$Maybe$withDefault,
+						false,
+						A2(
+							$elm$core$Maybe$map,
+							function (c) {
+								return _Utils_eq(c.id, cardId);
+							},
+							info.card)) || (_Utils_eq(info.card, $elm$core$Maybe$Nothing) && A2(
 						$elm$core$List$any,
 						function (b) {
 							var _v2 = b.action;
@@ -11039,7 +11093,7 @@ var $author$project$Enrich$isPokemonAbilityGroup = function (group) {
 								return false;
 							}
 						},
-						d.bullets);
+						d.bullets));
 				} else {
 					return false;
 				}

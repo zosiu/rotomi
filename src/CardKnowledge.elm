@@ -128,6 +128,11 @@ entries =
       , rule = AttachesFromDiscard
       , note = "Discarded by an attack's cost, it attaches itself again from the discard pile."
       }
+    , { name = "Brilliant Blender"
+      , appearsAs = PlayedTrainer "Brilliant Blender"
+      , rule = DiscardsFromDeck
+      , note = "Search your deck for up to 5 cards and discard them. Then, shuffle your deck."
+      }
     , { name = "Dragapult ex"
       , appearsAs = UsedMove { pokemon = "Dragapult ex", move = "Phantom Dive" }
       , rule = CountersOnBench
@@ -137,6 +142,11 @@ entries =
       , appearsAs = PlayedTrainer "Earthen Vessel"
       , rule = DiscardsFromHand
       , note = "You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck."
+      }
+    , { name = "Eelektrik"
+      , appearsAs = UsedMove { pokemon = "Eelektrik", move = "Dynamotor" }
+      , rule = AttachesFromDiscard
+      , note = "Once during your turn, you may attach a Basic Lightning Energy card from your discard pile to 1 of your Benched Pokémon."
       }
     , { name = "Energy Recycler"
       , appearsAs = PlayedTrainer "Energy Recycler"
@@ -202,6 +212,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
       , rule = AttachesToNewestCopy
       , note = "It only works as the Pokémon is played, so the energy goes to the copy just played."
+      }
+    , { name = "Mega Venusaur ex"
+      , appearsAs = UsedMove { pokemon = "Mega Venusaur ex", move = "Solar Transfer" }
+      , rule = AttachesFromBoard
+      , note = "As often as you like during your turn, you may use this Ability. Move a Basic Grass Energy from 1 of your Pokémon to another of your Pokémon."
       }
     , { name = "Meowth ex"
       , appearsAs = UsedMove { pokemon = "Meowth ex", move = "Tuck Tail" }

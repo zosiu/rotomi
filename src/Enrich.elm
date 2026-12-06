@@ -782,6 +782,24 @@ choicePointsOf ctx guessed group post lineStates =
         -- "X took 110 damage" / "put 4 damage counters on X" lines as many as there
         -- are copies of X in play, all for the same amount: every copy is hit exactly once, so which line is
         -- which copy changes nothing (unless the user already chose).
+        -- The copies a hit can land on: only the Bench when the attack says "your
+        -- opponent's Benched Pokémon" (Phantom Dive), only the Active Spot for an
+        -- Active-only effect, otherwise every copy in play.
+        hittableCopies line info =
+            let
+                state =
+                    lineStates |> List.drop line |> List.head |> Maybe.withDefault ctx.instances
+            in
+            case countersWhereOf group of
+                BenchOnly ->
+                    List.length (benchOf state info.player info.card.id)
+
+                ActiveOnly ->
+                    activeOf state info.player info.card.id |> Maybe.map (\_ -> 1) |> Maybe.withDefault 0
+
+                Anywhere ->
+                    copiesInPlay ctx info.player info.card.id
+
         identicalHitsOnAllCopies line info action =
             case action of
                 TookDamage { pokemon, amount } ->
@@ -815,8 +833,8 @@ choicePointsOf ctx guessed group post lineStates =
                             List.length (List.filter (\( _, a, _ ) -> sameHit a) pairs)
                     in
                     not (Dict.member ( line, info.role ) ctx.groupChoices)
-                        && copiesInPlay ctx pokemon.player pokemon.card.id >= 2
-                        && hits >= copiesInPlay ctx pokemon.player pokemon.card.id
+                        && hittableCopies line info >= 2
+                        && hits >= hittableCopies line info
 
                 _ ->
                     False
@@ -1482,18 +1500,22 @@ isPokemonAbilityGroup group =
                         (\d ->
                             case d.action of
                                 ShuffledInto info ->
-                                    info.card
-                                        == Nothing
-                                        && List.any
-                                            (\b ->
-                                                case b.action of
-                                                    CardList cards ->
-                                                        List.any (\c -> c.id == cardId) cards
+                                    -- The Pokémon shuffling itself away (Abra's
+                                    -- Teleporter): named on the line itself.
+                                    (info.card |> Maybe.map (\c -> c.id == cardId) |> Maybe.withDefault False)
+                                        || (info.card
+                                                == Nothing
+                                                && List.any
+                                                    (\b ->
+                                                        case b.action of
+                                                            CardList cards ->
+                                                                List.any (\c -> c.id == cardId) cards
 
-                                                    _ ->
-                                                        False
-                                            )
-                                            d.bullets
+                                                            _ ->
+                                                                False
+                                                    )
+                                                    d.bullets
+                                           )
 
                                 _ ->
                                     False
