@@ -14525,6 +14525,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Icicle Loop', O: 'Chien-Pao'}),
+		aI: 'Chien-Pao',
+		b: 'Put an Energy attached to this Pokémon into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Cragalanche', O: 'Coalossal'}),
 		aI: 'Coalossal',
 		b: 'Discard the top 2 cards of your opponent\'s deck.',
@@ -14543,6 +14550,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Combee',
 		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
 		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Fade Out', O: 'Combee'}),
+		aI: 'Combee',
+		b: 'Put this Pokémon and all attached cards into your hand.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14588,6 +14602,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Energy Loop', O: 'Dipplin'}),
+		aI: 'Dipplin',
+		b: 'Put an Energy attached to this Pokémon into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Balloon Return', O: 'Drifblim'}),
+		aI: 'Drifblim',
+		b: 'Put this Pokémon and all attached cards into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Burrow', O: 'Drilbur'}),
 		aI: 'Drilbur',
 		b: 'Discard the top card of your opponent\'s deck.',
@@ -14620,6 +14648,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Eelektrik',
 		b: 'Once during your turn, you may attach a Basic Lightning Energy card from your discard pile to 1 of your Benched Pokémon.',
 		c: 1
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Sky Return', O: 'Emolga'}),
+		aI: 'Emolga',
+		b: 'Put this Pokémon and all attached cards into your hand.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Energy Recycler'),
@@ -14812,10 +14847,24 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Screw Knuckle', O: 'Landorus'}),
+		aI: 'Landorus',
+		b: 'Put an Energy attached to this Pokémon into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Lustrous Assist', O: 'Latios'}),
 		aI: 'Latios',
 		b: 'Once during your turn, when your Mega Latias ex moves from your Bench to the Active Spot, you may use this Ability. Move any amount of Energy from your Benched Pokémon to your Active Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Fade Out', O: 'Lillie\'s Comfey'}),
+		aI: 'Lillie\'s Comfey',
+		b: 'Put this Pokémon and all attached cards into your hand.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14886,6 +14935,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Mega Gengar ex',
 		b: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Ninja Spinner', O: 'Mega Greninja ex'}),
+		aI: 'Mega Greninja ex',
+		b: 'You may put a [ W ] Energy attached to this Pokémon into your hand and have this attack do 80 more damage.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -15103,6 +15159,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Energy Loop', O: 'Shiftry'}),
+		aI: 'Shiftry',
+		b: 'Put an Energy attached to this Pokémon into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Bug Out', O: 'Sizzlipede'}),
 		aI: 'Sizzlipede',
 		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
@@ -15148,6 +15211,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Super Rod',
 		b: 'Put up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck.',
 		c: 0
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Happy Return', O: 'Swoobat'}),
+		aI: 'Swoobat',
+		b: 'Put 1 of your Benched Pokémon and all attached cards into your hand.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -15207,6 +15277,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Backfire', O: 'Volcanion'}),
+		aI: 'Volcanion',
+		b: 'Put 2 [ R ] Energy attached to this Pokémon into your hand.',
+		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Scorching Cyclone', O: 'Volcanion ex'}),
 		aI: 'Volcanion ex',
 		b: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
@@ -15250,6 +15327,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Yanmega ex',
 		b: 'Move 3 Energy from this Pokémon to 1 of your Benched Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Jungle Whip', O: 'Zarude'}),
+		aI: 'Zarude',
+		b: 'You may put all Energy attached to this Pokémon into your hand to have this attack do 80 more damage.',
+		c: 2
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
