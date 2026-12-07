@@ -1,10 +1,14 @@
 module CardKnowledge exposing
     ( Appearance(..)
+    , Target(..)
     , Entry
     , Rule(..)
+    , TargetEntry
     , entries
     , isPairedStadium
     , rulesOf
+    , targetEntries
+    , targetsOf
     )
 
 {-| Card-by-card knowledge: the ONLY place that names specific cards.
@@ -21,7 +25,18 @@ To support a new card:
   3. If no existing `Rule` describes its effect, add one and handle it in
      Enrich (search for the Rule constructor there).
 
-To review what's covered, read `entries`: one line of data per card.
+Two kinds of knowledge, kept apart on purpose:
+
+  * `Rule` / `entries`: where a card's cards COME FROM or go, which the log does not say.
+    The rules audit can suggest these from the card text, and `rules-audit:apply` writes them.
+  * `Target` / `targetEntries`: which Pokémon an effect LANDS on (an attach, placed damage counters),
+    when the log's line is ambiguous between copies of a Pokémon. A CONVENIENCE: without them the replay
+    still works, the viewer just asks the user which copy was meant. Rules are the priority: a missing
+    rule makes the replay wrong, a missing target only makes it ask.
+
+To review what's covered, read `entries` and `targetEntries`: one line of data per card.
+To find cards that probably need an entry before a replay breaks, run
+`npm run rules-audit` (see scripts/rules-audit.js).
 
 -}
 
@@ -47,50 +62,50 @@ type Appearance
 type Rule
     = -- Cards it shuffles into the deck come from the discard pile (not the hand).
       ShufflesFromDiscard
-    | -- The attack also does damage to one of the opponent's Benched Pokémon: the
-      -- "X took N damage" line right after it is that, and goes on the Bench.
-      ExtraDamageToBench
-    | -- Damage counters it places go on the opponent's Active Pokémon.
-      CountersOnActive
-    | -- Damage counters it places go on the opponent's Benched Pokémon.
-      CountersOnBench
-    | -- Energy it attaches comes from the deck (not the hand).
-      AttachesFromDeck
     | -- Energy it attaches comes from the discard pile (not the hand).
       AttachesFromDiscard
-    | -- The cards it moves to the hand come off the board: a Pokémon and the
-      -- cards attached to it (not from the discard pile).
+    | -- The cards it moves to the hand come off the board, not the discard pile:
+      -- a Pokémon and the cards attached to it, or just attached Energy (the log
+      -- lists them, but not where they were).
       ReturnsFromBoardToHand
-    | -- The Pokémon it evolves into come from the deck (not the hand).
-      EvolvesFromDeck
-    | -- Energy it attaches goes to the copy of the Pokémon played most recently
-      -- (it can only be used as the Pokémon is played from the hand).
-      AttachesToNewestCopy
-    | -- Everything it attaches goes to one Pokémon: only the first attach needs
-      -- working out, the rest follow it.
-      AttachesToOnePokemon
-    | -- Energy it attaches is moved from the player's Active Pokémon (the attacker
-      -- that triggered it).
-      AttachesFromActive
     | -- Energy it attaches is moved from another of the player's Pokémon (the
       -- log only shows the attach, not where the energy came from).
       AttachesFromBoard
     | -- The cards it discards come off the top of the deck (not the hand).
       DiscardsFromDeck
-    | -- Both players shuffle their hands away and draw again, but the log credits
-      -- every line to one player: the draw that shows its cards is the recorder's,
-      -- the one that doesn't is the opponent's.
-      BothPlayersDraw
     | -- It shuffles chosen Pokémon of the opponent's Bench into the opponent's deck
       -- with everything attached to them or under them, though the log lists only
       -- the Pokémon and credits the line to the player using it.
       ShufflesOpponentBench
-    | -- The card it discards is a cost paid from the hand, even when the hand is
-      -- hidden and the log doesn't say so.
-      DiscardsFromHand
     | -- The cards it discards are the OPPONENT's hand, although the log credits
       -- the line to the player who played it.
       DiscardsFromOpponentHand
+
+
+{-| Which Pokémon an effect lands on, for a card whose log line is ambiguous between copies of a Pokémon.
+Only narrows the viewer's questions: nothing breaks without it. -}
+type Target
+    = -- Energy it attaches goes to the copy of the Pokémon played most recently
+      -- (it can only be used as the Pokémon is played from the hand).
+      NewestCopy
+    | -- Everything it attaches goes to one Pokémon: only the first attach needs
+      -- working out, the rest follow it.
+      OnePokemon
+    | -- Energy it moves leaves the player's Active Pokémon (the attacker that
+      -- triggered it), so there is no need to ask which Pokémon held it.
+      FromActive
+    | -- Damage counters it places go on the opponent's Active Pokémon.
+      CountersOnActive
+    | -- Damage counters it places go on the opponent's Benched Pokémon.
+      CountersOnBench
+
+
+type alias TargetEntry =
+    { name : String
+    , appearsAs : Appearance
+    , target : Target
+    , note : String
+    }
 
 
 type alias Entry =
@@ -113,15 +128,30 @@ isPairedStadium name =
 {-| Every card we have special knowledge about. Keep alphabetical by name. -}
 entries : List Entry
 entries =
-    [ { name = "Alakazam"
-      , appearsAs = UsedMove { pokemon = "Alakazam", move = "Powerful Hand" }
-      , rule = CountersOnActive
-      , note = "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand."
+    [ { name = "Archaludon ex"
+      , appearsAs = UsedMove { pokemon = "Archaludon ex", move = "Assemble Alloy" }
+      , rule = AttachesFromDiscard
+      , note = "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may attach up to 2 Basic [ M ] Energy cards from your discard pile to your [ M ] Pokémon in any way you like."
+      }
+    , { name = "Avalugg"
+      , appearsAs = UsedMove { pokemon = "Avalugg", move = "Iceberg Breaker" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 6 cards of your deck, and this attack does 60 damage for each Basic [ W ] Energy card you discarded in this way."
+      }
+    , { name = "Azumarill ex"
+      , appearsAs = UsedMove { pokemon = "Azumarill ex", move = "Bubble Gathering" }
+      , rule = AttachesFromBoard
+      , note = "As often as you like during your turn, you may use this Ability. Move an Energy from 1 of your other Pokémon to this Pokémon."
       }
     , { name = "Blaziken ex"
       , appearsAs = UsedMove { pokemon = "Blaziken ex", move = "Seething Spirit" }
       , rule = AttachesFromDiscard
       , note = "Once during your turn, you may attach a Basic Energy card from your discard pile to 1 of your Pokémon."
+      }
+    , { name = "Blissey ex"
+      , appearsAs = UsedMove { pokemon = "Blissey ex", move = "Happy Switch" }
+      , rule = AttachesFromBoard
+      , note = "Once during your turn, you may move a Basic Energy from 1 of your Pokémon to another of your Pokémon."
       }
     , { name = "Boomerang Energy"
       , appearsAs = Activated "Boomerang Energy"
@@ -133,20 +163,110 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Search your deck for up to 5 cards and discard them. Then, shuffle your deck."
       }
-    , { name = "Dragapult ex"
-      , appearsAs = UsedMove { pokemon = "Dragapult ex", move = "Phantom Dive" }
-      , rule = CountersOnBench
-      , note = "Put 6 damage counters on your opponent's Benched Pokémon in any way you like."
+    , { name = "Castform Sunny Form"
+      , appearsAs = UsedMove { pokemon = "Castform Sunny Form", move = "Sunny Assist" }
+      , rule = AttachesFromBoard
+      , note = "Move all Energy from this Pokémon to 1 of your Benched Pokémon."
       }
-    , { name = "Earthen Vessel"
-      , appearsAs = PlayedTrainer "Earthen Vessel"
-      , rule = DiscardsFromHand
-      , note = "You can use this card only if you discard another card from your hand. Search your deck for up to 2 Basic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck."
+    , { name = "Centiskorch"
+      , appearsAs = UsedMove { pokemon = "Centiskorch", move = "Controlled Burn" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Chien-Pao"
+      , appearsAs = UsedMove { pokemon = "Chien-Pao", move = "Icicle Loop" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put an Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Coalossal"
+      , appearsAs = UsedMove { pokemon = "Coalossal", move = "Cragalanche" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Cobalion ex"
+      , appearsAs = UsedMove { pokemon = "Cobalion ex", move = "Metal Road" }
+      , rule = AttachesFromBoard
+      , note = "Once during your turn, when this Pokémon moves from your Bench to the Active Spot, you may use this Ability. Move any amount of [ M ] Energy from your other Pokémon to this Pokémon."
+      }
+    , { name = "Combee"
+      , appearsAs = UsedMove { pokemon = "Combee", move = "Bug Out" }
+      , rule = DiscardsFromDeck
+      , note = "Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards."
+      }
+    , { name = "Combee"
+      , appearsAs = UsedMove { pokemon = "Combee", move = "Fade Out" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put this Pokémon and all attached cards into your hand."
+      }
+    , { name = "Cornerstone Mask Ogerpon"
+      , appearsAs = UsedMove { pokemon = "Cornerstone Mask Ogerpon", move = "Mountain Ramming" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
+      }
+    , { name = "Crawdaunt"
+      , appearsAs = UsedMove { pokemon = "Crawdaunt", move = "Snip Snip" }
+      , rule = DiscardsFromDeck
+      , note = "Flip 2 coins. For each heads, discard the top card of your opponent's deck."
+      }
+    , { name = "Dedenne"
+      , appearsAs = UsedMove { pokemon = "Dedenne", move = "Tail Generator" }
+      , rule = AttachesFromDiscard
+      , note = "Choose Basic [ L ] Energy cards from your discard pile up to the amount of Energy attached to all of your opponent's Pokémon and attach them to your [ L ] Pokémon in any way you like."
+      }
+    , { name = "Deino"
+      , appearsAs = UsedMove { pokemon = "Deino", move = "Stomp Off" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
+      }
+    , { name = "Dewgong"
+      , appearsAs = UsedMove { pokemon = "Dewgong", move = "Wash Out" }
+      , rule = AttachesFromBoard
+      , note = "As often as you like during your turn, you may use this Ability. Move a [ W ] Energy from 1 of your Benched Pokémon to your Active Pokémon."
+      }
+    , { name = "Dialga"
+      , appearsAs = UsedMove { pokemon = "Dialga", move = "Reversed Clock" }
+      , rule = ShufflesFromDiscard
+      , note = "Shuffle up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck."
+      }
+    , { name = "Dipplin"
+      , appearsAs = UsedMove { pokemon = "Dipplin", move = "Energy Loop" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put an Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Drifblim"
+      , appearsAs = UsedMove { pokemon = "Drifblim", move = "Balloon Return" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put this Pokémon and all attached cards into your hand."
+      }
+    , { name = "Drilbur"
+      , appearsAs = UsedMove { pokemon = "Drilbur", move = "Burrow" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
+      }
+    , { name = "Drilbur"
+      , appearsAs = UsedMove { pokemon = "Drilbur", move = "Dig Dig Dig" }
+      , rule = DiscardsFromDeck
+      , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may search your deck for up to 3 Basic [ F ] Energy cards and discard them. Then, shuffle your deck."
+      }
+    , { name = "Druddigon"
+      , appearsAs = UsedMove { pokemon = "Druddigon", move = "Dragon's Fury" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic [ R ] Energy card from your discard pile to 1 of your [ N ] Pokémon."
+      }
+    , { name = "Durant ex"
+      , appearsAs = UsedMove { pokemon = "Durant ex", move = "Sudden Shearing" }
+      , rule = DiscardsFromDeck
+      , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may discard the top card of your opponent's deck."
       }
     , { name = "Eelektrik"
       , appearsAs = UsedMove { pokemon = "Eelektrik", move = "Dynamotor" }
       , rule = AttachesFromDiscard
       , note = "Once during your turn, you may attach a Basic Lightning Energy card from your discard pile to 1 of your Benched Pokémon."
+      }
+    , { name = "Emolga"
+      , appearsAs = UsedMove { pokemon = "Emolga", move = "Sky Return" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put this Pokémon and all attached cards into your hand."
       }
     , { name = "Energy Recycler"
       , appearsAs = PlayedTrainer "Energy Recycler"
@@ -158,60 +278,215 @@ entries =
       , rule = AttachesFromBoard
       , note = "Move a basic Energy from 1 of your Benched Pokémon to your Active Pokémon."
       }
+    , { name = "Excadrill"
+      , appearsAs = UsedMove { pokemon = "Excadrill", move = "Digging Claw" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
+      }
     , { name = "Explorer's Guidance"
       , appearsAs = PlayedTrainer "Explorer's Guidance"
       , rule = DiscardsFromDeck
       , note = "Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards."
+      }
+    , { name = "Ferrothorn"
+      , appearsAs = UsedMove { pokemon = "Ferrothorn", move = "Startling Drop" }
+      , rule = DiscardsFromDeck
+      , note = "During your opponent's turn, if this Pokémon is discarded from your deck by an effect of an attack or Ability from your opponent's Pokémon, or by an effect of your opponent's Item or Supporter cards, discard the top 8 cards of your opponent's deck."
+      }
+    , { name = "Flygon"
+      , appearsAs = UsedMove { pokemon = "Flygon", move = "Sandy Flapping" }
+      , rule = DiscardsFromDeck
+      , note = "Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may use this Ability. You may also use this Ability if this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon. Discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Fraxure"
+      , appearsAs = UsedMove { pokemon = "Fraxure", move = "Dragon Pulse" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your deck."
+      }
+    , { name = "Frosmoth"
+      , appearsAs = UsedMove { pokemon = "Frosmoth", move = "Cold Cyclone" }
+      , rule = AttachesFromBoard
+      , note = "Move a [ W ] Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Furfrou"
+      , appearsAs = UsedMove { pokemon = "Furfrou", move = "Energy Assist" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic Energy card from your discard pile to 1 of your Benched Pokémon."
       }
     , { name = "Gardevoir ex"
       , appearsAs = UsedMove { pokemon = "Gardevoir ex", move = "Psychic Embrace" }
       , rule = AttachesFromDiscard
       , note = "As often as you like during your turn, you may attach a Basic Psychic Energy card from your discard pile to 1 of your Psychic Pokémon. If you attached Energy to a Pokémon in this way, put 2 damage counters on that Pokémon."
       }
-    , { name = "Grand Tree"
-      , appearsAs = PlayedTrainer "Grand Tree"
-      , rule = EvolvesFromDeck
-      , note = "Once per turn, each player may search their deck for a Stage 1 (then a Stage 2) Pokémon and evolve a Basic Pokémon with it."
+    , { name = "Glass Trumpet"
+      , appearsAs = PlayedTrainer "Glass Trumpet"
+      , rule = AttachesFromDiscard
+      , note = "You can use this card only if you have any Tera Pokémon in play. Choose up to 2 of your Benched [ C ] Pokémon and attach a Basic Energy card from your discard pile to each of them."
+      }
+    , { name = "Goodra"
+      , appearsAs = UsedMove { pokemon = "Goodra", move = "Dragon Pulse" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your deck."
+      }
+    , { name = "Great Haul Net"
+      , appearsAs = PlayedTrainer "Great Haul Net"
+      , rule = ShufflesFromDiscard
+      , note = "Choose 1 or both: • Shuffle up to 3 [ W ] Pokémon from your discard pile into your deck. • Shuffle up to 3 Basic [ W ] Energy cards from your discard pile into your deck."
+      }
+    , { name = "Great Tusk"
+      , appearsAs = UsedMove { pokemon = "Great Tusk", move = "Land Collapse" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck. If you played an Ancient Supporter card from your hand during this turn, discard 3 more cards in this way."
+      }
+    , { name = "Gurdurr"
+      , appearsAs = UsedMove { pokemon = "Gurdurr", move = "Hammer Arm" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
       }
     , { name = "Handheld Fan"
       , appearsAs = Activated "Handheld Fan"
-      , rule = AttachesFromActive
+      , rule = AttachesFromBoard
       , note = "If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent's Benched Pokémon."
       }
-    , { name = "Iono"
-      , appearsAs = PlayedTrainer "Iono"
-      , rule = BothPlayersDraw
-      , note = "Each player shuffles their hand and puts it on the bottom of their deck. If they put any cards there, they draw a card for each of their remaining Prize cards."
+    , { name = "Haxorus"
+      , appearsAs = UsedMove { pokemon = "Haxorus", move = "Dragon Pulse" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 3 cards of your deck."
+      }
+    , { name = "Hippowdon"
+      , appearsAs = UsedMove { pokemon = "Hippowdon", move = "Twister Spewing" }
+      , rule = DiscardsFromDeck
+      , note = "If you played Tarragon from your hand during this turn, discard the top 3 cards of your opponent's deck."
+      }
+    , { name = "Hole-Digging Shovel"
+      , appearsAs = PlayedTrainer "Hole-Digging Shovel"
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your deck."
+      }
+    , { name = "Hydreigon ex"
+      , appearsAs = UsedMove { pokemon = "Hydreigon ex", move = "Crashing Headbutt" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 3 cards of your opponent's deck."
       }
     , { name = "Iron Leaves ex"
       , appearsAs = UsedMove { pokemon = "Iron Leaves ex", move = "Rapid Vernier" }
       , rule = AttachesFromBoard
       , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon."
       }
+    , { name = "Iron Thorns"
+      , appearsAs = UsedMove { pokemon = "Iron Thorns", move = "Destructo-Press" }
+      , rule = DiscardsFromDeck
+      , note = "Reveal the top 5 cards of your deck. This attack does 70 damage for each Future card you find there. Then, discard those Future cards and shuffle the other cards back into your deck."
+      }
     , { name = "Iron Thorns ex"
       , appearsAs = UsedMove { pokemon = "Iron Thorns ex", move = "Volt Cyclone" }
-      , rule = AttachesFromActive
+      , rule = AttachesFromBoard
       , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
       }
-    , { name = "Marnie's Grimmsnarl ex"
-      , appearsAs = UsedMove { pokemon = "Marnie's Grimmsnarl ex", move = "Shadow Bullet" }
-      , rule = ExtraDamageToBench
-      , note = "This attack also does 30 damage to 1 of your opponent's Benched Pokémon."
+    , { name = "Iron Treads"
+      , appearsAs = UsedMove { pokemon = "Iron Treads", move = "Wheel Pass" }
+      , rule = AttachesFromBoard
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Jirachi"
+      , appearsAs = UsedMove { pokemon = "Jirachi", move = "Swelling Wish" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic Energy card from your discard pile to 1 of your Benched Pokémon."
+      }
+    , { name = "Keldeo"
+      , appearsAs = UsedMove { pokemon = "Keldeo", move = "Reflect Energy" }
+      , rule = AttachesFromBoard
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Landorus"
+      , appearsAs = UsedMove { pokemon = "Landorus", move = "Abundant Harvest" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic [ F ] Energy card from your discard pile to this Pokémon."
+      }
+    , { name = "Landorus"
+      , appearsAs = UsedMove { pokemon = "Landorus", move = "Fist of Focus" }
+      , rule = AttachesFromDiscard
+      , note = "Attach an Energy card from your discard pile to this Pokémon."
+      }
+    , { name = "Landorus"
+      , appearsAs = UsedMove { pokemon = "Landorus", move = "Screw Knuckle" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put an Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Latios"
+      , appearsAs = UsedMove { pokemon = "Latios", move = "Lustrous Assist" }
+      , rule = AttachesFromBoard
+      , note = "Once during your turn, when your Mega Latias ex moves from your Bench to the Active Spot, you may use this Ability. Move any amount of Energy from your Benched Pokémon to your Active Pokémon."
+      }
+    , { name = "Lillie's Comfey"
+      , appearsAs = UsedMove { pokemon = "Lillie's Comfey", move = "Fade Out" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put this Pokémon and all attached cards into your hand."
+      }
+    , { name = "Litwick"
+      , appearsAs = UsedMove { pokemon = "Litwick", move = "Brighten and Burn" }
+      , rule = DiscardsFromDeck
+      , note = "Look at the top card of your deck. You may discard that card."
+      }
+    , { name = "Lycanroc"
+      , appearsAs = UsedMove { pokemon = "Lycanroc", move = "Spike-Clad" }
+      , rule = AttachesFromDiscard
+      , note = "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may attach up to 2 Spiky Energy cards from your discard pile to this Pokémon."
+      }
+    , { name = "Lycanroc"
+      , appearsAs = UsedMove { pokemon = "Lycanroc", move = "Turbo Edge" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic [ F ] Energy cards from your discard pile to your Benched Pokémon in any way you like."
+      }
+    , { name = "Magcargo ex"
+      , appearsAs = UsedMove { pokemon = "Magcargo ex", move = "Ground Burn" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of each player's deck. This attack does 140 more damage for each Energy card discarded in this way."
+      }
+    , { name = "Magneton"
+      , appearsAs = UsedMove { pokemon = "Magneton", move = "Overvolt Discharge" }
+      , rule = AttachesFromDiscard
+      , note = "Once during your turn, you may attach up to 3 Basic Energy cards from your discard pile to your [ L ] Pokémon in any way you like. If you use this Ability, this Pokémon is Knocked Out."
+      }
+    , { name = "Masquerain"
+      , appearsAs = UsedMove { pokemon = "Masquerain", move = "Bug Out" }
+      , rule = DiscardsFromDeck
+      , note = "Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards."
+      }
+    , { name = "Maushold"
+      , appearsAs = UsedMove { pokemon = "Maushold", move = "Gnaw Together" }
+      , rule = DiscardsFromDeck
+      , note = "Flip a coin for each Maushold you have in play. For each heads, discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Mega Abomasnow ex"
+      , appearsAs = UsedMove { pokemon = "Mega Abomasnow ex", move = "Hammer-lanche" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 6 cards of your deck, and this attack does 100 damage for each Basic [ W ] Energy card that you discarded in this way."
+      }
+    , { name = "Mega Excadrill ex"
+      , appearsAs = UsedMove { pokemon = "Mega Excadrill ex", move = "Undermine" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Mega Gengar ex"
+      , appearsAs = UsedMove { pokemon = "Mega Gengar ex", move = "Void Gale" }
+      , rule = AttachesFromBoard
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Mega Greninja ex"
+      , appearsAs = UsedMove { pokemon = "Mega Greninja ex", move = "Ninja Spinner" }
+      , rule = ReturnsFromBoardToHand
+      , note = "You may put a [ W ] Energy attached to this Pokémon into your hand and have this attack do 80 more damage."
+      }
+    , { name = "Mega Heracross ex"
+      , appearsAs = UsedMove { pokemon = "Mega Heracross ex", move = "Mountain Ramming" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
       }
     , { name = "Mega Lucario ex"
       , appearsAs = UsedMove { pokemon = "Mega Lucario ex", move = "Aura Jab" }
       , rule = AttachesFromDiscard
       , note = "Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like."
-      }
-    , { name = "Mega Rayquaza ex"
-      , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
-      , rule = AttachesFromDeck
-      , note = "Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck."
-      }
-    , { name = "Mega Rayquaza ex (target)"
-      , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
-      , rule = AttachesToNewestCopy
-      , note = "It only works as the Pokémon is played, so the energy goes to the copy just played."
       }
     , { name = "Mega Venusaur ex"
       , appearsAs = UsedMove { pokemon = "Mega Venusaur ex", move = "Solar Transfer" }
@@ -223,82 +498,421 @@ entries =
       , rule = ReturnsFromBoardToHand
       , note = "Put this Pokémon and all attached cards into your hand."
       }
-    , { name = "Metal Maker"
-      , appearsAs = UsedMove { pokemon = "Metang", move = "Metal Maker" }
-      , rule = AttachesFromDeck
-      , note = "Look at the top 4 cards of your deck and attach any number of Metal Energy to your Pokémon."
+    , { name = "Mewtwo"
+      , appearsAs = UsedMove { pokemon = "Mewtwo", move = "Empower" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic Energy cards from your discard pile to 1 of your Pokémon."
+      }
+    , { name = "Miraidon"
+      , appearsAs = UsedMove { pokemon = "Miraidon", move = "Photon Cord" }
+      , rule = AttachesFromBoard
+      , note = "If this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 2 Basic [ L ] Energy cards from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Misty's Gyarados"
+      , appearsAs = UsedMove { pokemon = "Misty's Gyarados", move = "Splashing Panic" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 7 cards of your deck, and this attack does 70 damage for each Misty's Pokémon that you discarded in this way."
+      }
+    , { name = "Morpeko"
+      , appearsAs = UsedMove { pokemon = "Morpeko", move = "Pick and Stick" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic Energy cards from your discard pile to your Pokémon in any way you like."
+      }
+    , { name = "Morpeko"
+      , appearsAs = UsedMove { pokemon = "Morpeko", move = "Snack Seek" }
+      , rule = DiscardsFromDeck
+      , note = "Once during your turn, you may look at the top card of your deck. You may discard that card."
+      }
+    , { name = "Mudsdale"
+      , appearsAs = UsedMove { pokemon = "Mudsdale", move = "Mud Stock" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic [ F ] Energy card from your discard pile to each of your Benched Pokémon."
       }
     , { name = "N's PP Up"
       , appearsAs = PlayedTrainer "N's PP Up"
       , rule = AttachesFromDiscard
       , note = "Attach a Basic Energy card from your discard pile to 1 of your Benched N's Pokémon."
       }
+    , { name = "N's Plan"
+      , appearsAs = PlayedTrainer "N's Plan"
+      , rule = AttachesFromBoard
+      , note = "Move up to 2 Energy from your Benched Pokémon to your Active Pokémon."
+      }
+    , { name = "Ninetales"
+      , appearsAs = UsedMove { pokemon = "Ninetales", move = "Supernatural Shapeshifter" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your deck, and if that card is a Supporter card, use the effect of that card as the effect of this attack."
+      }
+    , { name = "Oricorio"
+      , appearsAs = UsedMove { pokemon = "Oricorio", move = "Energy Assist" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic Energy cards from your discard pile to 1 of your Benched Pokémon."
+      }
+    , { name = "Pachirisu"
+      , appearsAs = UsedMove { pokemon = "Pachirisu", move = "Crackling Charge" }
+      , rule = AttachesFromDiscard
+      , note = "Flip 3 coins. Attach a number of Basic [ L ] Energy cards up to the number of heads from your discard pile to your Benched Pokémon in any way you like."
+      }
+    , { name = "Pal Pad"
+      , appearsAs = PlayedTrainer "Pal Pad"
+      , rule = ShufflesFromDiscard
+      , note = "Shuffle 2 Supporter cards from your discard pile into your deck."
+      }
+    , { name = "Pawmot"
+      , appearsAs = UsedMove { pokemon = "Pawmot", move = "Generator's Touch" }
+      , rule = AttachesFromDiscard
+      , note = "Once during your turn, you may use this Ability. Attach a Basic [ L ] Energy card from your discard pile to 1 of your Pokémon."
+      }
     , { name = "Penny"
       , appearsAs = PlayedTrainer "Penny"
       , rule = ReturnsFromBoardToHand
       , note = "Put 1 of your Basic Pokémon and all attached cards into your hand."
+      }
+    , { name = "Philippe"
+      , appearsAs = PlayedTrainer "Philippe"
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic [ M ] Energy cards from your discard pile to 1 of your [ M ] Pokémon."
+      }
+    , { name = "Powerglass"
+      , appearsAs = Activated "Powerglass"
+      , rule = AttachesFromDiscard
+      , note = "At the end of your turn (after your attack), if the Pokémon this card is attached to is in the Active Spot, you may attach a Basic Energy card from your discard pile to it."
+      }
+    , { name = "Quagsire"
+      , appearsAs = UsedMove { pokemon = "Quagsire", move = "Drenched Headbutt" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 3 cards of your deck. This attack does 80 damage for each Energy card you discarded in this way."
+      }
+    , { name = "Reboot Pod"
+      , appearsAs = PlayedTrainer "Reboot Pod"
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic Energy card from your discard pile to each of your Future Pokémon."
+      }
+    , { name = "Regice ex"
+      , appearsAs = UsedMove { pokemon = "Regice ex", move = "Regi Charge" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic [ W ] Energy cards from your discard pile to this Pokémon."
+      }
+    , { name = "Regirock ex"
+      , appearsAs = UsedMove { pokemon = "Regirock ex", move = "Regi Charge" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic [ F ] Energy cards from your discard pile to this Pokémon."
+      }
+    , { name = "Registeel ex"
+      , appearsAs = UsedMove { pokemon = "Registeel ex", move = "Regi Charge" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 2 Basic [ M ] Energy cards from your discard pile to this Pokémon."
+      }
+    , { name = "Rockruff"
+      , appearsAs = UsedMove { pokemon = "Rockruff", move = "Dig It Up" }
+      , rule = DiscardsFromDeck
+      , note = "Look at the top card of your deck. You may discard that card."
+      }
+    , { name = "Rosa's Encouragement"
+      , appearsAs = PlayedTrainer "Rosa's Encouragement"
+      , rule = AttachesFromDiscard
+      , note = "You can use this card only if you have more Prize cards remaining than your opponent. Attach up to 2 Basic Energy cards from your discard pile to 1 of your Stage 2 Pokémon."
       }
     , { name = "Sacred Ash"
       , appearsAs = PlayedTrainer "Sacred Ash"
       , rule = ShufflesFromDiscard
       , note = "Shuffle up to 5 Pokémon from your discard pile into your deck."
       }
+    , { name = "Salamence ex"
+      , appearsAs = UsedMove { pokemon = "Salamence ex", move = "Dragon Pulse" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your deck."
+      }
+    , { name = "Sandslash"
+      , appearsAs = UsedMove { pokemon = "Sandslash", move = "Digging Claw" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
+      }
     , { name = "Scoop Up Cyclone"
       , appearsAs = PlayedTrainer "Scoop Up Cyclone"
       , rule = ReturnsFromBoardToHand
       , note = "Put 1 of your Pokémon and all attached cards into your hand."
+      }
+    , { name = "Shaymin"
+      , appearsAs = UsedMove { pokemon = "Shaymin", move = "Reflect Energy" }
+      , rule = AttachesFromBoard
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Shiftry"
+      , appearsAs = UsedMove { pokemon = "Shiftry", move = "Energy Loop" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put an Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Sizzlipede"
+      , appearsAs = UsedMove { pokemon = "Sizzlipede", move = "Bug Out" }
+      , rule = DiscardsFromDeck
+      , note = "Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards."
+      }
+    , { name = "Sizzlipede"
+      , appearsAs = UsedMove { pokemon = "Sizzlipede", move = "Controlled Burn" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
       }
     , { name = "Slowking"
       , appearsAs = UsedMove { pokemon = "Slowking", move = "Seek Inspiration" }
       , rule = DiscardsFromDeck
       , note = "Discard the top card of your deck, and if that card is a Pokémon that doesn't have a Rule Box, choose 1 of its attacks and use it as this attack."
       }
-    , { name = "Smoochum"
-      , appearsAs = UsedMove { pokemon = "Smoochum", move = "Delightful Kiss" }
-      , rule = AttachesFromDeck
-      , note = "Search your deck for up to 2 Basic Psychic Energy cards and attach them to 1 of your Benched Pokémon. Then, shuffle your deck."
+    , { name = "Smeargle"
+      , appearsAs = UsedMove { pokemon = "Smeargle", move = "Energizing Sketch" }
+      , rule = AttachesFromDiscard
+      , note = "Flip 3 coins. Attach an amount of Basic Energy up to the number of heads from your discard pile to your Benched Pokémon in any way you like."
       }
-    , { name = "Smoochum (target)"
-      , appearsAs = UsedMove { pokemon = "Smoochum", move = "Delightful Kiss" }
-      , rule = AttachesToOnePokemon
-      , note = "Both Energy cards go to the same Benched Pokémon."
+    , { name = "Spinarak"
+      , appearsAs = UsedMove { pokemon = "Spinarak", move = "Bug Out" }
+      , rule = DiscardsFromDeck
+      , note = "Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards."
+      }
+    , { name = "Spiritomb"
+      , appearsAs = UsedMove { pokemon = "Spiritomb", move = "Mountain Breaker" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
       }
     , { name = "Super Rod"
       , appearsAs = PlayedTrainer "Super Rod"
       , rule = ShufflesFromDiscard
       , note = "Put up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck."
       }
+    , { name = "Swoobat"
+      , appearsAs = UsedMove { pokemon = "Swoobat", move = "Happy Return" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put 1 of your Benched Pokémon and all attached cards into your hand."
+      }
     , { name = "Sylveon ex"
       , appearsAs = UsedMove { pokemon = "Sylveon ex", move = "Angelite" }
       , rule = ShufflesOpponentBench
       , note = "Choose 2 of your opponent's Benched Pokémon. Shuffle those Pokémon and all attached cards into your opponent's deck. If 1 of your Pokémon used Angelite during your last turn, this attack can't be used."
+      }
+    , { name = "Team Rocket's Diglett"
+      , appearsAs = UsedMove { pokemon = "Team Rocket's Diglett", move = "Relentless Burrowing" }
+      , rule = DiscardsFromDeck
+      , note = "Flip a coin until you get tails. For each heads, discard the top card of your opponent's deck."
+      }
+    , { name = "Team Rocket's Larvitar"
+      , appearsAs = UsedMove { pokemon = "Team Rocket's Larvitar", move = "Mountain Munch" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top card of your opponent's deck."
       }
     , { name = "Team Rocket's Spidops"
       , appearsAs = UsedMove { pokemon = "Team Rocket's Spidops", move = "Charging Up" }
       , rule = AttachesFromDiscard
       , note = "Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon."
       }
-    , { name = "Technical Machine: Evolution"
-      , appearsAs = UsedMoveByAny "Evolution"
-      , rule = EvolvesFromDeck
-      , note = "The Pokémon this is attached to can use the attack Evolution: choose up to 2 of your Benched Pokémon and search your deck for a card that evolves from each, putting it onto it to evolve it."
+    , { name = "Tornadus"
+      , appearsAs = UsedMove { pokemon = "Tornadus", move = "Hurricane" }
+      , rule = AttachesFromBoard
+      , note = "Move a Basic Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Tyranitar"
+      , appearsAs = UsedMove { pokemon = "Tyranitar", move = "Cracking Stomp" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
+      }
+    , { name = "Tyrantrum"
+      , appearsAs = UsedMove { pokemon = "Tyrantrum", move = "Wreak Havoc" }
+      , rule = DiscardsFromDeck
+      , note = "Flip a coin until you get tails. For each heads, discard the top card of your opponent's deck."
+      }
+    , { name = "Varoom"
+      , appearsAs = UsedMove { pokemon = "Varoom", move = "Metal Coating" }
+      , rule = AttachesFromDiscard
+      , note = "Attach a Basic [ M ] Energy card from your discard pile to this Pokémon."
+      }
+    , { name = "Volcanion"
+      , appearsAs = UsedMove { pokemon = "Volcanion", move = "Backfire" }
+      , rule = ReturnsFromBoardToHand
+      , note = "Put 2 [ R ] Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Volcanion ex"
+      , appearsAs = UsedMove { pokemon = "Volcanion ex", move = "Scorching Cyclone" }
+      , rule = AttachesFromBoard
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
       }
     , { name = "Wally's Compassion"
       , appearsAs = PlayedTrainer "Wally's Compassion"
       , rule = ReturnsFromBoardToHand
       , note = "Heal all damage from 1 of your Mega Evolution Pokémon ex. If you healed any damage in this way, put all Energy attached to that Pokémon into your hand."
       }
+    , { name = "Wo-Chien"
+      , appearsAs = UsedMove { pokemon = "Wo-Chien", move = "Entangling Whip" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 3 cards of your deck."
+      }
     , { name = "Wondrous Patch"
       , appearsAs = PlayedTrainer "Wondrous Patch"
       , rule = AttachesFromDiscard
       , note = "Attach a Basic Psychic Energy card from your discard pile to 1 of your Benched Psychic Pokémon."
+      }
+    , { name = "Wooper"
+      , appearsAs = UsedMove { pokemon = "Wooper", move = "Scoop Water" }
+      , rule = ShufflesFromDiscard
+      , note = "Shuffle up to 3 Basic [ W ] Energy cards from your discard pile into your deck."
       }
     , { name = "Xerosic's Machinations"
       , appearsAs = PlayedTrainer "Xerosic's Machinations"
       , rule = DiscardsFromOpponentHand
       , note = "Your opponent discards cards from their hand until they have 3 cards in their hand."
       }
+    , { name = "Yanmega ex"
+      , appearsAs = UsedMove { pokemon = "Yanmega ex", move = "Jet Cyclone" }
+      , rule = AttachesFromBoard
+      , note = "Move 3 Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Zarude"
+      , appearsAs = UsedMove { pokemon = "Zarude", move = "Jungle Whip" }
+      , rule = ReturnsFromBoardToHand
+      , note = "You may put all Energy attached to this Pokémon into your hand to have this attack do 80 more damage."
+      }
+    , { name = "Zweilous"
+      , appearsAs = UsedMove { pokemon = "Zweilous", move = "Stomp Off" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 2 cards of your opponent's deck."
+      }
     ]
+
+
+{-| Where attaches and placed counters land, for the cards that have it. Keep alphabetical by name. -}
+targetEntries : List TargetEntry
+targetEntries =
+    [ { name = "Alakazam"
+      , appearsAs = UsedMove { pokemon = "Alakazam", move = "Powerful Hand" }
+      , target = CountersOnActive
+      , note = "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand."
+      }
+    , { name = "Annihilape"
+      , appearsAs = UsedMove { pokemon = "Annihilape", move = "Ghostly Blow" }
+      , target = CountersOnBench
+      , note = "Place 5 damage counters on 1 of your opponent's Benched Pokémon."
+      }
+    , { name = "Castform Sunny Form"
+      , appearsAs = UsedMove { pokemon = "Castform Sunny Form", move = "Sunny Assist" }
+      , target = FromActive
+      , note = "Move all Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Dragapult ex"
+      , appearsAs = UsedMove { pokemon = "Dragapult ex", move = "Phantom Dive" }
+      , target = CountersOnBench
+      , note = "Put 6 damage counters on your opponent's Benched Pokémon in any way you like."
+      }
+    , { name = "Flutter Mane"
+      , appearsAs = UsedMove { pokemon = "Flutter Mane", move = "Hex Hurl" }
+      , target = CountersOnBench
+      , note = "Put 2 damage counters on your opponent's Benched Pokémon in any way you like."
+      }
+    , { name = "Frosmoth"
+      , appearsAs = UsedMove { pokemon = "Frosmoth", move = "Cold Cyclone" }
+      , target = FromActive
+      , note = "Move a [ W ] Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Handheld Fan"
+      , appearsAs = Activated "Handheld Fan"
+      , target = FromActive
+      , note = "If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent's Benched Pokémon."
+      }
+    , { name = "Haunter"
+      , appearsAs = UsedMove { pokemon = "Haunter", move = "Haunt" }
+      , target = CountersOnActive
+      , note = "Place 3 damage counters on your opponent's Active Pokémon."
+      }
+    , { name = "Hisuian Zoroark"
+      , appearsAs = UsedMove { pokemon = "Hisuian Zoroark", move = "Swirling Resentment" }
+      , target = CountersOnActive
+      , note = "Place damage counters on your opponent's Active Pokémon until its remaining HP is 50."
+      }
+    , { name = "Iron Thorns ex"
+      , appearsAs = UsedMove { pokemon = "Iron Thorns ex", move = "Volt Cyclone" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Iron Treads"
+      , appearsAs = UsedMove { pokemon = "Iron Treads", move = "Wheel Pass" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Keldeo"
+      , appearsAs = UsedMove { pokemon = "Keldeo", move = "Reflect Energy" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Medicham ex"
+      , appearsAs = UsedMove { pokemon = "Medicham ex", move = "Chi-Atsu" }
+      , target = CountersOnActive
+      , note = "Put damage counters on your opponent's Active Pokémon until its remaining HP is 50."
+      }
+    , { name = "Mega Gengar ex"
+      , appearsAs = UsedMove { pokemon = "Mega Gengar ex", move = "Void Gale" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Mega Rayquaza ex"
+      , appearsAs = UsedMove { pokemon = "Mega Rayquaza ex", move = "Ruler's Roar" }
+      , target = NewestCopy
+      , note = "It only works as the Pokémon is played, so the energy goes to the copy just played."
+      }
+    , { name = "Miraidon"
+      , appearsAs = UsedMove { pokemon = "Miraidon", move = "Photon Cord" }
+      , target = FromActive
+      , note = "If this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 2 Basic [ L ] Energy cards from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Mismagius"
+      , appearsAs = UsedMove { pokemon = "Mismagius", move = "Assassin's Magic" }
+      , target = CountersOnBench
+      , note = "If your opponent's Active Pokémon is affected by a Special Condition, place 6 damage counters on 1 of your opponent's Benched Pokémon."
+      }
+    , { name = "Palossand ex"
+      , appearsAs = UsedMove { pokemon = "Palossand ex", move = "Barite Jail" }
+      , target = CountersOnBench
+      , note = "Put damage counters on each of your opponent's Benched Pokémon until its remaining HP is 100."
+      }
+    , { name = "Poltchageist"
+      , appearsAs = UsedMove { pokemon = "Poltchageist", move = "Furtive Drop" }
+      , target = CountersOnActive
+      , note = "Place 1 damage counter on your opponent's Active Pokémon."
+      }
+    , { name = "Scolipede"
+      , appearsAs = UsedMove { pokemon = "Scolipede", move = "Dastardly Jab" }
+      , target = CountersOnActive
+      , note = "Put damage counters on your opponent's Active Pokémon until its remaining HP is 10."
+      }
+    , { name = "Shaymin"
+      , appearsAs = UsedMove { pokemon = "Shaymin", move = "Reflect Energy" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Smoochum"
+      , appearsAs = UsedMove { pokemon = "Smoochum", move = "Delightful Kiss" }
+      , target = OnePokemon
+      , note = "Both Energy cards go to the same Benched Pokémon."
+      }
+    , { name = "Tornadus"
+      , appearsAs = UsedMove { pokemon = "Tornadus", move = "Hurricane" }
+      , target = FromActive
+      , note = "Move a Basic Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Volcanion ex"
+      , appearsAs = UsedMove { pokemon = "Volcanion ex", move = "Scorching Cyclone" }
+      , target = FromActive
+      , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Yanmega ex"
+      , appearsAs = UsedMove { pokemon = "Yanmega ex", move = "Jet Cyclone" }
+      , target = FromActive
+      , note = "Move 3 Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    ]
+
+
+{-| The targets that apply to a group, from its top line. -}
+targetsOf : ActionGroup -> List Target
+targetsOf group =
+    targetEntries
+        |> List.filter (\entry -> matches entry.appearsAs group.action)
+        |> List.map .target
 
 
 {-| The rules that apply to a group, from its top line. -}

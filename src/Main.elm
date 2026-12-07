@@ -2116,6 +2116,7 @@ enrichContext players isSetup groupChoices known =
                 |> List.length
     , isSetup = isSetup
     , handHas = \player cardId -> cardIsInHand red player cardId known.hand
+    , handHasHidden = \player -> List.any ((==) Nothing) (handOf player)
     , handSize = \player -> List.length (handOf player)
     , handIdByName =
         \player name ->
@@ -2942,7 +2943,7 @@ currentPlayFor players instances attachments group =
                 -- Handheld Fan moves the attacker's energy to the attacker's own
                 -- Bench: the energy lands on the OTHER player's side than the card.
                 movesEnergyAway =
-                    List.member CardKnowledge.AttachesFromActive (CardKnowledge.rulesOf group)
+                    List.member CardKnowledge.FromActive (CardKnowledge.targetsOf group)
 
                 holds player =
                     Instances.instancesOf instances player

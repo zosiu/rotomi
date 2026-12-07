@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rotomi rules audit</title>
+<style>
+  :root { --bg:#14171c; --panel:#1d222a; --line:#2c333d; --text:#e6e9ee; --dim:#8b95a3; --blue:#5aa2ff; --green:#4cc38a; --amber:#f0b429; --red:#ff6b6b; --violet:#b490ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; }
+  h1 { font-size:16px; margin:0 0 8px; display:flex; gap:12px; align-items:baseline; }
+  h1 small { color:var(--dim); font-weight:400; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0; }
+  .chip { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:4px 10px; border-radius:999px; cursor:pointer; font:inherit; }
+  .chip b { margin-left:6px; color:var(--dim); font-weight:600; }
+  .chip.apart { margin-left:auto; }
+  .chip.on { border-color:var(--blue); background:#1d3552; }
+  input[type=search], select, textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  input[type=search] { min-width:260px; }
+  button.act { border:1px solid var(--line); background:var(--panel); color:var(--text); padding:4px 9px; border-radius:6px; cursor:pointer; font:inherit; }
+  button.act:hover { border-color:var(--blue); }
+  button.act.on { background:#1d3552; border-color:var(--blue); }
+  button.act.add.on { background:#4b3a12; border-color:var(--amber); }
+  button.act.ok.on { background:#16402d; border-color:var(--green); }
+  main { padding:8px 16px 80px; }
+  .card { display:grid; grid-template-columns: 1fr auto; gap:6px 16px; padding:10px 12px; margin:8px 0; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:8px; }
+  .card { position:relative; }
+  .card.focus { background:#262f3c; margin:30px 0; box-shadow:0 10px 30px rgba(0,0,0,.55); }
+  .card.focus::before { content:"\25B6"; position:absolute; left:-14px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--blue); }
+  /* card-type badges, as the rotomi viewer prints them */
+  .badge { display:inline-block; font-size:12px; font-weight:800; font-style:italic; padding:1px 9px; border-radius:4px; background:linear-gradient(#f4f6f8,#cdd3da); border:1px solid #b8c0c9; color:#4a5058; vertical-align:1px; margin-right:4px; }
+  .badge.Item { color:#1b6ac9; } .badge.Supporter { color:#e8651b; } .badge.Stadium { color:#2f9e3f; } .badge.Tool { color:#5b3fb0; } .badge.ACE { color:#d6247f; }
+  .card.s-candidate { border-left-color:var(--amber); }
+  .card.s-unclassified { border-left-color:var(--violet); }
+  .card.s-covered { border-left-color:var(--green); }
+  .card.s-structural { border-left-color:var(--green); border-left-style:dashed; }
+  .card.s-unchecked { border-left-color:#8a6d1f; }
+  .card.s-plain { border-left-color:var(--line); }
+  .name { font-size:19px; font-weight:750; color:#fff; letter-spacing:.1px; }
+  .move { font-size:17px; font-weight:700; margin-left:10px; padding:1px 10px; border-radius:6px; border:1px solid; }
+  .move small { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.6px; opacity:.8; margin-right:6px; }
+  .move.attack { color:#ffb15c; background:rgba(255,177,92,.10); border-color:rgba(255,177,92,.45); }
+  .move.ability { color:#c4a6ff; background:rgba(196,166,255,.10); border-color:rgba(196,166,255,.45); }
+  .card .decide { grid-column:2; grid-row:1 / span 2; }
+  .card .sub { grid-column:1 / 2; margin-top:-2px; }
+  .card .sub .badge { font-size:11px; padding:0 7px; }
+  .card .head { display:flex; align-items:center; flex-wrap:wrap; gap:6px 0; }
+  .meta { color:var(--dim); font-size:12px; }
+  .text { grid-column:1 / 2; white-space:pre-wrap; font-size:16px; line-height:1.55; background:#1b212b; border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .tags { grid-column:1 / 3; line-height:1.9; }
+  .logs { grid-column:1 / 3; display:flex; flex-direction:column; gap:6px; }
+  .logs .meta { font-size:12px; }
+  .logtoggle { align-self:flex-start; font-size:12px; }
+  .logs a { color:var(--blue); }
+  pre.log { margin:0; background:#0f1217; border:1px solid var(--line); border-left:3px solid var(--blue); border-radius:6px; padding:6px 8px; font-size:12px; overflow:auto; white-space:pre-wrap; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; margin-right:6px; border:1px solid var(--line); }
+  .tag.suggest { color:var(--blue); border-color:#2a4e7c; }
+  .tag.pickable { cursor:pointer; }
+  .tag.pickable:hover { filter:brightness(1.3); }
+  .tag.suggest.target { color:var(--dim); border-style:dashed; }
+  .chip.optional { color:var(--dim); border-style:dashed; }
+  .card.s-target { border-left-color:var(--line); border-left-style:dotted; }
+  .tag.have { color:var(--green); border-color:#25563f; }
+  .tag.seen { color:var(--dim); }
+  .tag.unseen { color:var(--amber); border-color:#6d5214; }
+  .tag.status { text-transform:uppercase; letter-spacing:.04em; font-size:11px; }
+  .decide { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap; justify-content:flex-end; }
+  .edit { grid-column:1 / 3; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; background:#171c24; border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .edit textarea { width:260px; height:54px; }
+  .rulehelp { flex-basis:100%; margin:0; font-size:13px; color:var(--muted,#9aa4b2); }
+  .rulehelp b { color:inherit; }
+  pre.stub { margin:0; background:#0f1217; border:1px solid var(--line); border-radius:6px; padding:8px; font-size:12px; overflow:auto; max-width:100%; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:var(--panel); border-top:1px solid var(--line); padding:8px 16px; display:flex; gap:12px; align-items:center; z-index:6; }
+  .spacer { flex:1; }
+  .saved { color:var(--green); } .unsaved { color:var(--amber); }
+  mark { background:#5a4a12; color:inherit; border-radius:3px; }
+  #overlay { position:fixed; inset:0; background:rgba(0,0,0,.8); display:flex; align-items:center; justify-content:center; z-index:50; cursor:zoom-out; }
+  #overlay[hidden] { display:none; }
+  #overlay .box { display:flex; flex-direction:column; align-items:center; gap:10px; max-height:94vh; }
+  #overlay img { max-height:86vh; max-width:92vw; border-radius:14px; background:#0f1217; box-shadow:0 10px 40px rgba(0,0,0,.6); }
+  #overlay .meta { color:#cfd6df; }
+  .help { max-width:860px; line-height:1.55; }
+  .help h2 { font-size:15px; margin:22px 0 6px; color:var(--blue); }
+  .help table { border-collapse:collapse; width:100%; }
+  .help td { border-top:1px solid var(--line); padding:6px 10px 6px 0; vertical-align:top; }
+  .help td:first-child { white-space:nowrap; }
+  .help code { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:12px; }
+  [hidden] { display:none !important; }
+  .empty { color:var(--dim); padding:30px; text-align:center; }
+  details summary { cursor:pointer; color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rules audit <small id="sub"></small>
+    <button class="chip on" id="tabAudit">Audit</button><button class="chip" id="tabHelp">Help</button></h1>
+  <div id="auditControls">
+  <div class="row" id="statusChips"></div>
+  <div class="row">
+    <input type="search" id="q" placeholder="Search name, text, move…  (press /)">
+    <select id="fRule"><option value="">any rule (suggested or has)</option></select>
+    <select id="fKind"><option value="">any kind</option></select>
+    <select id="fSeen"><option value="">seen or not</option><option value="unseen">in no fixture</option><option value="seen">in a fixture</option></select>
+    <select id="fDecision">
+      <option value="open">open (incl. rule to add)</option><option value="">any decision</option>
+      <option value="add-rule">to add a rule</option><option value="rule-added">rule added</option>
+      <option value="handled">handled</option>
+    </select>
+    <span class="meta" id="count"></span>
+    <button class="act" id="bulk">Mark all shown…</button>
+  </div>
+  <div class="meta">Keys: <b>↑</b>/<b>↓</b> move, <b>a</b> add a rule, <b>h</b> handled, <b>c</b> clear, <b>p</b> picture, <b>f</b> fixture log, <b>r</b> rule, <b>t</b> target, <b>/</b> search, <b>?</b> help</div>
+  </div>
+</header>
+<main id="list"></main>
+<main id="help" hidden>
+<article class="help">
+<h2>What this page is for</h2>
+<p>The replay log says <i>what</i> happened ("A attached Basic Fire Energy to B"), but not <i>where the card came from</i> when an effect takes it from the discard pile, the deck or another Pokémon. The app needs to know, or the card counts go wrong. For those effects <code>src/CardKnowledge.elm</code> has an entry. This page reads the text of every Standard card and shows which effects probably need an entry that doesn't exist yet, so you can add them <b>before</b> a replay breaks.</p>
+<p>It only suggests. The page itself never edits the code: you decide here, then <code>npm run rules-audit:apply</code> writes the entries you marked into <code>CardKnowledge.elm</code>.</p>
+
+<h2>The statuses (the chips at the top)</h2>
+<table>
+<tr><td><span class="tag status">candidate</span></td><td>The text matches a known pattern (below), and the card has <b>no entry</b> yet. <b>This is the list to work through.</b> The suggested rule is a guess from the wording: check it against the card text.</td></tr>
+<tr><td><span class="tag status">target</span></td><td><b>Nice to have.</b> The only thing missing is a <i>target</i> (which Pokémon the counters land on): the replay works without it and just asks more questions. Do these after the Candidates, which are rules the replay needs.</td></tr>
+<tr><td><span class="tag status">unclassified</span></td><td>The text looks like it moves cards (it says "attach" without "from your hand", or "from your discard pile", or "into your deck"), but <b>none</b> of the patterns matched, so no rule is suggested. Either the effect is something the log already shows (then mark it <i>Handled</i>), or it is a kind of effect we have no rule for yet (e.g. "put Pokémon from your discard pile onto your Bench"), which would need a <b>new</b> rule type in the code, not just an entry. Read these by hand.</td></tr>
+<tr><td><span class="tag status">structural</span></td><td><b>Handled structurally</b>: no entry needed, because the engine already reads the log's own lines for this kind of effect. The row says which part of the code does it. These rows have no buttons, like Plain and Covered: there is nothing to decide. Example: "Put … from your discard pile into your hand" (Lana's Aid, Night Stretcher): the log says "moved N cards to their hand" with the cards listed, and that is read as coming from the discard pile. Another: an <b>Ability</b> that shuffles its own Pokémon into the deck (Abra's Teleporter, Dudunsparce): the log's "shuffled X into their deck" under the Ability is enough. The same words on an <i>attack</i> (Primarina, Lokix...) are not claimed: they stay unclassified until a replay shows them working. Those are verified by replays that pass; if you find one that breaks, it needs a real entry or a code change.</td></tr>
+<tr><td><span class="tag status">covered</span></td><td>The card already has an entry. An existing entry is trusted: once a rule is added it counts as verified, whatever the text suggests. Nothing to decide: these rows have no buttons.</td></tr>
+<tr><td><span class="tag status">unchecked</span></td><td>The card has effect text, but no phrase in it matched any rule, so the audit cannot say it is fine (for example "search your deck ... put onto your Bench", "draw 3 cards", or a damage modifier). Most are harmless: skim them, and search for words like "attach", "shuffle", "discard", "bench", "hand".</td></tr>
+<tr><td><span class="tag status">plain</span></td><td>Known plain: no effect text at all (a textless attack, a vanilla Pokémon or Energy). Nothing can be hidden, so these rows have no buttons and are never marked or changed (also not by "Mark all shown").</td></tr>
+</table>
+<p>The numbers on the chips count effects you haven't decided yet. A card with several attacks or Abilities has one row per effect.</p>
+
+<h2>Each row</h2>
+<ul>
+<li><b>Blue tag</b>: the rule the text suggests. <b>Green tag</b>: a rule an existing entry has.</li>
+<li><b>"in no fixture"</b>: no replay in <code>replay_fixtures/</code> mentions this move, so nothing has ever tested it: those are the real risk. <b>"in N fixture(s), pass"</b>: a replay mentions it and the card-count check passes, so it may already work through the log's own lines. That is only a hint: the replay may not have used the effect.</li>
+<li><b>Image</b> shows the card picture. It asks pokedata.ovh for that one card when you click (never otherwise), and the answer is cached on disk. Needs the server (below) and <code>npm run mcp:build</code> once.</li>
+</ul>
+
+<h2>The buttons (your decision per row)</h2>
+<ul>
+<li><b>Add rule</b>: this effect needs an entry. Pick the rule (the suggestion is preselected), edit the note if you like, . The row moves to <b>Rules to add</b>. When you are done, stop the server and run <code>npm run rules-audit:apply</code> (<code>-- --dry-run</code> previews): it writes all of them into <code>src/CardKnowledge.elm</code>. Then run <code>npm run card-count-check</code> on a replay that uses the card if you have one. (<b>Copy entry</b> on a row copies one entry for pasting by hand.)</li>
+<li><b>Handled</b>: no entry needed. The log already shows where the cards come from (e.g. Ultra Ball: "discarded 2 cards", "drew X"), the effect doesn't move hidden cards, or the suggestion was a false alarm.</li>
+<li>Rows whose card appears in a fixture show up to 3 <b>log lines</b> from it (the line where the card is played or used, plus what follows, and the file and line number). Check them against the effect text before deciding. The titles link to that moment in the viewer (it needs <code>npm run dev</code> on port 8000). Fixtures are read once and cached; <code>npm run rules-audit -- --force</code> re-reads them all.</li>
+<li><b>Clear</b> removes the decision. <b>Mark all shown…</b> applies one decision to every row the filters show (it asks to confirm).</li>
+</ul>
+<p>Decided rows disappear from the default "undecided" view (a row you mark "Add rule" moves to the <b>Rules to add</b> category, the list that <code>rules-audit:apply</code> will write, and the next row is selected; it leaves that category once <code>rules-audit:apply</code> has put it into CardKnowledge). Use the decision filter to see them again. "Add rule" decisions stay in the text report, because the work isn't done; the other decisions hide the card from later runs.</p>
+
+<h2>Where decisions are saved</h2>
+<p>With the server (<code>npm run rules-audit:page</code>) every click saves to <code>scripts/rules-audit-decisions.json</code>, which is local working state (gitignored): the lasting result of a decision is the entry in <code>CardKnowledge.elm</code>. Without a server (<code>--html</code> file) decisions stay in this browser only: use <b>Export decisions</b> at the bottom. The bottom bar says which mode you are in.</p>
+
+<h2>Suggested rules: what each one means</h2>
+<table>
+<tr><td><code>AttachesFromDiscard</code></td><td>Energy it attaches comes from the discard pile, not the hand (Dynamotor, Psychic Embrace).</td></tr>
+<tr><td><code>AttachesFromBoard</code></td><td>Energy is moved from another of your Pokémon (Energy Switch, Solar Transfer).</td></tr>
+<tr><td><code>ReturnsFromBoardToHand</code></td><td>Cards come off the board into the hand: a Pokémon and the cards attached to it (Scoop Up, Penny), or just attached Energy (Chien-Pao's Icicle Loop, Wally's Compassion).</td></tr>
+<tr><td><code>ShufflesFromDiscard</code></td><td>Cards shuffled into the deck come from the discard pile (Super Rod, Energy Recycler).</td></tr>
+<tr><td><code>ShufflesOpponentBench</code></td><td>Shuffles the opponent's Benched Pokémon and everything on them into their deck (Angelite).</td></tr>
+<tr><td><code>DiscardsFromDeck</code></td><td>The cards it discards come off the deck, not the hand (Brilliant Blender, Explorer's Guidance).</td></tr>
+<tr><td><code>DiscardsFromOpponentHand</code></td><td>The cards discarded are the opponent's hand (Xerosic's Machinations).</td></tr>
+</table>
+<h2>Targets (nice to have): which Pokémon is hit</h2>
+<p><b>Rules above are the priority:</b> without one the replay gets a card's source or destination wrong. <b>Targets are a convenience:</b> without one the replay still works, the viewer just asks you which copy of a Pokémon was meant. They live in their own table (<code>targetEntries</code> in <code>CardKnowledge.elm</code>) and come second in every list here.</p>
+<table>
+<tr><td><code>CountersOnActive</code></td><td>The damage counters it places go on the opponent's Active Pokémon (Alakazam's Powerful Hand).</td></tr>
+<tr><td><code>CountersOnBench</code></td><td>The damage counters it places go on the opponent's Benched Pokémon (Dragapult ex's Phantom Dive).</td></tr>
+<tr><td><code>NewestCopy</code></td><td>Energy it attaches goes to the copy of the Pokémon played last (Ruler's Roar). Never suggested by the text: add it by hand.</td></tr>
+<tr><td><code>FromActive</code></td><td>The Energy it moves leaves your Active Pokémon, the attacker (Volt Cyclone, Handheld Fan). Goes with <code>AttachesFromBoard</code>.</td></tr>
+<tr><td><code>OnePokemon</code></td><td>Everything it attaches goes to one Pokémon (Delightful Kiss). Never suggested by the text: add it by hand.</td></tr>
+</table>
+
+<h2>What the engine already handles (no entry needed)</h2>
+<p>The engine (<code>src/Enrich.elm</code>) works out card movements from the log itself. A card that only does one of these needs no <code>CardKnowledge</code> entry. The audit marks them <b>Handled by engine</b>; each row names the code that does it.</p>
+<table>
+<tr><td>Zone named in the log line</td><td>When the line itself says where a card went or came from (played from hand, discarded, "moved N cards to their hand", attached with the cards listed), that line wins. Most hand, draw, search and discard effects fall here.</td></tr>
+<tr><td>Discard pile to hand</td><td>"Put … from your discard pile into your hand" (Lana's Aid, Night Stretcher): the log's "moved N cards to their hand" is read as coming from the discard pile (<code>Enrich.movedToHandMoves</code>).</td></tr>
+<tr><td>Ability: Pokémon shuffles itself away</td><td>"Shuffle this Pokémon and all attached cards into your deck" as an <b>Ability</b> (Abra's Teleporter, Dudunsparce's Run Away Draw): taken from the Active Spot or Bench (<code>Enrich.isPokemonAbilityGroup</code>). Checked by a replay for Abra.</td></tr>
+<tr><td>Attack that also damages another Pokémon</td><td>"This attack also does N damage to 1 of your opponent's Benched Pokémon" (Shadow Bullet; Cruel Arrow and Night Joker log the same way): the separate "took N damage" line on the opponent's side right after the attack joins it (<code>Enrich.absorb</code>). Replay-checked.</td></tr>
+<tr><td>Search the deck and attach (Trainer, attack or Ability)</td><td>"Search your deck for … and attach" (Crispin, Misty's Vitality; the attack Jolting Charge of Joltik): the search ends with the log's "shuffled their deck", and an attach in that group is read as coming from the deck (<code>Enrich.movesForGroup</code>). The same goes for "look at the top N cards … attach … shuffle the other cards" (back into the deck, or to the bottom: the log then says "shuffled their cards"). Replays cover Ruler's Roar and Metal Maker; Grumpig, Kommo-o, Lapras ex and Waitress have none yet. Not for "look at the top N cards" without that shuffle.</td></tr>
+<tr><td>Both players shuffle their hands</td><td>"Each player shuffles their hand …" (Iono, Judge, Unfair Stamp, Team Rocket's Archer): draws the log credits to the wrong player are reassigned by <code>Enrich.correctGroupPlayers</code> and <code>Enrich.isBothHandsShuffleGroup</code>. No rule needed.</td></tr>
+<tr><td>Which copy was hit</td><td>Damage or counters on identical Pokémon: the engine offers a choice only when the copies differ (<code>identicalHitsOnAllCopies</code>, <code>countersWhereOf</code>).</td></tr>
+</table>
+<p><b>Not handled</b> (these stay Candidate or Unclassified until a rule or code change): the same self-shuffle wording on an <i>attack</i> (Drifloon's Float Up, Primarina, Lokix, Gholdengo, Poliwrath, Chimecho: no replay checks it), "put a Pokémon from your discard pile onto your Bench", "look at the top N cards" effects, and anything in the glossary above where the log hides the source. If a replay breaks on one of the handled cases, it needs a real entry or a code change.</p>
+
+<h2>A good way to work</h2>
+<ol>
+<li>Open <b>Candidates</b>, filter <b>in no fixture</b>, and go through them with the keys: <b>p</b> to see the card, then <b>a</b> (add rule), or <b>h</b> (handled).</li>
+<li>Then read <b>Unclassified</b> by hand. Anything that needs a new kind of rule is a code change; note it down.</li>
+<li>Skim <b>Unchecked</b> with a search for words like "attach", "shuffle", "discard", "hand" to catch anything the patterns missed.</li>
+<li>When you have marked a batch, stop the page server and run <code>npm run rules-audit:apply</code> (add <code>-- --dry-run</code> to preview). It writes every card marked <b>Add rule</b> into <code>src/CardKnowledge.elm</code> in alphabetical place, checks that the file still compiles (it restores the file if not), and marks the cards done. Then start the page again: they are <b>Covered</b>. Cards with no rule picked are left alone. Run <code>npm run card-count-check</code> on a replay that uses a card to check the rule.</li>
+</ol>
+
+<h2>Where the card list comes from</h2>
+<p>All Standard cards (unique by text) from limitlesstcg.com, fetched once and saved in <code>card_data/limitless-standard.json</code>. Standard rotates yearly: after a rotation run <code>npm run rules-audit -- --refresh</code>. The card list's age is printed in the terminal. The picture comes from pokedata.ovh, as in the viewer.</p>
+</article>
+</main>
+<div class="bar">
+  <span id="saveState" class="saved"></span>
+  <span class="meta" id="mode"></span>
+  <span class="spacer"></span>
+  <button class="act" id="exportBtn">Export decisions</button>
+</div>
+
+<div id="overlay" hidden></div>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+// alphabetical by card name, then move
+const EFFECTS = DATA.effects.slice().sort((a, b) =>
+  a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.move.localeCompare(b.move, "en", { sensitivity: "base" }));
+const pics = {};   // "SET NUMBER" -> { url } | { error } | { loading }, asked from the server on demand (one pokedata.ovh request per click)
+const STATUSES = [["candidate","Candidates"],["unclassified","Unclassified"],["target","Targets (nice to have)"],["structural","Handled structurally"],["covered","Covered"],["unchecked","Unchecked"],["plain","Plain"]];
+const DECISIONS = { "add-rule":"To add a rule", "rule-added":"Rule added", "handled":"Handled" };
+const PAGE = 80;
+
+let decisions = {};        // key -> { decision, rule?, note? }
+let state = { status: "candidate", shown: PAGE, focus: 0 };
+let serverMode = false, dirty = false, timer = null;
+const $ = (id) => document.getElementById(id);
+
+// ---- decisions: server file when served, else localStorage ----
+function normalise(raw) {
+  const out = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    const o = typeof v === "string" ? { decision: v } : { ...v };
+    if (o.decision === "log-is-enough" || o.decision === "not-needed") o.decision = "handled";   // older files had two labels
+    out[k] = o;
+  }
+  return out;
+}
+async function load() {
+  try {
+    const r = await fetch("/decisions");
+    if (r.ok) { decisions = normalise(await r.json()); serverMode = true; return; }
+  } catch (_) {}
+  decisions = normalise(JSON.parse(localStorage.getItem("rotomi-rules-audit") || "{}"));
+}
+function save() {
+  dirty = true; $("saveState").textContent = "unsaved…"; $("saveState").className = "unsaved";
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    if (serverMode) {
+      try {
+        const r = await fetch("/decisions", { method: "POST", body: JSON.stringify(decisions, null, 2) });
+        if (!r.ok) throw new Error(r.status);
+      } catch (e) { $("saveState").textContent = "SAVE FAILED: " + e.message; $("saveState").className = "unsaved"; return; }
+    } else {
+      localStorage.setItem("rotomi-rules-audit", JSON.stringify(decisions));
+    }
+    dirty = false; $("saveState").textContent = "saved"; $("saveState").className = "saved";
+  }, 300);
+}
+const drafts = {};   // rule/note picked in the open editor of a row with no decision yet (not saved)
+function nothingToDecide(e) { return e.status === "plain" || e.status === "structural" || e.status === "covered"; }
+function decide(e, value) {
+  if (nothingToDecide(e)) return;   // plain, handled structurally, or already has an entry
+  if (!value) delete decisions[e.key];
+  else {
+    const prev = decisions[e.key] || drafts[e.key] || {};
+    const p = pick(e, prev);
+    decisions[e.key] = { decision: value, rule: p.rule, note: prev.note || "" };
+    if (p.target) decisions[e.key].target = p.target;
+    if (value !== "add-rule") { if (!decisions[e.key].rule) delete decisions[e.key].rule; delete decisions[e.key].target; }
+  }
+  save();
+}
+
+// ---- entry stub, same layout as CardKnowledge.entries ----
+function quote(s) { return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"'; }
+// The rule (or lone target) and the nice-to-have target picked for a row: what was chosen, else what the text suggests.
+function pick(e, d) {
+  const rule = d.rule || e.suggested.find((r) => !isTargetName(r)) || e.suggested[0] || "";
+  const target = isTargetName(rule) ? "" : (d.target ?? e.suggested.find(isTargetName) ?? "");
+  return { rule, target };
+}
+function stubFor(e, d) {
+  const p = pick(e, d);
+  return stubOf(e, p.rule, d.note) + (p.target ? "\n" + stubOf(e, p.target, d.note) : "");
+}
+function stubOf(e, rule, note) {
+  let appears;
+  if (e.source === "trainer") appears = (e.subtype.includes("Tool") ? "Activated " : "PlayedTrainer ") + quote(e.name);
+  else if (e.source === "energy") appears = "Activated " + quote(e.name);
+  else appears = `UsedMove { pokemon = ${quote(e.name)}, move = ${quote(e.move)} }`;
+  return [`    , { name = ${quote(e.name)}`, `      , appearsAs = ${appears}`, `      , ${isTargetName(rule) ? "target" : "rule"} = ${rule || "???"}`, `      , note = ${quote(note || e.text)}`, `      }`].join("\n");
+}
+
+// ---- filtering ----
+function decisionOf(e) { return (decisions[e.key] || {}).decision || ""; }
+function filtered(status = state.status, over = {}) {
+  // `over` replaces one dropdown's value: used to count what each option would show
+  const q = $("q").value.trim().toLowerCase();
+  const fr = "fr" in over ? over.fr : $("fRule").value, fk = "fk" in over ? over.fk : $("fKind").value;
+  const fs = "fs" in over ? over.fs : $("fSeen").value, fd = "fd" in over ? over.fd : $("fDecision").value;
+  return EFFECTS.filter((e) => {
+    const toAdd = decisionOf(e) === "add-rule";   // marked "Add rule" and not applied to CardKnowledge yet (the list apply will write)
+    if (status === "toadd") { if (!toAdd) return false; }
+    else if (status && e.status !== status) return false;
+    else if (toAdd && fd === "open") return false;   // marked rows move to the "Rules to add" category
+    if (fr && !e.suggested.includes(fr) && !e.existing.includes(fr)) return false;   // suggested by the text, or already an entry
+    if (fk && !kindMatches(e, fk)) return false;
+    if (fs === "unseen" && e.seenIn > 0) return false;
+    if (fs === "seen" && e.seenIn === 0) return false;
+    const d = decisionOf(e);
+    // a row whose rule was applied is now simply Covered: the default view keeps showing it there
+    const appliedCovered = e.status === "covered" && d === "rule-added";
+    if (status !== "toadd" && (fd === "open" ? (d !== "" && d !== "add-rule" && !appliedCovered) : fd && d !== fd)) return false;
+    if (q && !(e.name + " " + e.move + " " + e.text + " " + e.set).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+// ---- rendering ----
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c])); }
+function highlight(text) {
+  const q = $("q").value.trim();
+  const safe = esc(text);
+  if (!q) return safe;
+  const re = new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+  return safe.replace(re, "<mark>$1</mark>");
+}
+const openLogs = new Set();   // rows whose fixture log lines are expanded (collapsed by default)
+function toggleLog(e) { if (e && e.log && e.log.length) { if (openLogs.has(e.key)) openLogs.delete(e.key); else openLogs.add(e.key); render(); } }
+const shown = new Set();   // the card whose picture is open (at most one), shown in the overlay
+let picEntry = null;
+function pic(e) {
+  const p = pics[e.set + " " + e.number];
+  if (!p || p.loading) return `<span class="meta">Asking pokedata.ovh…</span>`;
+  if (p.error) return `<span class="meta">No picture: ${esc(p.error)}</span>`;
+  return `<img src="${esc(p.url)}" alt="${esc(e.name)}">`;
+}
+function overlay() {
+  const o = $("overlay");
+  if (!picEntry) { o.hidden = true; o.innerHTML = ""; return; }
+  o.hidden = false;
+  o.innerHTML = `<div class="box">${pic(picEntry)}<span class="meta">${esc(picEntry.name)} · ${picEntry.set} ${picEntry.number} · click or Esc to close</span></div>`;
+}
+function closePic() { shown.clear(); picEntry = null; render(); }
+async function togglePic(e) {
+  const k = e.set + " " + e.number;
+  if (shown.has(k)) return closePic();
+  shown.clear(); shown.add(k); picEntry = e;
+  if (!pics[k]) {
+    if (!serverMode) pics[k] = { error: "pictures need the server (npm run rules-audit:page), so pokedata.ovh is only asked on demand" };
+    else {
+      pics[k] = { loading: true }; render();
+      try {
+        const r = await fetch(`/image?set=${encodeURIComponent(e.set)}&number=${encodeURIComponent(e.number)}&name=${encodeURIComponent(e.name)}`);
+        pics[k] = await r.json();
+      } catch (err) { pics[k] = { error: err.message }; }
+    }
+  }
+  render();
+}
+// Each filter option shows how many rows it would give right now (other filters and the category
+// kept), and the options run from fewest to most. The first option (the neutral one) stays on top.
+// The kind filter: each main kind, then its kinds underneath ("Pokémon|Stage 1" = kind and the first part of the subtype).
+const KINDS = [
+  ["Energy", [["Basic Energy", "Basic"], ["Special Energy", "Special"]]],
+  ["Pokémon", [["Basic", "Basic"], ["Stage 1", "Stage 1"], ["Stage 2", "Stage 2"]]],
+  ["Trainer", [["Stadium", "Stadium"], ["Tool", "Tool"], ["Item", "Item"], ["Supporter", "Supporter"]]],
+];
+function kindMatches(e, fk) {
+  const [kind, sub] = fk.split("|");
+  return e.kind === kind && (sub === undefined || (e.subtype || "").split(" - ")[0] === sub);
+}
+const DROPDOWNS = [
+  ["fRule", "fr", applicableRules],
+  ["fKind", "fk", () => KINDS.flatMap(([kind, subs]) => [[kind, kind]].concat(subs.map(([key, label]) => [kind + "|" + key, "\u00A0\u00A0" + label])))],
+  ["fSeen", "fs", () => [["unseen", "in no fixture"], ["seen", "in a fixture"]]],
+  ["fDecision", "fd", () => state.status === "toadd" ? [] /* everything there is "to add a rule" already */ : [["", "any decision"], ["add-rule", "to add a rule"], ["rule-added", "rule added"], ["handled", "handled"]]],
+];
+// The rules the current category can hold, offered even when they filter down to 0: a Candidates list is about
+// rules (never targets), a Targets list about targets the text can suggest; the other categories show both.
+function applicableRules() {
+  const mentioned = new Set(EFFECTS.flatMap((e) => e.suggested.concat(e.existing)));
+  const suggestible = new Set(EFFECTS.flatMap((e) => e.suggested));
+  const rules = DATA.rules.map((r) => [r, r]);
+  const targets = (names) => DATA.targets.filter((t) => names.has(t)).map((t) => [t, t + " (target, nice to have)"]);
+  if (state.status === "candidate") return rules;
+  if (state.status === "target") return targets(suggestible);
+  return rules.concat(targets(mentioned));
+}
+const NEUTRAL = { fRule: ["", "any rule (suggested or has)"], fKind: ["", "any kind"], fSeen: ["", "seen or not"], fDecision: ["open", "open (incl. rule to add)"] };
+function dropdowns() {
+  for (const [id, key, options] of DROPDOWNS) {
+    const sel = $(id), current = sel.value;
+    const all = [NEUTRAL[id]].concat(options());
+    const count = (v) => filtered(state.status, { [key]: v }).length;
+    const [first, ...rest0] = all.map(([v, label]) => [v, label, count(v)]);
+    // fewest to most, the empty options (0) last (the kinds keep their grouping instead)
+    const rest = id === "fKind" ? rest0 : rest0.sort((a, b) => (a[2] === 0) - (b[2] === 0) || a[2] - b[2]);
+    sel.innerHTML = [first, ...rest].map(([v, label, n]) => `<option value="${v}">${label} (${n})</option>`).join("");
+    sel.value = current;
+  }
+}
+function chips() {
+  const open = (s) => EFFECTS.filter((e) => e.status === s && (!decisionOf(e) || (s === "covered" && decisionOf(e) === "rule-added"))).length;
+  // With a filter applied, a chip shows how many of its rows match: "7/255".
+  const filtering = $("q").value.trim() || $("fRule").value || $("fKind").value || $("fSeen").value || $("fDecision").value !== "open";
+  const count = (s, total) => (filtering ? `${filtered(s).length}/${total}` : `${total}`);
+  const openCount = (s) => (s === "toadd" ? EFFECTS.filter((e) => decisionOf(e) === "add-rule").length : open(s));
+  $("statusChips").innerHTML = STATUSES.map(([s, label]) =>
+    `<button class="chip ${s === "target" ? "optional" : ""} ${state.status === s ? "on" : ""}" data-status="${s}">${label}<b>${count(s, openCount(s))}</b></button>`).join("") +
+    `<button class="chip ${state.status === "" ? "on" : ""}" data-status="">All<b>${count("", EFFECTS.length)}</b></button>` +
+    // the work list sits apart, on the right: it is what rules-audit:apply will write
+    `<button class="chip apart ${state.status === "toadd" ? "on" : ""}" data-status="toadd">Rules to add<b>${count("toadd", openCount("toadd"))}</b></button>`;
+  const done = Object.keys(decisions).length;
+  $("sub").textContent = `${EFFECTS.length} effects · ${done} decided` + (DATA.staleEntries.length ? ` · stale entries: ${DATA.staleEntries.join(", ")}` : "");
+}
+// Rule help text comes from the Help tab glossary (one source).
+const RULE_HELP = {};
+document.querySelectorAll("table tr").forEach((tr) => {
+  const [a, b] = tr.children;
+  if (!a || !b) return;
+  a.querySelectorAll("code").forEach((c) => { if (DATA.rules.includes(c.textContent) || DATA.targets.includes(c.textContent)) RULE_HELP[c.textContent] = b.textContent; });
+});
+const isTargetName = (r) => DATA.targets.includes(r);
+// The rule picker: rules first (the replay needs them), targets in their own nice-to-have group.
+function ruleOptions(selected) {
+  const opt = (r) => `<option ${r === selected ? "selected" : ""}>${r}</option>`;
+  return `<optgroup label="Rules: where cards come from or go (needed)">${DATA.rules.map(opt).join("")}</optgroup>` +
+    `<optgroup label="Targets: which Pokémon (nice to have)">${DATA.targets.map(opt).join("")}</optgroup>`;
+}
+function badges(e) {
+  // "Stage 1 - Evolves from X" -> "Stage 1"; "Special Energy" -> "Energy" + "Special"
+  const stage = (e.subtype || "").split(" - ")[0].replace(/ Energy$/, "");
+  const parts = e.kind === "Energy" ? ["Energy", stage] : [stage || e.kind];
+  const one = (t) => `<span class="badge ${esc(t.split(" ")[0])}">${esc(t === "Tool" ? "Pokémon Tool" : t)}</span>`;
+  return parts.filter(Boolean).map(one).join("");
+}
+function render() {
+  chips();
+  dropdowns();
+  const rows = filtered();
+  $("count").textContent = rows.length + " shown";
+  if (state.focus >= rows.length) state.focus = Math.max(0, rows.length - 1);
+  const html = rows.slice(0, state.shown).map((e, i) => {
+    const d = decisions[e.key] || {};
+    const dec = d.decision || "";
+    const seen = e.seenIn > 0 ? `<span class="tag seen">in ${e.seenIn} fixture(s), pass</span>` : `<span class="tag unseen">in no fixture</span>`;
+    const dr = drafts[e.key] || {};
+    const dd0 = dec === "add-rule" ? d : { ...dr };
+    const dd = { ...pick(e, dd0), note: dd0.note || "" };
+    const edit = (!nothingToDecide(e) && (dec === "add-rule" || (dec === "" && i === state.focus))) ? `
+      <div class="edit">
+        <label>Rule <select data-rule="${i}"><option></option>${ruleOptions(dd.rule || "")}</select></label>
+        ${isTargetName(dd.rule) ? "" : `<label>Target (nice to have) <select data-target="${i}"><option></option>${DATA.targets.map((r) => `<option ${r === dd.target ? "selected" : ""}>${r}</option>`).join("")}</select></label>`}
+        <p class="rulehelp">${dd.rule && RULE_HELP[dd.rule] ? "<b>" + dd.rule + ":</b> " + (isTargetName(dd.rule) ? "<i>(nice-to-have target: goes into targetEntries, the replay works without it)</i> " : "") + esc(RULE_HELP[dd.rule]) : "Pick a rule: its meaning shows here (full list in the Help tab)."}</p>
+        <textarea data-note="${i}" placeholder="note (default: the card text)">${esc(dd.note || "")}</textarea>
+        <pre class="stub">${esc(stubFor(e, dd))}</pre>
+        <button class="act" data-copy="${i}">Copy entry</button>
+      </div>` : "";
+    return `<div class="card s-${e.status} ${i === state.focus ? "focus" : ""}" data-i="${i}">
+      <div class="head">
+        <span class="name">${highlight(e.name)}</span>
+        ${e.source === "attack" || e.source === "ability" ? `<span class="move ${e.source}"><small>${e.source}</small>${highlight(e.move)}</span>` : ""}
+      </div>
+      <div class="sub">${badges(e)}<span class="meta">${e.set} ${e.number}${e.source === "none" ? " · no effects" : ""}</span></div>
+      <div class="decide">${nothingToDecide(e) ? `<span class="tag have" title="${e.status === "plain" ? "no effect text: nothing can be hidden" : e.status === "covered" ? "an entry already exists in CardKnowledge" : "the engine already handles this"}">nothing to do</span>` : [["add-rule","Add rule","add"],["handled","Handled","ok"]].map(([v, l, c]) =>
+        `<button class="act ${c} ${dec === v || false ? "on" : ""}" data-set="${i}|${v}">${l}</button>`).join("")}
+        ${dec === "rule-added" ? '<span class="tag have">rule added</span>' : ""}
+        ${dec ? `<button class="act" data-set="${i}|">clear</button>` : ""}
+        <button class="act ${shown.has(e.set + " " + e.number) ? "on" : ""}" data-pic="${i}" title="show the card picture (asks pokedata.ovh for this one card; p)">Image</button></div>
+      <div class="text">${e.text ? highlight(e.text) : '<span class="meta">(no effect text)</span>'}</div>
+      <div class="tags">
+        <span class="tag status">${e.status}</span>
+        ${e.suggested.map((r) => isTargetName(r) ? `<span class="tag suggest target pickable" data-pick="${i}|${r}" title="a target, nice to have: the replay works without it. Click to choose it.">${r} · nice to have</span>` : `<span class="tag suggest pickable" data-pick="${i}|${r}" title="suggested from the text. Click to choose it.">${r}</span>`).join("")}
+        ${e.existing.map((r) => `<span class="tag have" title="entry in CardKnowledge">has ${r}</span>`).join("")}
+        ${e.structural ? `<span class="tag have" title="${esc(e.structural)}">handled structurally</span><span class="meta">${esc(e.structural)}</span>` : ""}
+        ${seen}
+      </div>
+      ${e.log && e.log.length ? `<div class="logs"><button class="act logtoggle" data-log="${i}" title="show or hide the log lines (f)">${openLogs.has(e.key) ? "▾" : "▸"} From the log: ${e.seenIn} fixture${e.seenIn === 1 ? "" : "s"}</button>${openLogs.has(e.key) ? e.log.map((l) => `<span class="meta"><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.file)} · section ${l.section}, group ${l.group}</a></span><pre class="log">${esc(l.text)}</pre>`).join("") : ""}</div>` : ""}
+      ${edit}
+    </div>`;
+  }).join("");
+  $("list").innerHTML = html || '<div class="empty">Nothing here.</div>';
+  if (rows.length > state.shown) $("list").insertAdjacentHTML("beforeend", `<div class="empty"><button class="act" id="more">Show ${Math.min(PAGE, rows.length - state.shown)} more (${rows.length - state.shown} left)</button></div>`);
+  $("list").__rows = rows;
+  overlay();
+}
+
+// ---- events ----
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("#overlay")) { closePic(); return; }
+  const row = ev.target.closest(".card[data-i]");
+  if (row && +row.dataset.i !== state.focus) {
+    // clicking a row selects it, like the arrow keys; the selected row shows its rule picker
+    state.focus = +row.dataset.i;
+    const keep = ev.target.closest("button,[data-set],[data-pick]");
+    render();
+    if (!keep) return;
+  }
+  const t = ev.target.closest("[data-status],[data-set],[data-copy],[data-pic],[data-log],[data-pick],#more");
+  if (!t) return;
+  const rows = $("list").__rows || [];
+  if (t.dataset.status !== undefined) { state.status = t.dataset.status; state.shown = PAGE; state.focus = 0; render(); }
+  else if (t.dataset.pick !== undefined) {
+    const [i, name] = t.dataset.pick.split("|"), e = rows[+i];
+    if (!nothingToDecide(e)) {
+      const field = isTargetName(name) && !isTargetName(pick(e, decisions[e.key] || drafts[e.key] || {}).rule) ? "target" : "rule";
+      if (decisions[e.key]) { decisions[e.key][field] = name; if (field === "rule" && isTargetName(name)) delete decisions[e.key].target; save(); } else drafts[e.key] = { ...drafts[e.key], [field]: name };
+      render();
+    }
+  }
+  else if (t.dataset.set !== undefined) { const [i, v] = t.dataset.set.split("|"); decide(rows[+i], v); render(); }
+  else if (t.dataset.log !== undefined) { toggleLog(rows[+t.dataset.log]); }
+  else if (t.dataset.pic !== undefined) { togglePic(rows[+t.dataset.pic]); }
+  else if (t.dataset.copy !== undefined) { const e = rows[+t.dataset.copy]; navigator.clipboard.writeText(stubFor(e, decisions[e.key] || drafts[e.key] || {})); t.textContent = "Copied"; }
+  else if (t.id === "more") { state.shown += PAGE; render(); }
+});
+document.addEventListener("change", (ev) => {
+  const rows = $("list").__rows || [];
+  const field = ev.target.dataset.rule !== undefined ? "rule" : ev.target.dataset.target !== undefined ? "target" : "";
+  if (field) { const e = rows[+ev.target.dataset[field]]; if (decisions[e.key]) { decisions[e.key][field] = ev.target.value; if (field === "rule" && isTargetName(ev.target.value)) delete decisions[e.key].target; save(); } else drafts[e.key] = { ...drafts[e.key], [field]: ev.target.value }; render(); }
+});
+document.addEventListener("input", (ev) => {
+  const rows = $("list").__rows || [];
+  if (ev.target.dataset.note !== undefined) { const e = rows[+ev.target.dataset.note]; if (decisions[e.key]) { decisions[e.key].note = ev.target.value; save(); } else drafts[e.key] = { ...drafts[e.key], note: ev.target.value }; const cur = { ...(decisions[e.key] || drafts[e.key] || {}), note: ev.target.value }; ev.target.closest(".edit").querySelector("pre").textContent = stubFor(e, cur); }
+});
+for (const id of ["q", "fRule", "fKind", "fSeen", "fDecision"]) $(id).addEventListener("input", () => { state.shown = PAGE; state.focus = 0; render(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && picEntry) { closePic(); return; }
+  if (ev.target.matches("input,textarea,select")) { if (ev.key === "Escape") ev.target.blur(); return; }
+  if (ev.key === "?") { showTab($("help").hidden ? "help" : "audit"); return; }
+  if (!$("help").hidden) return;
+  const rows = $("list").__rows || [], e = rows[state.focus];
+  if (ev.key === "/") { ev.preventDefault(); $("q").focus(); return; }
+  if (ev.key === "p" && e) { togglePic(e); return; }
+  if (ev.key === "f" && e) { toggleLog(e); return; }
+  if ((ev.key === "r" || ev.key === "t") && e) {
+    // open the rule (r) or target (t) dropdown of the selected row (the pickers are open for rows you can decide on)
+    const sel = document.querySelector(ev.key === "r" ? ".card.focus select[data-rule]" : ".card.focus select[data-target]");
+    if (sel) { ev.preventDefault(); sel.focus(); try { sel.showPicker(); } catch { /* older browsers: focused, press Space or arrows */ } }
+    return;
+  }
+  const move = (n) => { state.focus = Math.max(0, Math.min(rows.length - 1, state.focus + n)); if (state.focus >= state.shown) state.shown += PAGE; render(); document.querySelector(".card.focus")?.scrollIntoView({ block: "center" }); };
+  if (ev.key === "ArrowDown") { ev.preventDefault(); move(1); } else if (ev.key === "ArrowUp") { ev.preventDefault(); move(-1); }
+  else if (e && !ev.metaKey && !ev.ctrlKey && !ev.altKey && { a:"add-rule", h:"handled", c:"" }[ev.key] !== undefined) { decide(e, { a:"add-rule", h:"handled", c:"" }[ev.key]); render(); document.querySelector(".card.focus")?.scrollIntoView({ block: "center" }); }
+});
+function showTab(name) {
+  const help = name === "help";
+  $("help").hidden = !help; $("list").hidden = help; $("auditControls").hidden = help;
+  $("tabHelp").classList.toggle("on", help); $("tabAudit").classList.toggle("on", !help);
+  window.scrollTo(0, 0);
+}
+$("tabAudit").addEventListener("click", () => showTab("audit"));
+$("tabHelp").addEventListener("click", () => showTab("help"));
+$("bulk").addEventListener("click", () => {
+  const rows = filtered();
+  const v = prompt(`Mark all ${rows.length} shown as (add-rule | handled | clear):`, "handled");
+  if (v === null) return;
+  const value = v.trim() === "clear" ? "" : v.trim();
+  if (value && !DECISIONS[value]) return alert("Unknown decision");
+  if (!confirm(`${value || "clear"} for ${rows.length} effects?`)) return;
+  rows.forEach((e) => decide(e, value)); render();
+});
+$("exportBtn").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(decisions, null, 2)], { type: "application/json" }));
+  a.download = "rules-audit-decisions.json"; a.click();
+});
+window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+(async () => {
+  await load();
+  $("mode").textContent = serverMode ? "saving to scripts/rules-audit-decisions.json" : "no server: saving in this browser (use Export decisions, or run with --serve)";
+  $("saveState").textContent = "loaded";
+  render();
+})();
+</script>
+</body>
+</html>

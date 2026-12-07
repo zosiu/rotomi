@@ -3,7 +3,6 @@ module Enrich exposing
     , enrichGroup
     , groupSection
     , preEvolutionsIn
-    , isDeckAttachAbilityGroup
     , normalizePairedStadiums
     , stadiumAfter
     , deckTopAfter
@@ -55,6 +54,7 @@ type alias Context =
     , attachmentCount : InstanceId -> String -> Int -- by card name
     , isSetup : Bool
     , handHas : String -> String -> Bool
+    , handHasHidden : String -> Bool -- the player's hand has cards the log never showed
     , handSize : String -> Int
     , handIdByName : String -> String -> Maybe String
     , discardHas : String -> String -> Bool
@@ -404,7 +404,7 @@ enrichGroup ctx raw =
         corrected =
             raw
                 |> normalizePairedStadiums
-                |> normalizeBothPlayersDraw ctx
+                |> normalizeBothHandsShuffle ctx
                 |> normalizeOpponentShuffle ctx
                 |> correctStadiumActivation ctx
                 |> correctDevolutionOwners
@@ -774,10 +774,10 @@ choicePointsOf ctx guessed group post lineStates =
             soleHoldersOf ctx group
 
         newestCopy =
-            has CardKnowledge.AttachesToNewestCopy group
+            hasTarget CardKnowledge.NewestCopy group
 
         onePokemon =
-            has CardKnowledge.AttachesToOnePokemon group
+            hasTarget CardKnowledge.OnePokemon group
 
         -- "X took 110 damage" / "put 4 damage counters on X" lines as many as there
         -- are copies of X in play, all for the same amount: every copy is hit exactly once, so which line is
@@ -912,10 +912,10 @@ choicePointsOf ctx guessed group post lineStates =
 Bench); otherwise anywhere. -}
 countersWhereOf : ActionGroup -> Where
 countersWhereOf group =
-    if has CardKnowledge.CountersOnActive group then
+    if hasTarget CardKnowledge.CountersOnActive group then
         ActiveOnly
 
-    else if has CardKnowledge.CountersOnBench group then
+    else if hasTarget CardKnowledge.CountersOnBench group then
         BenchOnly
 
     else
@@ -1347,10 +1347,13 @@ gatherLatePrizeCards groups =
 absorb : ActionGroup -> ActionGroup -> Maybe ActionGroup
 absorb prev g =
     case ( prev.action, g.action ) of
-        -- The extra hit of an attack that also damages a Benched Pokémon is logged
-        -- as a line of its own right after the attack.
-        ( UsedAttack _, TookDamage _ ) ->
-            if has CardKnowledge.ExtraDamageToBench prev then
+        -- The extra hit of an attack that also damages another Pokémon of the opponent
+        -- (Shadow Bullet, Cruel Arrow, Night Joker) is logged as a line of its own right
+        -- after the attack. The defender's own damage and weakness are on the attack line
+        -- itself, so a separate "took N damage" on the opponent's side is that extra hit.
+        -- (Recoil is on the attacker's own side, and Poison and Burn come at the checkup.)
+        ( UsedAttack { attacker }, TookDamage { pokemon } ) ->
+            if pokemon.player /= attacker.player then
                 Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
 
             else
@@ -1409,6 +1412,11 @@ asDetailWithBullets g =
 -- only ask it which rules apply to a group.
 
 
+hasTarget : CardKnowledge.Target -> ActionGroup -> Bool
+hasTarget target group =
+    List.member target (CardKnowledge.targetsOf group)
+
+
 has : CardKnowledge.Rule -> ActionGroup -> Bool
 has rule group =
     List.member rule (CardKnowledge.rulesOf group)
@@ -1420,35 +1428,23 @@ isDiscardShuffleGroup =
     has CardKnowledge.ShufflesFromDiscard
 
 
-{-| Attached energy comes from the deck rather than the hand. -}
-isDeckAttachAbilityGroup : ActionGroup -> Bool
-isDeckAttachAbilityGroup =
-    has CardKnowledge.AttachesFromDeck
-
-
 {-| Cards moved to the hand come off the board (a Pokémon and its attachments). -}
 isBoardReturnGroup : ActionGroup -> Bool
 isBoardReturnGroup =
     has CardKnowledge.ReturnsFromBoardToHand
 
 
-{-| Evolutions come from the deck rather than the hand. -}
-isDeckEvolveGroup : ActionGroup -> Bool
-isDeckEvolveGroup =
-    has CardKnowledge.EvolvesFromDeck
-
-
 {-| Attached energy is moved from another of the player's Pokémon. -}
 isBoardAttachGroup : ActionGroup -> Bool
 isBoardAttachGroup group =
-    has CardKnowledge.AttachesFromBoard group || has CardKnowledge.AttachesFromActive group
+    has CardKnowledge.AttachesFromBoard group
 
 
 {-| ...and specifically from the Active Pokémon (the attacker a Handheld Fan
 reacts to). -}
 isActiveAttachGroup : ActionGroup -> Bool
 isActiveAttachGroup =
-    has CardKnowledge.AttachesFromActive
+    hasTarget CardKnowledge.FromActive
 
 
 {-| The cards discarded come off the deck, not the hand. -}
@@ -1601,15 +1597,13 @@ type alias Flags =
     , discardAttach : Bool
     , opponentDiscard : Maybe String
     , deckDiscard : Bool
-    , handDiscard : Bool
     , benchShuffle : Bool
     , boardAttach : Bool
     , activeAttach : Bool
     , line : Int
     , attachSources : Dict Int InstanceId
-    , deckEvolve : Bool
     , boardReturn : Bool
-    , deckAttachPlayers : List String
+    , deckShufflePlayers : List String
     , isStadium : Bool
     , fromPrizes : Bool
     , abilityCardId : Maybe String
@@ -1623,33 +1617,23 @@ movesForGroup ctx group =
         ability =
             isPokemonAbilityGroup group
 
-        -- Attached items come from the deck when the group is a named
-        -- deck-attach ability, or (structurally) contains a ShuffledDeck detail
-        -- (a deck-search trainer).
-        deckAttachPlayers =
-            if isDeckAttachAbilityGroup group then
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                Attached { player } ->
-                                    Just player
+        -- Attached items and evolution cards come from the deck when the group shuffles the deck (a search effect:
+        -- Joltik, Crispin) or "their cards" (the revealed cards put back or on the bottom: Ruler's
+        -- Roar, Metal Maker). No card list is needed: the log's own shuffle line says it.
+        deckShufflePlayers =
+            group.details
+                |> List.filterMap
+                    (\d ->
+                        case d.action of
+                            ShuffledDeck { player } ->
+                                Just player
 
-                                _ ->
-                                    Nothing
-                        )
+                            ShuffledCards { player } ->
+                                Just player
 
-            else
-                group.details
-                    |> List.filterMap
-                        (\d ->
-                            case d.action of
-                                ShuffledDeck { player } ->
-                                    Just player
-
-                                _ ->
-                                    Nothing
-                        )
+                            _ ->
+                                Nothing
+                    )
 
         flags =
             { ability = ability
@@ -1659,10 +1643,8 @@ movesForGroup ctx group =
             , activeAttach = isActiveAttachGroup group
             , line = 0
             , attachSources = attachSourcesOf ctx group
-            , deckEvolve = isDeckEvolveGroup group
             , boardReturn = isBoardReturnGroup group
             , deckDiscard = isDeckDiscardGroup group
-            , handDiscard = has CardKnowledge.DiscardsFromHand group
             , benchShuffle = has CardKnowledge.ShufflesOpponentBench group
             , opponentDiscard =
                 if isOpponentHandDiscardGroup group then
@@ -1670,7 +1652,7 @@ movesForGroup ctx group =
 
                 else
                     Nothing
-            , deckAttachPlayers = deckAttachPlayers
+            , deckShufflePlayers = deckShufflePlayers
             , isStadium =
                 case group.action of
                     PlayedStadium _ ->
@@ -2104,7 +2086,7 @@ actionMovesBase ctx flags isTop bullets action =
             else if not isTop && flags.discardAttach then
                 [ mkMove player [ item ] 1 ZDiscard (positionZone position) True ]
 
-            else if not isTop && List.member player flags.deckAttachPlayers then
+            else if not isTop && List.member player flags.deckShufflePlayers then
                 [ mkMove player [ item ] 1 ZDeck (positionZone position) True ]
 
             else
@@ -2113,7 +2095,7 @@ actionMovesBase ctx flags isTop bullets action =
         -- The evolved Pokémon comes from the hand; the card it evolved from goes
         -- underneath it, still in play but buried.
         Evolved { player, from, to, position } ->
-            [ if not isTop && flags.deckEvolve then
+            [ if not isTop && List.member player flags.deckShufflePlayers then
                 mkMove player [ to ] 1 ZDeck (positionZone position) True
 
               else
@@ -2149,10 +2131,6 @@ actionMovesBase ctx flags isTop bullets action =
                 -- Discarded off the top of the deck (Seek Inspiration).
                 [ mkMove player [ card ] 1 ZDeck ZDiscard False ]
 
-            else if flags.handDiscard then
-                -- A cost paid from the hand (Earthen Vessel).
-                [ mkMove player [ card ] 1 ZHand ZDiscard False ]
-
             else if flags.isStadium || ctx.stadiumName == Just card.name then
                 -- A displaced stadium, or the Stadium in play being discarded by an
                 -- effect: it leaves the stadium zone, not the hand.
@@ -2166,8 +2144,15 @@ actionMovesBase ctx flags isTop bullets action =
             else if ctx.handHas player card.id then
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
+            else if ctx.handHasHidden player then
+                -- A card of a hand we cannot see (an opponent's draws, a card of another
+                -- printing): it may be one of the hidden cards. A discard is far more often
+                -- from the hand than off the deck, and the deck-discarding cards are
+                -- flagged (DiscardsFromDeck), so assume the hand.
+                [ mkMove player [ card ] 1 ZHand ZDiscard False ]
+
             else
-                -- Not in the (tracked) hand, so it came off the deck.
+                -- The whole hand is known and the card is not in it, so it came off the deck.
                 [ mkMove player [ card ] 1 ZDeck ZDiscard True ]
 
         ShuffledInto { player, card, count } ->
@@ -2395,7 +2380,7 @@ resolveWith ctx post group =
             ctx.instances
 
         topEnv =
-            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group, newestCopy = has CardKnowledge.AttachesToNewestCopy group, onePokemon = has CardKnowledge.AttachesToOnePokemon group }
+            { pre = pre, post = post, now = pre, holds = \iid cardId -> ctx.attachmentCount iid cardId > 0, players = ctx.players, knockedOut = Nothing, retreated = Nothing, defenderOwner = defenderOwnerOf group.action, listed = listedInGroup group, lineListed = [], attached = ctx.attachedCards, damageOf = ctx.damageOf, countersAt = countersWhereOf group, line = 0, soleHolders = soleHoldersOf ctx group, newestCopy = hasTarget CardKnowledge.NewestCopy group, onePokemon = hasTarget CardKnowledge.OnePokemon group }
 
         topAction =
             resolveAction topEnv True 0 group.action
@@ -3617,11 +3602,25 @@ correctDevolutionOwners group =
     { group | details = List.foldl step ( Dict.empty, [] ) group.details |> Tuple.second }
 
 
+{-| Both players shuffle their hands away and draw again (Iono): the log has a
+"shuffled their hand" line for each player, but credits the draws to one of them.
+A draw that shows its cards is the recorder's; one that doesn't is the opponent's. -}
+isBothHandsShuffleGroup : ActionGroup -> Bool
+isBothHandsShuffleGroup group =
+    let
+        shufflers =
+            group.details
+                |> List.filter (\d -> String.endsWith " shuffled their hand." d.raw)
+                |> List.map (\d -> String.replace " shuffled their hand." "" d.raw)
+    in
+    List.length (List.foldl (\p acc -> if List.member p acc then acc else p :: acc) [] shufflers) >= 2
+
+
 {-| Iono: both players draw, but the log credits the draws to one player. A draw
 that shows its cards is the recorder's; one that doesn't is the opponent's. -}
-normalizeBothPlayersDraw : Context -> Action.ActionGroup -> Action.ActionGroup
-normalizeBothPlayersDraw ctx group =
-    if not (has CardKnowledge.BothPlayersDraw group) then
+normalizeBothHandsShuffle : Context -> Action.ActionGroup -> Action.ActionGroup
+normalizeBothHandsShuffle ctx group =
+    if not (isBothHandsShuffleGroup group) then
         group
 
     else
@@ -3999,21 +3998,7 @@ correctGroupPlayers ctx group =
                 Action.ShuffledCards { player } ->
                     let
                         correctPlayer =
-                            case groupAttachPlayer of
-                                Just ap ->
-                                    Just ap
-
-                                Nothing ->
-                                    if isDeckAttachAbilityGroup group then
-                                        case group.action of
-                                            Action.UsedAttack { attacker } ->
-                                                Just attacker.player
-
-                                            _ ->
-                                                Nothing
-
-                                    else
-                                        Nothing
+                            groupAttachPlayer
                     in
                     case correctPlayer of
                         Just ap ->

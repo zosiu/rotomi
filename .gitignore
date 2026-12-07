@@ -7,6 +7,7 @@ dist/
 scripts/validate-fixtures-elm.js
 scripts/card-count-check-elm.js
 scripts/fetch-fixture-elm.js
+scripts/rules-audit-elm.js
 mcp/state-export-elm.js
 
 # MCP server output (rendered pictures)
@@ -30,3 +31,9 @@ replay_fixtures/
 
 # Throwaway scripts (run from the repo root)
 scratch/
+
+# Rules audit triage: working state, the results live in CardKnowledge.elm
+scripts/rules-audit-decisions.json
+
+# Card list saved once for scripts/rules-audit.js (refresh after a rotation)
+card_data/

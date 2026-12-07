@@ -42,12 +42,12 @@ pre-evolution under a Pokémon), stadium, unknown.
 | "drew N cards" | deck → hand (cards named only for the recorder) | – |
 | "played <trainer>" | hand → discard | the trainer is the Stadium in play being *used* (id-less line) → no move |
 | "played <Pokémon>" | hand → bench/active | setup: first Active play also takes 6 prizes from the deck |
-| "attached <energy/tool>" | hand → Pokémon | `AttachesFromDeck` / `FromDiscard` / `FromBoard` / `FromActive` (card knowledge); structurally from the deck when the group shuffles the deck |
-| "evolved A to B" | B from hand, A buried under it | `EvolvesFromDeck` → B from the deck |
-| "discarded <card>" (named) | checked in this order: **top line** → hand; `DiscardsFromDeck` → deck; `DiscardsFromHand` → hand; the card is the Stadium in play (or the group is a stadium play) → stadium → discard; the card is the known **top of the deck** → deck; the card is in the tracked hand → hand; otherwise → **deck, flagged inferred** | – (the order above *is* the override chain) |
+| "attached <energy/tool>" | hand → Pokémon | `AttachesFromDiscard` / `AttachesFromBoard` (card knowledge). **From the deck, structurally, when the same player's group also logs "shuffled their deck" or "shuffled their cards"**: a search or look-at-the-top effect ends with that shuffle, so no card entry is needed (Joltik *Jolting Charge*, Crispin, Metang *Metal Maker*, Mega Rayquaza ex *Ruler's Roar*). Whatever the source: Trainer, attack or Ability. Not claimed: an attach with no shuffle in the group |
+| "evolved A to B" | B from hand, A buried under it | **B from the deck, structurally, when the same player's group also logs "shuffled their deck"** (a search ends with it: Grand Tree, Technical Machine: Evolution) |
+| "discarded <card>" (named) | checked in this order: **top line** → hand; `DiscardsFromDeck` → deck; the card is the Stadium in play (or the group is a stadium play) → stadium → discard; the card is the known **top of the deck** → deck; the card is in the tracked hand → hand; the player's hand has **cards the log never showed** (an opponent's hand, an unseen draw, a mulligan) → **hand**; otherwise (the whole hand is known and the card is not in it) → **deck, flagged inferred** | – (the order above *is* the override chain). A discard is far more often from the hand than off the deck, so the hand is the default and the cards that discard from the deck are the flagged exceptions |
 | "discarded N cards" | hand → discard | `DiscardsFromDeck`; `DiscardsFromOpponentHand` |
 | "shuffled N cards into deck" | hand → deck | checked in this order: `ShufflesOpponentBench` (detail line) → the opponent's benched Pokémon plus everything attached/under them; Pokémon **ability** group (a benched Pokémon shuffling itself, plus its buried pre-evolutions) → board → deck; `ShufflesFromDiscard` → discard → deck; cards the player doesn't hold but has **attached** to a Pokémon → off that Pokémon → deck; otherwise hand → deck |
-| "moved X to hand" | discard → hand when the card is in the discard, else a Pokémon bounced off the board | `ReturnsFromBoardToHand`: the Pokémon **and its attached cards** come off the board |
+| "moved X to hand" | discard → hand when the card is in the discard, else a Pokémon bounced off the board | `ReturnsFromBoardToHand`: the Pokémon **and its attached cards** (or just attached Energy, Wally's Compassion) come off the board |
 | "moved X to the discard pile" (named) | read as a discard (see above) | – |
 | "took N Prize cards" + "A card was added to hand" | prizes → hand | late/early lines regrouped, see §4 |
 | Stadium play | hand → stadium | Legendary Stadium halves, §6 |
@@ -83,8 +83,11 @@ The log sometimes credits lines to the wrong player. Rules, applied before moves
   *single* draw or shuffle is trusted as logged (e.g. Energy Recycler, Dudunsparce).
 - **Devolve owners** (`correctDevolutionOwners`: the owner is taken from the Pokémon the card devolved from) and **turn-header players** ("[playerName]'s Turn" with an
   unfilled template: taken from who acts first, else alternating).
-- **Iono (`BothPlayersDraw`)**: every line is credited to one player. A draw that
-  *shows its cards* is the recorder's; one that doesn't is the opponent's.
+- **Iono-style "each player shuffles their hand"** (Iono, Judge, Unfair Stamp,
+  Team Rocket's Archer): both players' shuffles and draws are credited to the card
+  player. Recognised structurally from the log (two "shuffled their hand" lines in
+  one group, `Enrich.isBothHandsShuffleGroup`), then fixed by the rule above: a draw
+  that *shows its cards* is the recorder's; one that doesn't is the opponent's.
 - **Angelite (`ShufflesOpponentBench`)**: "shuffled 2 cards into their deck" is
   credited to the attacker but the cards are the *opponent's*.
 - **Legendary Stadium halves**, §6.
@@ -98,8 +101,13 @@ Done in `Enrich.groupSection`, so group numbers agree everywhere:
   after other events (e.g. a knock-out): they are gathered into the prize group
   until the count is met
 - a knock-out is followed by top-level discard lines for its attached/underneath cards
-- an attack that also hits a Benched Pokémon (`ExtraDamageToBench`) is followed
-  by a separate "took N damage" line
+- an attack that also hits another of the opponent's Pokémon (Shadow Bullet, Cruel
+  Arrow, Night Joker) is followed by a separate top-level "took N damage" line on
+  the *opponent's* side: it joins the attack's group (`Enrich.absorb`), whichever
+  card it is. The defender's own damage and weakness are on the attack line, and
+  recoil is on the attacker's side, so neither is mistaken for it. A saved choice
+  for such a line is keyed by its new position (`section.group.line.role`), inside
+  the attack's group
 - the two halves of a Legendary Stadium (§6)
 
 ## 5. Which Pokémon? (same-name targets)
@@ -119,7 +127,7 @@ Which lines are examined (`roleInfos`), and the board they look at:
 | "took N damage" | anywhere, but **bench only** when it follows an attack whose defender is that player (the defender's own damage is already in the attack line) | after the group |
 | poison checkup damage | the Active copy | after the group |
 | heal | anywhere | after the group |
-| placed damage counters | anywhere, **Active only** (`CountersOnActive`) or **bench only** (`CountersOnBench`) | after the group |
+| placed damage counters | anywhere, **Active only** (target `CountersOnActive`) or **bench only** (target `CountersOnBench`) | after the group |
 | moved damage counters | source must carry ≥ count×10 damage; the destination can't be the same Pokémon | after the group |
 | switch / promote to Active | bench copies | at that line |
 | "X was discarded from Pokémon" | copies that hold that card | at that line |
@@ -146,10 +154,12 @@ Decisions:
   Cyclone…) is a separate choice (`attachSourceChoices`) asked before where it
   went; the receiving Pokémon can't be the only holder of that energy.
 
-Card-specific overrides that remove the question: `AttachesToNewestCopy` (Ruler's
-Roar → the copy played last), `AttachesToOnePokemon` (Delightful Kiss: only the
-first attach is asked; later ones follow it, also when you decided the first),
-`CountersOnActive` / `CountersOnBench`.
+Card-specific overrides that remove the question, from `CardKnowledge.targetEntries`
+(*targets*: a separate table and type from the rules in §7): `NewestCopy` (Ruler's
+Roar → the copy played last), `OnePokemon` (Delightful Kiss: only the first attach
+is asked; later ones follow it, also when you decided the first), `CountersOnActive`
+/ `CountersOnBench` (where placed damage counters can land). These only spare the
+user a question: without them the replay still works, it just asks.
 
 Matching rules: Pokémon are matched by **id** (to tell copies apart); energies,
 tools and trainers are matched by **name**.
@@ -168,35 +178,45 @@ either half opens both in the overlay. The paired names are in
 ## 7. Card knowledge table (`CardKnowledge.entries`)
 
 One entry per card (name, how the log shows it, one rule, a note quoting the
-card). Rules and who has them:
+card). The entries themselves are the list of which cards have which rule: read
+`CardKnowledge.entries` (alphabetical), not this document, so the two cannot drift
+apart. The rules and what they mean (also documented on the `Rule` type):
 
-| Rule | Meaning | Cards |
-|---|---|---|
-| `AttachesFromDeck` | attached energy comes from the deck | Metang *Metal Maker*, Mega Rayquaza ex *Ruler's Roar*, Smoochum *Delightful Kiss* |
-| `AttachesFromDiscard` | … from the discard pile | Gardevoir ex *Psychic Embrace*, Mega Lucario ex *Aura Jab*, N's PP Up, Team Rocket's Spidops *Charging Up*, Wondrous Patch, Boomerang Energy |
-| `AttachesFromBoard` | … moved from another Pokémon | Energy Switch, Iron Leaves ex *Rapid Vernier* |
-| `AttachesFromActive` | … moved off the Active attacker | Handheld Fan, Iron Thorns ex *Volt Cyclone* |
-| `AttachesToNewestCopy` | goes to the last copy played | Mega Rayquaza ex *Ruler's Roar* |
-| `AttachesToOnePokemon` | all attaches go to one Pokémon | Smoochum *Delightful Kiss* |
-| `EvolvesFromDeck` | evolution cards come from the deck | Grand Tree, Technical Machine: Evolution |
-| `ShufflesFromDiscard` | shuffled cards come from the discard | Energy Recycler, Sacred Ash, Super Rod |
-| `ReturnsFromBoardToHand` | Pokémon + attachments leave the board | Scoop Up Cyclone, Penny, Meowth ex *Tuck Tail* |
-| `DiscardsFromDeck` | discards come off the deck | Explorer's Guidance, Slowking *Seek Inspiration* |
-| `DiscardsFromHand` | the discard is a cost paid from the hand | Earthen Vessel |
-| `DiscardsFromOpponentHand` | discards are the opponent's hand | Xerosic's Machinations |
-| `CountersOnActive` / `CountersOnBench` | where placed damage counters go | Alakazam *Powerful Hand* / Dragapult ex *Phantom Dive* |
-| `ExtraDamageToBench` | trailing "took N damage" is a bench hit | Marnie's Grimmsnarl ex *Shadow Bullet* |
-| `BothPlayersDraw` | every Iono line is credited to one player | Iono |
-| `ShufflesOpponentBench` | opponent's bench Pokémon + everything under/on them go to their deck | Sylveon ex *Angelite* |
+| Rule | Meaning |
+|---|---|
+| `AttachesFromDiscard` | … from the discard pile |
+| `AttachesFromBoard` | … moved from another Pokémon |
+| `ShufflesFromDiscard` | shuffled cards come from the discard |
+| `ReturnsFromBoardToHand` | Pokémon + attachments, or just attached Energy, leave the board |
+| `DiscardsFromDeck` | discards come off the deck |
+| `DiscardsFromOpponentHand` | discards are the opponent's hand |
+| `ShufflesOpponentBench` | opponent's bench Pokémon + everything under/on them go to their deck |
+
+**Rules are the priority: without one the replay gets a card's source or destination
+wrong.** Targets are a different, nice-to-have kind of knowledge with their own type and
+table (`Target` in `CardKnowledge.targetEntries`): `NewestCopy` (goes to the last
+copy played), `OnePokemon` (all attaches go to one Pokémon), `FromActive` (the moved
+Energy leaves the Active attacker; goes with `AttachesFromBoard`), `CountersOnActive` /
+`CountersOnBench` (where placed damage counters land). They say *which Pokémon* an
+effect lands on, not where cards come from, and are a convenience: without them the
+replay still works and just asks the user which copy was meant. The audit lists them
+after the rules (the "Targets (nice to have)" category, and a separate group in the rule
+picker), and `rules-audit:apply` writes them into `targetEntries`. `NewestCopy` and
+`OnePokemon` are never suggested from text: add those by hand.
+
+Not in the table, because the engine reads them from the log itself: attaching
+from the deck and evolving from the deck (see §2: the group's own shuffle line), discarding from the hand
+(the default, §2), "each player shuffles their hand" (§3), shuffling your own hand into your deck (the default of "shuffled N cards into their deck", §2), "moved to hand" from
+the discard pile, and an Ability that shuffles its own Pokémon away. `npm run
+rules-audit:page` lists the Standard cards whose text suggests an entry is still
+missing, and says which of these structural readings it counts on.
 
 How an entry is found: each entry's `appearsAs` is matched against a group's
 **top line** only: `PlayedTrainer name`; `UsedMove {pokemon, move}` (both must
 match, since different Pokémon share move names); `UsedMoveByAny move` (a move
 granted by a Tool, e.g. "Evolution"); `Activated name` ("X was activated"). One
-card can have several entries when it needs two rules (Mega Rayquaza ex,
-Smoochum). Every rule in the table is read in `Enrich`; `AttachesFromBoard` means
-the energy leaves another Pokémon holding it, `AttachesFromActive` that it leaves
-the Active attacker.
+card can have several entries: a Pokémon whose two moves both need a rule (Landorus, Lycanroc), or an effect that needs a rule and a target (two tables). Every rule in the table is read in `Enrich`; `AttachesFromBoard` means
+the energy leaves another Pokémon holding it (with the `FromActive` target: the Active attacker).
 
 To support a new card: add an `Entry` (never guess the card text — quote it),
 reuse a rule if one fits, otherwise add a rule and handle it in `Enrich`

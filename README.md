@@ -86,6 +86,32 @@ Example output on failure:
   Visual: http://localhost:8000/?replay_url=http%3A%2F%2F...&section=4&group=3
 ```
 
+## Rules audit (which cards need a `CardKnowledge` entry)
+
+The replay log hides where a card came from when an effect takes it from the discard pile, the deck or another Pokémon (Eelektrik's Dynamotor, Brilliant Blender, Solar Transfer...). Those effects need an entry in `src/CardKnowledge.elm`. The audit reads the text of every Standard card and flags the ones that probably need one, before a replay breaks.
+
+```sh
+npm run rules-audit:page     # interactive page at http://localhost:8765 (recommended)
+npm run rules-audit          # text report (also saved to scratch/rules-audit.md)
+```
+
+The card list (all Standard cards, unique by text, from limitlesstcg.com) is fetched once and saved in `card_data/limitless-standard.json` (gitignored). Later runs reuse it. Standard rotates once a year: after a rotation, run `npm run rules-audit -- --refresh`. The tool prints the file's age and hints when it is older than about 11 months.
+
+**The page** has a **Help** tab (press `?`) that explains the statuses, the buttons, the suggested rules and a way to work through the list. It lists every effect with its status: Candidates (the text looks like it needs a rule, no entry yet), Unclassified (moves cards, no rule matched), Handled structurally (no entry needed: the engine reads the log's own lines for it, e.g. "from your discard pile into your hand"), Covered (an entry exists: once a rule is added it counts as verified, whatever the text suggests), Plain. Each row shows the rule suggested from the text, whether a fixture contains the move, and buttons:
+
+- **Add rule**: a rule picker, a note and a ready-to-paste `CardKnowledge` entry. Marked rows collect in the **Rules to add** category, which is what `rules-audit:apply` writes.
+- **Handled**: no entry needed; the card drops out of later runs.
+- **Image**: the card picture. This asks pokedata.ovh for that one card on click (nothing is loaded otherwise, and a card is asked for once: the answer is cached on disk). It needs `npm run mcp:build` once (the Elm card reader).
+- Keys: `↑`/`↓` move, `a` add a rule, `h` handled, `c` clear, `p` picture, `f` fixture log, `r` open the rule dropdown, `/` search.
+
+**Applying the rules:** stop the page server, then `npm run rules-audit:apply` (`-- --dry-run` previews). It writes every card marked *Add rule* (with a rule picked) into `src/CardKnowledge.elm`, alphabetically by name, checks that the file compiles (restoring it if not) and marks those cards `rule-added`; the next run shows them as Covered. Review the diff and run `npm run card-count-check` on a replay that uses the card.
+
+Decisions save to `scripts/rules-audit-decisions.json` (local working state, gitignored: the lasting result of a decision is the entry in `CardKnowledge.elm`). Without the server, `npm run rules-audit -- --html` writes `scratch/rules-audit.html`; decisions then stay in the browser, so use its Export button. The pictures need the server.
+
+Fixtures (`replay_fixtures/`) are read by Elm once per file and kept in `card_data/fixture-positions.json` (by content hash), so a start only reads new or changed fixtures. Hand-made test replays (`dummy_*`, `cond_*`, `test_*`) are skipped: only real games count. After changing the replay parser, run `npm run rules-audit -- --force` to re-read all of them. Rows for cards that appear in a fixture show the log lines (collapsed; click the heading or press `f`), linked to that moment in the viewer (dev server on port 8000).
+
+Options: `--only unverified|stale|unclassified|plain` (`plain` = nothing to add), `--category <Rule>`, `--offset N --limit N` for batches. Suggestions come from phrases in the card text (`src/RuleAudit.elm`), so they are hints to check against the card, never automatic edits.
+
 ## Fetching fixtures
 
 To save a TrainingCourt replay as a fixture file:

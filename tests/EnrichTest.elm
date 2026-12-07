@@ -22,6 +22,7 @@ ctx { isSetup, hand, discard, handSize } =
     , handHas = \_ cardId -> List.member cardId hand
     , handSize = \_ -> handSize
     , handIdByName = \_ _ -> Nothing
+    , handHasHidden = \_ -> False
     , stadiumName = Nothing
     , deckTop = \_ -> Nothing
     , groupChoices = Dict.empty
@@ -266,6 +267,32 @@ suite =
                         |> List.drop 1
                         |> List.map (\m -> ( m.from, m.to, m.inferred ))
                         |> Expect.equal [ ( ZDeck, ZDiscard, True ) ]
+            , test "a discarded card that is not in the hand but the hand has hidden cards comes from the hand" <|
+                \_ ->
+                    let
+                        hiddenHand =
+                            { quiet | handHasHidden = \_ -> True }
+                    in
+                    movesOf hiddenHand
+                        [ TopLine "A played (bbb_1) Blowtorch."
+                        , DetailLine "A discarded (aaa_1) Basic Fire Energy."
+                        ]
+                        |> List.drop 1
+                        |> List.map (\m -> ( m.from, m.to, m.inferred ))
+                        |> Expect.equal [ ( ZHand, ZDiscard, False ) ]
+            , test "a discard off the top of the deck stays a deck discard even with hidden cards in hand" <|
+                \_ ->
+                    let
+                        hiddenHand =
+                            { quiet | handHasHidden = \_ -> True, deckTop = \_ -> Just "aaa_1" }
+                    in
+                    movesOf hiddenHand
+                        [ TopLine "A played (bbb_1) Seek Inspiration."
+                        , DetailLine "A discarded (aaa_1) Foo."
+                        ]
+                        |> List.drop 1
+                        |> List.map (\m -> ( m.from, m.to ))
+                        |> Expect.equal [ ( ZDeck, ZDiscard ) ]
             , test "a displaced stadium leaves the stadium zone, not the hand or deck" <|
                 \_ ->
                     movesOf quiet
@@ -327,6 +354,7 @@ suite =
                     movesOf quiet
                         [ TopLine "A's (sv5_114) Metang used Metal Maker."
                         , DetailLine "A attached (mee_8) Basic Metal Energy to (aaa_1) Foo on the Bench."
+                        , DetailLine "A shuffled their cards."
                         ]
                         |> shape
                         |> Expect.equal [ ( ZDeck, ZBench, 1 ) ]
@@ -371,7 +399,9 @@ suite =
                     movesOf { quiet | stadiumName = Just "Grand Tree" }
                         [ TopLine "A played Grand Tree."
                         , DetailLine "A evolved (aaa_1) Foo to (aaa_2) Foo Two on the Bench."
+                        , DetailLine "A shuffled their deck."
                         ]
+                        |> List.take 2
                         |> List.map (\m -> ( m.from, m.to ))
                         |> Expect.equal [ ( ZDeck, ZBench ), ( ZBench, ZBuried ) ]
             , test "Charging Up attaches energy from the discard pile" <|
@@ -1161,7 +1191,7 @@ suite =
                         |> Maybe.map (\g -> ( devolved g, g.choicePoints ))
                         |> Expect.equal (Just ( [ ( "Morgrem", Just 1 ), ( "Imp", Just 0 ) ], [] ))
             ]
-        , describe "an attack that also hits the Bench (Shadow Bullet)"
+        , describe "an attack that also hits another of the opponent's Pokémon (Shadow Bullet)"
             [ test "the 'took damage' line after it joins the attack, and lands on the benched copy" <|
                 \_ ->
                     let
@@ -1176,12 +1206,23 @@ suite =
                         |> Maybe.map (\g -> ( List.length g.details, List.map (\t -> ( t.line, t.instance )) g.targets, g.choicePoints ))
                         |> Maybe.map (\( n, tg, cp ) -> ( n, ( tg, cp ) ))
                         |> Expect.equal (Just ( 1, ( [ ( 0, 1 ), ( 1, 0 ) ], [] ) ))
-            , test "an attack not known to hit the Bench keeps its damage line apart" <|
+            , test "any attack's separate 'took damage' line on the opponent's side joins it (Cruel Arrow)" <|
+                \_ ->
+                    (two
+                        ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
+                           , TopLine "B's (bbb_1) Bar used Cruel Arrow on A's (aaa_1) Foo for 10 damage."
+                           , TopLine "A's (aaa_1) Foo took 30 damage."
+                           ]
+                    )
+                        |> lastGroup
+                        |> Maybe.map (\g -> List.length g.details)
+                        |> Expect.equal (Just 1)
+            , test "damage the attacker takes itself (recoil) keeps its line apart" <|
                 \_ ->
                     (two
                         ++ [ TopLine "B played (bbb_1) Bar to the Active Spot."
                            , TopLine "B's (bbb_1) Bar used Tackle on A's (aaa_1) Foo for 10 damage."
-                           , TopLine "A's (aaa_1) Foo took 30 damage."
+                           , TopLine "B's (bbb_1) Bar took 30 damage."
                            ]
                     )
                         |> lastGroup
@@ -1383,10 +1424,10 @@ suite =
                         |> shape
                         |> Expect.equal [ ( ZDeck, ZDiscard, 1 ) ]
             ]
-        , describe "Earthen Vessel"
-            [ test "the card it discards is paid from the hand, even when the hand is hidden" <|
+        , describe "a discard cost from a hand the log hides (Earthen Vessel, no CardKnowledge entry needed)"
+            [ test "the card it discards is paid from the hand" <|
                 \_ ->
-                    movesOf quiet
+                    movesOf { quiet | handHasHidden = \_ -> True }
                         [ TopLine "A played (sv8-5_106) Earthen Vessel."
                         , DetailLine "A discarded (sve_5) Basic Psychic Energy."
                         ]

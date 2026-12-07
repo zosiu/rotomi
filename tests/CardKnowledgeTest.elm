@@ -14,13 +14,16 @@ group action =
 suite : Test
 suite =
     describe "CardKnowledge"
-        [ test "every card appears in the table once" <|
+        [ test "every effect appears in the table once (a Pokémon with two moves has two entries)" <|
             \_ ->
                 let
-                    names =
-                        List.map .name CardKnowledge.entries
+                    sameEffect a b =
+                        a.name == b.name && a.appearsAs == b.appearsAs
                 in
-                List.length names |> Expect.equal (List.length (List.sort names |> dedupe))
+                CardKnowledge.entries
+                    |> List.filter (\e -> List.length (List.filter (sameEffect e) CardKnowledge.entries) > 1)
+                    |> List.map .name
+                    |> Expect.equal []
         , test "entries are kept alphabetical so they are easy to review" <|
             \_ ->
                 let
@@ -43,14 +46,44 @@ suite =
             \_ ->
                 group
                     (Action.UsedAttack
-                        { attacker = { player = "A", card = { id = "sv5_114", name = "Metang" }, instance = Nothing }
-                        , move = "Metal Maker"
+                        { attacker = { player = "A", card = { id = "x", name = "Sylveon ex" }, instance = Nothing }
+                        , move = "Angelite"
                         , target = Nothing
                         , modifier = Nothing
                         }
                     )
                     |> CardKnowledge.rulesOf
-                    |> Expect.equal [ AttachesFromDeck ]
+                    |> Expect.equal [ ShufflesOpponentBench ]
+        , test "an attach target is read from its own table, not from the rules" <|
+            \_ ->
+                let
+                    smoochum =
+                        group
+                            (Action.UsedAttack
+                                { attacker = { player = "A", card = { id = "x", name = "Smoochum" }, instance = Nothing }
+                                , move = "Delightful Kiss"
+                                , target = Nothing
+                                , modifier = Nothing
+                                }
+                            )
+                in
+                ( CardKnowledge.rulesOf smoochum, CardKnowledge.targetsOf smoochum )
+                    |> Expect.equal ( [], [ CardKnowledge.OnePokemon ] )
+        , test "moving Energy off the Active attacker is a board rule plus a FromActive target" <|
+            \_ ->
+                let
+                    volt =
+                        group
+                            (Action.UsedAttack
+                                { attacker = { player = "A", card = { id = "x", name = "Iron Thorns ex" }, instance = Nothing }
+                                , move = "Volt Cyclone"
+                                , target = Nothing
+                                , modifier = Nothing
+                                }
+                            )
+                in
+                ( CardKnowledge.rulesOf volt, CardKnowledge.targetsOf volt )
+                    |> Expect.equal ( [ AttachesFromBoard ], [ CardKnowledge.FromActive ] )
         , test "the same move name on a different Pokémon does not match" <|
             \_ ->
                 group
@@ -63,38 +96,9 @@ suite =
                     )
                     |> CardKnowledge.rulesOf
                     |> Expect.equal []
-        , test "a move a Tool grants matches whichever Pokémon uses it" <|
-            \_ ->
-                let
-                    use pokemon =
-                        group
-                            (Action.UsedAttack
-                                { attacker = { player = "A", card = { id = "x", name = pokemon }, instance = Nothing }
-                                , move = "Evolution"
-                                , target = Nothing
-                                , modifier = Nothing
-                                }
-                            )
-                            |> CardKnowledge.rulesOf
-                in
-                ( use "Munkidori", use "Pidgeot ex" ) |> Expect.equal ( [ EvolvesFromDeck ], [ EvolvesFromDeck ] )
         , test "an unknown card has no rules" <|
             \_ ->
                 group (Action.PlayedTrainer { player = "A", card = { id = "z", name = "Poké Ball" } })
                     |> CardKnowledge.rulesOf
                     |> Expect.equal []
         ]
-
-
-dedupe : List String -> List String
-dedupe list =
-    case list of
-        a :: b :: rest ->
-            if a == b then
-                dedupe (b :: rest)
-
-            else
-                a :: dedupe (b :: rest)
-
-        _ ->
-            list
