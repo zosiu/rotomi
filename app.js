@@ -14471,6 +14471,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Iceberg Breaker', O: 'Avalugg'}),
+		aI: 'Avalugg',
+		b: 'Discard the top 6 cards of your deck, and this attack does 60 damage for each Basic [ W ] Energy card you discarded in this way.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Bubble Gathering', O: 'Azumarill ex'}),
 		aI: 'Azumarill ex',
 		b: 'As often as you like during your turn, you may use this Ability. Move an Energy from 1 of your other Pokémon to this Pokémon.',
@@ -14511,6 +14518,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Controlled Burn', O: 'Centiskorch'}),
+		aI: 'Centiskorch',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Cragalanche', O: 'Coalossal'}),
+		aI: 'Coalossal',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Metal Road', O: 'Cobalion ex'}),
 		aI: 'Cobalion ex',
 		b: 'Once during your turn, when this Pokémon moves from your Bench to the Active Spot, you may use this Ability. Move any amount of [ M ] Energy from your other Pokémon to this Pokémon.',
@@ -14518,10 +14539,38 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Bug Out', O: 'Combee'}),
+		aI: 'Combee',
+		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Mountain Ramming', O: 'Cornerstone Mask Ogerpon'}),
+		aI: 'Cornerstone Mask Ogerpon',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Snip Snip', O: 'Crawdaunt'}),
+		aI: 'Crawdaunt',
+		b: 'Flip 2 coins. For each heads, discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Tail Generator', O: 'Dedenne'}),
 		aI: 'Dedenne',
 		b: 'Choose Basic [ L ] Energy cards from your discard pile up to the amount of Energy attached to all of your opponent\'s Pokémon and attach them to your [ L ] Pokémon in any way you like.',
 		c: 1
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Stomp Off', O: 'Deino'}),
+		aI: 'Deino',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14539,10 +14588,31 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Burrow', O: 'Drilbur'}),
+		aI: 'Drilbur',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dig Dig Dig', O: 'Drilbur'}),
+		aI: 'Drilbur',
+		b: 'When you play this Pokémon from your hand onto your Bench during your turn, you may search your deck for up to 3 Basic [ F ] Energy cards and discard them. Then, shuffle your deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Dragon\'s Fury', O: 'Druddigon'}),
 		aI: 'Druddigon',
 		b: 'Attach a Basic [ R ] Energy card from your discard pile to 1 of your [ N ] Pokémon.',
 		c: 1
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Sudden Shearing', O: 'Durant ex'}),
+		aI: 'Durant ex',
+		b: 'When you play this Pokémon from your hand onto your Bench during your turn, you may discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14564,9 +14634,37 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		c: 3
 	},
 		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Digging Claw', O: 'Excadrill'}),
+		aI: 'Excadrill',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Explorer\'s Guidance'),
 		aI: 'Explorer\'s Guidance',
 		b: 'Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Startling Drop', O: 'Ferrothorn'}),
+		aI: 'Ferrothorn',
+		b: 'During your opponent\'s turn, if this Pokémon is discarded from your deck by an effect of an attack or Ability from your opponent\'s Pokémon, or by an effect of your opponent\'s Item or Supporter cards, discard the top 8 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Sandy Flapping', O: 'Flygon'}),
+		aI: 'Flygon',
+		b: 'Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may use this Ability. You may also use this Ability if this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent\'s Pokémon. Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dragon Pulse', O: 'Fraxure'}),
+		aI: 'Fraxure',
+		b: 'Discard the top card of your deck.',
 		c: 4
 	},
 		{
@@ -14597,10 +14695,31 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		c: 1
 	},
 		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dragon Pulse', O: 'Goodra'}),
+		aI: 'Goodra',
+		b: 'Discard the top card of your deck.',
+		c: 4
+	},
+		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Great Haul Net'),
 		aI: 'Great Haul Net',
 		b: 'Choose 1 or both: • Shuffle up to 3 [ W ] Pokémon from your discard pile into your deck. • Shuffle up to 3 Basic [ W ] Energy cards from your discard pile into your deck.',
 		c: 0
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Land Collapse', O: 'Great Tusk'}),
+		aI: 'Great Tusk',
+		b: 'Discard the top card of your opponent\'s deck. If you played an Ancient Supporter card from your hand during this turn, discard 3 more cards in this way.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Hammer Arm', O: 'Gurdurr'}),
+		aI: 'Gurdurr',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$Activated('Handheld Fan'),
@@ -14610,10 +14729,44 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dragon Pulse', O: 'Haxorus'}),
+		aI: 'Haxorus',
+		b: 'Discard the top 3 cards of your deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Twister Spewing', O: 'Hippowdon'}),
+		aI: 'Hippowdon',
+		b: 'If you played Tarragon from your hand during this turn, discard the top 3 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$PlayedTrainer('Hole-Digging Shovel'),
+		aI: 'Hole-Digging Shovel',
+		b: 'Discard the top 2 cards of your deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Crashing Headbutt', O: 'Hydreigon ex'}),
+		aI: 'Hydreigon ex',
+		b: 'Discard the top 3 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Rapid Vernier', O: 'Iron Leaves ex'}),
 		aI: 'Iron Leaves ex',
 		b: 'When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Destructo-Press', O: 'Iron Thorns'}),
+		aI: 'Iron Thorns',
+		b: 'Reveal the top 5 cards of your deck. This attack does 70 damage for each Future card you find there. Then, discard those Future cards and shuffle the other cards back into your deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14666,6 +14819,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Brighten and Burn', O: 'Litwick'}),
+		aI: 'Litwick',
+		b: 'Look at the top card of your deck. You may discard that card.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Spike-Clad', O: 'Lycanroc'}),
 		aI: 'Lycanroc',
 		b: 'When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may attach up to 2 Spiky Energy cards from your discard pile to this Pokémon.',
@@ -14680,6 +14840,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Ground Burn', O: 'Magcargo ex'}),
+		aI: 'Magcargo ex',
+		b: 'Discard the top card of each player\'s deck. This attack does 140 more damage for each Energy card discarded in this way.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Overvolt Discharge', O: 'Magneton'}),
 		aI: 'Magneton',
 		b: 'Once during your turn, you may attach up to 3 Basic Energy cards from your discard pile to your [ L ] Pokémon in any way you like. If you use this Ability, this Pokémon is Knocked Out.',
@@ -14687,10 +14854,45 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Bug Out', O: 'Masquerain'}),
+		aI: 'Masquerain',
+		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Gnaw Together', O: 'Maushold'}),
+		aI: 'Maushold',
+		b: 'Flip a coin for each Maushold you have in play. For each heads, discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Hammer-lanche', O: 'Mega Abomasnow ex'}),
+		aI: 'Mega Abomasnow ex',
+		b: 'Discard the top 6 cards of your deck, and this attack does 100 damage for each Basic [ W ] Energy card that you discarded in this way.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Undermine', O: 'Mega Excadrill ex'}),
+		aI: 'Mega Excadrill ex',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Void Gale', O: 'Mega Gengar ex'}),
 		aI: 'Mega Gengar ex',
 		b: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Mountain Ramming', O: 'Mega Heracross ex'}),
+		aI: 'Mega Heracross ex',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14729,10 +14931,24 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Splashing Panic', O: 'Misty\'s Gyarados'}),
+		aI: 'Misty\'s Gyarados',
+		b: 'Discard the top 7 cards of your deck, and this attack does 70 damage for each Misty\'s Pokémon that you discarded in this way.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Pick and Stick', O: 'Morpeko'}),
 		aI: 'Morpeko',
 		b: 'Attach up to 2 Basic Energy cards from your discard pile to your Pokémon in any way you like.',
 		c: 1
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Snack Seek', O: 'Morpeko'}),
+		aI: 'Morpeko',
+		b: 'Once during your turn, you may look at the top card of your deck. You may discard that card.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14752,6 +14968,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'N\'s Plan',
 		b: 'Move up to 2 Energy from your Benched Pokémon to your Active Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Supernatural Shapeshifter', O: 'Ninetales'}),
+		aI: 'Ninetales',
+		b: 'Discard the top card of your deck, and if that card is a Supporter card, use the effect of that card as the effect of this attack.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14799,6 +15022,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		c: 1
 	},
 		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Drenched Headbutt', O: 'Quagsire'}),
+		aI: 'Quagsire',
+		b: 'Discard the top 3 cards of your deck. This attack does 80 damage for each Energy card you discarded in this way.',
+		c: 4
+	},
+		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Reboot Pod'),
 		aI: 'Reboot Pod',
 		b: 'Attach a Basic Energy card from your discard pile to each of your Future Pokémon.',
@@ -14826,6 +15056,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		c: 1
 	},
 		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dig It Up', O: 'Rockruff'}),
+		aI: 'Rockruff',
+		b: 'Look at the top card of your deck. You may discard that card.',
+		c: 4
+	},
+		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Rosa\'s Encouragement'),
 		aI: 'Rosa\'s Encouragement',
 		b: 'You can use this card only if you have more Prize cards remaining than your opponent. Attach up to 2 Basic Energy cards from your discard pile to 1 of your Stage 2 Pokémon.',
@@ -14836,6 +15073,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Sacred Ash',
 		b: 'Shuffle up to 5 Pokémon from your discard pile into your deck.',
 		c: 0
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dragon Pulse', O: 'Salamence ex'}),
+		aI: 'Salamence ex',
+		b: 'Discard the top 2 cards of your deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Digging Claw', O: 'Sandslash'}),
+		aI: 'Sandslash',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Scoop Up Cyclone'),
@@ -14852,6 +15103,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Bug Out', O: 'Sizzlipede'}),
+		aI: 'Sizzlipede',
+		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Controlled Burn', O: 'Sizzlipede'}),
+		aI: 'Sizzlipede',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Seek Inspiration', O: 'Slowking'}),
 		aI: 'Slowking',
 		b: 'Discard the top card of your deck, and if that card is a Pokémon that doesn\'t have a Rule Box, choose 1 of its attacks and use it as this attack.',
@@ -14863,6 +15128,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Smeargle',
 		b: 'Flip 3 coins. Attach an amount of Basic Energy up to the number of heads from your discard pile to your Benched Pokémon in any way you like.',
 		c: 1
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Bug Out', O: 'Spinarak'}),
+		aI: 'Spinarak',
+		b: 'Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Mountain Breaker', O: 'Spiritomb'}),
+		aI: 'Spiritomb',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Super Rod'),
@@ -14879,6 +15158,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Relentless Burrowing', O: 'Team Rocket\'s Diglett'}),
+		aI: 'Team Rocket\'s Diglett',
+		b: 'Flip a coin until you get tails. For each heads, discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Mountain Munch', O: 'Team Rocket\'s Larvitar'}),
+		aI: 'Team Rocket\'s Larvitar',
+		b: 'Discard the top card of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Charging Up', O: 'Team Rocket\'s Spidops'}),
 		aI: 'Team Rocket\'s Spidops',
 		b: 'Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon.',
@@ -14890,6 +15183,20 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Tornadus',
 		b: 'Move a Basic Energy from this Pokémon to 1 of your Benched Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Cracking Stomp', O: 'Tyranitar'}),
+		aI: 'Tyranitar',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Wreak Havoc', O: 'Tyrantrum'}),
+		aI: 'Tyrantrum',
+		b: 'Flip a coin until you get tails. For each heads, discard the top card of your opponent\'s deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14910,6 +15217,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Wally\'s Compassion',
 		b: 'Heal all damage from 1 of your Mega Evolution Pokémon ex. If you healed any damage in this way, put all Energy attached to that Pokémon into your hand.',
 		c: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Entangling Whip', O: 'Wo-Chien'}),
+		aI: 'Wo-Chien',
+		b: 'Discard the top 3 cards of your deck.',
+		c: 4
 	},
 		{
 		a: $author$project$CardKnowledge$PlayedTrainer('Wondrous Patch'),
@@ -14936,6 +15250,13 @@ var $author$project$CardKnowledge$entries = _List_fromArray(
 		aI: 'Yanmega ex',
 		b: 'Move 3 Energy from this Pokémon to 1 of your Benched Pokémon.',
 		c: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Stomp Off', O: 'Zweilous'}),
+		aI: 'Zweilous',
+		b: 'Discard the top 2 cards of your opponent\'s deck.',
+		c: 4
 	}
 	]);
 var $author$project$CardKnowledge$rulesOf = function (group) {
