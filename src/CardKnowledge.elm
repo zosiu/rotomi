@@ -363,6 +363,11 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Discard the top 3 cards of your deck."
       }
+    , { name = "Heat Rotom ex"
+      , appearsAs = UsedMove { pokemon = "Heat Rotom ex", move = "Rewarm" }
+      , rule = ShufflesFromDiscard
+      , note = "This attack does 30 damage for each Basic [ R ] Energy card in your discard pile. Then, shuffle those cards into your deck."
+      }
     , { name = "Hippowdon"
       , appearsAs = UsedMove { pokemon = "Hippowdon", move = "Twister Spewing" }
       , rule = DiscardsFromDeck
@@ -407,6 +412,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Keldeo", move = "Reflect Energy" }
       , rule = AttachesFromBoard
       , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Kyogre"
+      , appearsAs = UsedMove { pokemon = "Kyogre", move = "Riptide" }
+      , rule = ShufflesFromDiscard
+      , note = "This attack does 20 damage for each Basic [ W ] Energy card in your discard pile. Then, shuffle those cards into your deck."
       }
     , { name = "Landorus"
       , appearsAs = UsedMove { pokemon = "Landorus", move = "Abundant Harvest" }
@@ -662,6 +672,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Shiftry", move = "Energy Loop" }
       , rule = ReturnsFromBoardToHand
       , note = "Put an Energy attached to this Pokémon into your hand."
+      }
+    , { name = "Sinistcha ex"
+      , appearsAs = UsedMove { pokemon = "Sinistcha ex", move = "Re-Brew" }
+      , rule = ShufflesFromDiscard
+      , note = "Put 2 damage counters on 1 of your opponent's Pokémon for each Basic [ G ] Energy card in your discard pile. Then, shuffle those Energy cards into your deck."
       }
     , { name = "Sizzlipede"
       , appearsAs = UsedMove { pokemon = "Sizzlipede", move = "Bug Out" }

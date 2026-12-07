@@ -204,9 +204,13 @@ classify raw =
               -- (Alcremie: "any Basic Energy attached to this Pokémon, ... put them into your hand")
               ( NeedsRule ReturnsFromBoardToHand
               , String.contains "into your hand" text
-                    && anyOf [ "all attached cards", "cards attached to it", "attached to this pok\u{00E9}mon into your hand", "attached to that pok\u{00E9}mon into your hand", "put this card into your hand" ] text
+                    && anyOf [ "all attached cards into your hand", "cards attached to it into your hand", "attached to this pok\u{00E9}mon into your hand", "attached to that pok\u{00E9}mon into your hand", "put this card into your hand" ] text
               )
-            , ( NeedsRule ShufflesFromDiscard, allOf [ "from your discard pile", "into your deck" ] text )
+            , ( NeedsRule ShufflesFromDiscard
+              , allOf [ "from your discard pile", "into your deck" ] text
+                    || -- "20 damage for each Basic Energy card in your discard pile. Then, shuffle those cards into your deck."
+                       allOf [ "in your discard pile", "shuffle those", "into your deck" ] text
+              )
             , -- put on the top or bottom of the deck, taken from the discard pile (the log says only "put on top of
               -- their deck"); "into your deck" without a shuffle is a different wording of ShufflesFromDiscard
               ( NeedsRule PutsOnDeckFromDiscard
@@ -222,8 +226,17 @@ classify raw =
               )
             , ( NeedsTarget CountersOnBench, placesCountersOn "benched" text )
             , ( NeedsTarget CountersOnActive, placesCountersOn "active" text )
-            , ( NeedsRule ShufflesOpponentBench, allOf [ "shuffle", "opponent's", "into your opponent's deck" ] text )
-            , ( NeedsRule DiscardsFromOpponentHand, allOf [ "your opponent discards", "from their hand" ] text )
+            , ( NeedsRule ShufflesOpponentBench
+              , -- Benched Pokémon with what is attached, not cards of the opponent's hand or revealed deck cards
+                allOf [ "shuffle", "benched", "into your opponent's deck" ] text
+              )
+            , ( NeedsRule DiscardsFromOpponentHand
+              , -- not a Trainer card discarded instead of being used (Seismitoad), and not a line that also has a
+                -- discard of the player's own hand (the rule credits every discard line to the opponent)
+                allOf [ "your opponent discards", "from their hand" ] text
+                    && not (mixedHandDiscards text)
+                    && not (String.contains "instead of using it" text)
+              )
             ]
     in
     rows |> List.filter Tuple.second |> List.map Tuple.first
@@ -370,11 +383,23 @@ isUnclassified raw =
     List.isEmpty (classify raw)
         && structural raw
         == Nothing
-        && ((String.contains "attach" (String.replace "attaches" "" (String.replace "attached" "" text))
+        && (mixedHandDiscards raw && String.contains "your opponent discards" text
+            || (String.contains "attach" (String.replace "attaches" "" (String.replace "attached" "" text))
                 && not (String.contains "from your hand" text)
             )
                 || anyOf [ "from your discard pile", "into your deck" ] backIntoDeckIgnored
            )
+
+
+{-| Hand discards by both players: `DiscardsFromOpponentHand` would get the lines' owners wrong, and no single rule
+fits (it needs a combo read line by line). -}
+mixedHandDiscards : String -> Bool
+mixedHandDiscards raw =
+    let
+        text =
+            normalize raw
+    in
+    anyOf [ "each player discards", "discard a card from your hand", "discard 2 cards from your hand" ] text
 
 
 needName : Need -> String

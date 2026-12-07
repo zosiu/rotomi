@@ -99,6 +99,35 @@ suite =
                 \_ ->
                     RuleAudit.classify "Put up to 3 in any combination of Pok\u{00E9}mon and Basic Energy cards from your discard pile into your deck."
                         |> Expect.equal [ NeedsRule ShufflesFromDiscard ]
+            , test "putting the Pok\u{00E9}mon into the deck, then taking cards into the hand, is not a return to the hand (Eldegoss)" <|
+                \_ ->
+                    RuleAudit.classify "Put this Pok\u{00E9}mon and all attached cards into your deck. If you do, search your deck for up to 3 cards and put them into your hand. Then, shuffle your deck."
+                        |> List.member (NeedsRule ReturnsFromBoardToHand)
+                        |> Expect.equal False
+            , test "shuffling a card from the opponent's hand into their deck is not their Bench (Watchog)" <|
+                \_ ->
+                    RuleAudit.classify "For each heads, choose a card you find there and shuffle it into your opponent's deck."
+                        |> Expect.equal []
+            , test "shuffling revealed deck cards back is not their Bench (Persian ex)" <|
+                \_ ->
+                    RuleAudit.classify "Reveal the top 10 cards of your opponent's deck. Shuffle the revealed cards into your opponent's deck."
+                        |> List.member (NeedsRule ShufflesOpponentBench)
+                        |> Expect.equal False
+            , test "shuffling the counted Energy back into the deck is ShufflesFromDiscard (Kyogre)" <|
+                \_ ->
+                    RuleAudit.classify "This attack does 20 damage for each Basic [ W ] Energy card in your discard pile. Then, shuffle those cards into your deck."
+                        |> Expect.equal [ NeedsRule ShufflesFromDiscard ]
+            , test "a Trainer discarded instead of being used is no opponent hand discard (Seismitoad)" <|
+                \_ ->
+                    RuleAudit.classify "Whenever they try to use a Trainer card from their hand, they flip a coin. If tails, your opponent discards that Trainer card instead of using it."
+                        |> List.member (NeedsRule DiscardsFromOpponentHand)
+                        |> Expect.equal False
+            , test "both players discarding from their hands needs a look, not the opponent rule (Porygon, Hand Trimmer)" <|
+                \_ ->
+                    ( RuleAudit.classify "Discard a card from your hand. If you do, your opponent discards a card from their hand."
+                    , RuleAudit.isUnclassified "Discard a card from your hand. If you do, your opponent discards a card from their hand."
+                    )
+                        |> Expect.equal ( [], True )
             , test "putting a card from the discard pile on top of the deck needs PutsOnDeckFromDiscard" <|
                 \_ ->
                     RuleAudit.classify "Put a Pok\u{00E9}mon from your discard pile on top of your deck."
