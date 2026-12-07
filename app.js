@@ -14326,6 +14326,13 @@ var $author$project$CardKnowledge$targetEntries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Ghostly Blow', O: 'Annihilape'}),
+		aI: 'Annihilape',
+		b: 'Place 5 damage counters on 1 of your opponent\'s Benched Pokémon.',
+		bp: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Sunny Assist', O: 'Castform Sunny Form'}),
 		aI: 'Castform Sunny Form',
 		b: 'Move all Energy from this Pokémon to 1 of your Benched Pokémon.',
@@ -14340,6 +14347,13 @@ var $author$project$CardKnowledge$targetEntries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Hex Hurl', O: 'Flutter Mane'}),
+		aI: 'Flutter Mane',
+		b: 'Put 2 damage counters on your opponent\'s Benched Pokémon in any way you like.',
+		bp: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Cold Cyclone', O: 'Frosmoth'}),
 		aI: 'Frosmoth',
 		b: 'Move a [ W ] Energy from this Pokémon to 1 of your Benched Pokémon.',
@@ -14350,6 +14364,20 @@ var $author$project$CardKnowledge$targetEntries = _List_fromArray(
 		aI: 'Handheld Fan',
 		b: 'If the Pokémon this is attached to is Active and is damaged by an attack, move an Energy from the Attacking Pokémon to 1 of your opponent\'s Benched Pokémon.',
 		bp: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Haunt', O: 'Haunter'}),
+		aI: 'Haunter',
+		b: 'Place 3 damage counters on your opponent\'s Active Pokémon.',
+		bp: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Swirling Resentment', O: 'Hisuian Zoroark'}),
+		aI: 'Hisuian Zoroark',
+		b: 'Place damage counters on your opponent\'s Active Pokémon until its remaining HP is 50.',
+		bp: 3
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
@@ -14374,6 +14402,13 @@ var $author$project$CardKnowledge$targetEntries = _List_fromArray(
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Chi-Atsu', O: 'Medicham ex'}),
+		aI: 'Medicham ex',
+		b: 'Put damage counters on your opponent\'s Active Pokémon until its remaining HP is 50.',
+		bp: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
 			{bG: 'Void Gale', O: 'Mega Gengar ex'}),
 		aI: 'Mega Gengar ex',
 		b: 'Move an Energy from this Pokémon to 1 of your Benched Pokémon.',
@@ -14392,6 +14427,34 @@ var $author$project$CardKnowledge$targetEntries = _List_fromArray(
 		aI: 'Miraidon',
 		b: 'If this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent\'s Pokémon, move up to 2 Basic [ L ] Energy cards from this Pokémon to 1 of your Benched Pokémon.',
 		bp: 2
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Assassin\'s Magic', O: 'Mismagius'}),
+		aI: 'Mismagius',
+		b: 'If your opponent\'s Active Pokémon is affected by a Special Condition, place 6 damage counters on 1 of your opponent\'s Benched Pokémon.',
+		bp: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Barite Jail', O: 'Palossand ex'}),
+		aI: 'Palossand ex',
+		b: 'Put damage counters on each of your opponent\'s Benched Pokémon until its remaining HP is 100.',
+		bp: 4
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Furtive Drop', O: 'Poltchageist'}),
+		aI: 'Poltchageist',
+		b: 'Place 1 damage counter on your opponent\'s Active Pokémon.',
+		bp: 3
+	},
+		{
+		a: $author$project$CardKnowledge$UsedMove(
+			{bG: 'Dastardly Jab', O: 'Scolipede'}),
+		aI: 'Scolipede',
+		b: 'Put damage counters on your opponent\'s Active Pokémon until its remaining HP is 10.',
+		bp: 3
 	},
 		{
 		a: $author$project$CardKnowledge$UsedMove(
