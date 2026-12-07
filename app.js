@@ -19399,7 +19399,7 @@ var $author$project$Enrich$removeFirstWhere = F2(
 				A2($author$project$Enrich$removeFirstWhere, pred, xs));
 		}
 	});
-var $author$project$Enrich$unlistedKnockOutCards = F2(
+var $author$project$Enrich$keptAfterKnockOut = F2(
 	function (ctx, group) {
 		var _v0 = _Utils_Tuple2(group.aw, ctx.dH);
 		if ((_v0.a.$ === 21) && (!_v0.b.$)) {
@@ -19449,7 +19449,7 @@ var $author$project$Enrich$unlistedKnockOutCards = F2(
 						}
 					},
 					next.c8);
-				var kept = A3(
+				return A3(
 					$elm$core$List$foldl,
 					F2(
 						function (c, _v3) {
@@ -19476,7 +19476,24 @@ var $author$project$Enrich$unlistedKnockOutCards = F2(
 						}),
 					_Utils_Tuple2(movedToHandNext, _List_Nil),
 					unlisted).b;
-				return $elm$core$List$isEmpty(kept) ? _List_Nil : _List_fromArray(
+			} else {
+				return _List_Nil;
+			}
+		} else {
+			return _List_Nil;
+		}
+	});
+var $author$project$Enrich$unlistedKnockOutCards = F2(
+	function (ctx, group) {
+		var _v0 = group.aw;
+		if (_v0.$ === 21) {
+			var pokemon = _v0.a.O;
+			var _v1 = A2($author$project$Enrich$keptAfterKnockOut, ctx, group);
+			if (!_v1.b) {
+				return _List_Nil;
+			} else {
+				var kept = _v1;
+				return _List_fromArray(
 					[
 						A6(
 						$author$project$Enrich$mkMove,
@@ -19487,8 +19504,6 @@ var $author$project$Enrich$unlistedKnockOutCards = F2(
 						2,
 						true)
 					]);
-			} else {
-				return _List_Nil;
 			}
 		} else {
 			return _List_Nil;
@@ -20011,9 +20026,23 @@ var $author$project$Enrich$problemsOf = F3(
 				if (!_v5.$) {
 					var iid = _v5.a;
 					var listed = $author$project$Enrich$listedInGroup(group);
+					var kept = A2($author$project$Enrich$keptAfterKnockOut, ctx, group);
 					var _v6 = A2(holdings, state, iid);
-					var attached = _v6.a;
+					var allAttached = _v6.a;
 					var under = _v6.b;
+					var attached = A3(
+						$elm$core$List$foldl,
+						F2(
+							function (c, rest) {
+								return A2(
+									$author$project$Enrich$removeFirstWhere,
+									function (a) {
+										return _Utils_eq(a.aJ, c.aJ);
+									},
+									rest);
+							}),
+						allAttached,
+						kept);
 					return (A2(
 						$elm$core$Dict$member,
 						_Utils_Tuple2(line, 0),
