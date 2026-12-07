@@ -47,7 +47,7 @@ test("the tools are all there", async () => {
   const { tools } = await client.listTools();
   assert.deepStrictEqual(
     tools.map((t) => t.name).sort(),
-    ["check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "timeline"]
+    ["check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "solve_choices", "timeline"]
   );
 });
 

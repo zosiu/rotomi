@@ -38,6 +38,8 @@ they need the network:
 |---|---|---|
 | `npm run validate-fixtures` | no | every fixture parses (sections, turns, players, result) |
 | `npm run card-count-check:all` | no | every fixture keeps both players at 60 cards after every action group (see below) |
+| `npm run solve-choices -- --all [--write]` | no | infers same-name choices ("which Drakloak?") from card-count evidence and saves the provable ones |
+| `npm run review-choices` | no | asks the remaining same-name questions one at a time (attachment ones first), saving each answer to `<fixture>.choices` |
 | `npm run check-fixtures` | no | the two above together |
 | `npm run validate-cards` | yes (card API) | every card id resolves, names match, alternate prints have a picture; regulation-mark report |
 

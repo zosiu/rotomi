@@ -276,6 +276,10 @@ Try: *"Look at <link>. Which of my Pokémon could use Ruler's Roar this turn, an
 
 Card text comes from pokedata.ovh, the same source as the viewer, and is cached in your temp folder (`$TMPDIR/rotomi-mcp/cards.json`; delete it to refetch).
 
+### `solve_choices {link, save?}`
+
+Infers the same-name Pokémon choices ("Which Drakloak?") from card-count evidence: each open question is replayed with every candidate, and the one that gets further with fewer warnings wins. `determined` are backed by evidence; `undecided` could not be told apart (counts come out equal), so the guess stands. `choices` is ready for the viewer's `choices=` parameter. `save: true` with a fixture path writes `<fixture>.choices`. When the counts tie, a second check (no card data, no network) prefers the candidate whose attacker holds at least as many Energy as the same attack was ever used with in the other saved fixtures. Same engine as `node scripts/solve-choices.js --all [--write]`.
+
 ### `get_rules {section?}`
 
 The Pokémon TCG rules summary in `mcp/docs/game-rules.md`. `section` is part of a `##` heading (`special conditions`); without it you get the whole document. The same files are MCP resources: `rotomi://rules` and `rotomi://reading-the-log` (how to interpret the output: recorder, known/inferred/unknown, ambiguities).

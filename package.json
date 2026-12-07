@@ -23,7 +23,9 @@
     "fetch-fixture:build": "elm make src/FetchFixture.elm --output=scripts/fetch-fixture-elm.js",
     "fetch-fixture": "npm run fetch-fixture:build && node scripts/fetch-fixture.js",
     "save-choices": "node scripts/save-choices.js",
-    "mcp:build": "elm make src/StateExport.elm --output=mcp/state-export-elm.js",
+    "mcp:build": "elm make src/StateExport.elm --output=mcp/state-export-elm.js && elm make src/CardCountCheck.elm --output=scripts/card-count-check-elm.js",
+    "review-choices": "npm run card-count-check:build && node scripts/review-choices.js",
+    "solve-choices": "npm run card-count-check:build && node scripts/solve-choices.js",
     "mcp:test": "node --test mcp/*.test.js"
   },
   "keywords": [],

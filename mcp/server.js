@@ -948,4 +948,58 @@ server.registerTool(
   }
 );
 
+// Attack uses of the saved fixtures, for solve_choices' Energy check; built once, only when the fixtures exist.
+let corpusPromise;
+function fixtureCorpus(attackUsesOf, attackCorpus) {
+  corpusPromise ??= (async () => {
+    const dir = path.join(__dirname, "..", "replay_fixtures");
+    const games = new Map();
+    if (fs.existsSync(dir)) {
+      const { Elm } = require("../scripts/card-count-check-elm.js");
+      for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".txt"))) {
+        const side = path.join(dir, f.replace(/\.txt$/, ".choices"));
+        const choices = fs.existsSync(side) ? fs.readFileSync(side, "utf8").trim().replace(/^choices=/, "") : "";
+        const r = await new Promise((resolve) => {
+          const app = Elm.CardCountCheck.init({ flags: { name: f, content: fs.readFileSync(path.join(dir, f), "utf8"), replayUrl: "", choices } });
+          app.ports.done.subscribe(resolve);
+        });
+        games.set(f, attackUsesOf(r.warnings));
+      }
+    }
+    return attackCorpus(games)("replay");
+  })();
+  return corpusPromise;
+}
+
+server.registerTool(
+  "solve_choices",
+  {
+    description:
+      "Works out which same-name Pokémon a log line means (the viewer asks \"Which Drakloak?\") from card-count evidence: for each open question it replays with every candidate and keeps the one that gets further with fewer warnings. " +
+      "When the counts tie, a second check prefers the candidate whose attacker holds at least as many Energy as the same attack was ever used with in the saved fixtures (no card data needed). " +
+      "Returns `determined` (backed by evidence), `undecided` (evidence cannot tell: counts come out the same, so the viewer's guess stands) and `choices`, a string for the viewer's `choices=` parameter. " +
+      "With `save: true` and a fixture path, writes the determined choices to the fixture's .choices file. Needs the card-count worker: npm run card-count-check:build.",
+    inputSchema: {
+      link: linkSchema,
+      save: z.boolean().optional().describe("Write determined choices to <fixture>.choices (fixture paths only)"),
+    },
+  },
+  async ({ link, save }) => {
+    try {
+      const { solve, attackUsesOf, attackCorpus } = require("../scripts/solve-choices-lib.js");
+      const source = await resolveLink(link);
+      const result = await solve({ name: "replay", content: source.log, choices: source.choices, extra: await fixtureCorpus(attackUsesOf, attackCorpus) });
+      if (save) {
+        if (/^https?:\/\//.test(link.trim())) throw new Error("save needs a fixture path, not a link");
+        const file = path.resolve(link.trim()).replace(/\.txt$/, ".choices");
+        fs.writeFileSync(file, "choices=" + result.choices + "\n");
+        result.saved = file;
+      }
+      return text(result);
+    } catch (e) {
+      return failed(e);
+    }
+  }
+);
+
 server.connect(new StdioServerTransport());
