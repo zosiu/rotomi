@@ -7,36 +7,12 @@
 // order, we replay with each candidate and keep the one that gets further and has
 // fewer problems. A tie means the evidence cannot tell; those are reported, never saved.
 
-const { Elm } = require("./card-count-check-elm.js");
+const { runCheck, parseChoices, encodeChoices: encode } = require("./fixtures-lib.js");
 
-function run(name, content, choicesString) {
-  return new Promise((resolve) => {
-    const app = Elm.CardCountCheck.init({ flags: { name, content, replayUrl: "", choices: choicesString } });
-    app.ports.done.subscribe(resolve);
-  });
-}
+const run = (name, content, choices) => runCheck({ name, content, choices });
 
-const CHOICE = /\[choice (\d+\.\d+\.\d+\.\d+) candidates=([\d,]+) guess=(\d+) kind=(\w+)\]/;
-
-function openPoints(warnings) {
-  const points = [];
-  for (const w of warnings) {
-    const m = w.match(CHOICE);
-    if (m) points.push({ key: m[1], candidates: m[2].split(",").map(Number), guess: Number(m[3]), kind: m[4], text: w.replace(/ \[choice.*$/, "").replace(/^\s*ℹ\s*/, "") });
-  }
-  return points;
-}
-
-const encode = (map) => [...map.entries()].map(([k, v]) => `${k}:${v}`).join(",");
-
-function parseChoices(text) {
-  const map = new Map();
-  for (const part of (text || "").replace(/^choices=/, "").split(",")) {
-    const m = part.trim().match(/^(\d+\.\d+\.\d+\.\d+):(\d+)$/);
-    if (m) map.set(m[1], Number(m[2]));
-  }
-  return map;
-}
+// The open (guessed, undecided) questions of a result, in replay order.
+const openPoints = (result) => result.choices;
 
 // Higher is better.
 const score = (r) => [r.reached, -r.warnings.filter((w) => /^\s*⚠/.test(w)).length];
@@ -72,7 +48,7 @@ async function solve({ name, content, choices, extra }) {
     let changed = false;
     const skip = new Set();
     for (;;) {
-      const point = openPoints(current.warnings).find((p) => !fixed.has(p.key) && !skip.has(p.key));
+      const point = openPoints(current).find((p) => !fixed.has(p.key) && !skip.has(p.key));
       if (!point) break;
       let best = { instance: point.guess, result: current };
       let bestCount = 1;
@@ -100,7 +76,7 @@ async function solve({ name, content, choices, extra }) {
     if (!changed) break;
   }
 
-  const stillOpen = openPoints(current.warnings).filter((p) => !fixed.has(p.key));
+  const stillOpen = openPoints(current).filter((p) => !fixed.has(p.key));
   return {
     name,
     groups: current.groups,
@@ -120,18 +96,9 @@ async function solve({ name, content, choices, extra }) {
 // used with; a candidate that makes this game's attacker hold fewer is suspect (it
 // paid less than the cost anyone else paid). Conservative: the minimum over other
 // games, so cost reducers and free attacks only make it weaker, never wrong.
-const ATTACK = /\[attack (\d+\.\d+) pokemon=(.+?) move=(.+?) energy=(\d+)\]/;
+const attackUsesOf = (result) => result.attacks.map((a) => ({ at: a.at, key: `${a.pokemon}|${a.move}`, energy: a.energy }));
 
-function attackUsesOf(warnings) {
-  const uses = [];
-  for (const w of warnings) {
-    const m = w.match(ATTACK);
-    if (m) uses.push({ at: m[1], key: `${m[2]}|${m[3]}`, energy: Number(m[4]) });
-  }
-  return uses;
-}
-
-// games: Map name -> uses (from a result's warnings)
+// games: Map name -> uses (attackUsesOf a result)
 function attackCorpus(games) {
   return (name) => {
     const least = new Map();
@@ -139,8 +106,8 @@ function attackCorpus(games) {
       if (other === name) continue;
       for (const u of uses) least.set(u.key, Math.min(least.get(u.key) ?? Infinity, u.energy));
     }
-    return (result) => attackUsesOf(result.warnings).filter((u) => least.has(u.key) && u.energy < least.get(u.key)).length;
+    return (result) => attackUsesOf(result).filter((u) => least.has(u.key) && u.energy < least.get(u.key)).length;
   };
 }
 
-module.exports = { run, openPoints, solve, parseChoices, encode, attackUsesOf, attackCorpus };
+module.exports = { run, openPoints, solve, attackUsesOf, attackCorpus };

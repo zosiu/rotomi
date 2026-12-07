@@ -16,7 +16,7 @@
 const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
-const { run, openPoints, parseChoices, encode } = require("./solve-choices-lib.js");
+const { runCheck, sidecarOf, savedChoices, parseChoices, writeChoices, fixtureFiles } = require("./fixtures-lib.js");
 const { createBridge } = require("../mcp/elm-bridge.js");
 
 const args = process.argv.slice(2);
@@ -24,7 +24,7 @@ const kindIdx = args.indexOf("--kind");
 const kinds = kindIdx >= 0 ? args[kindIdx + 1].split(",") : ["attachment", "energy", "evolution", "position", "damage"];
 let files = args.filter((a, i) => !a.startsWith("--") && (kindIdx < 0 || i !== kindIdx + 1));
 if (files.length === 0) {
-  files = fs.readdirSync("replay_fixtures").filter((f) => f.endsWith(".txt")).sort().map((f) => path.join("replay_fixtures", f));
+  files = fixtureFiles();
 }
 
 const bridge = createBridge();
@@ -38,14 +38,7 @@ async function ask(q) {
   return value;
 }
 
-const sidecarOf = (file) => file.replace(/\.txt$/, ".choices");
-const readChoices = (file) => (fs.existsSync(sidecarOf(file)) ? fs.readFileSync(sidecarOf(file), "utf8").trim().replace(/^choices=/, "") : "");
-function saveChoices(file, map) {
-  const sorted = [...map.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  fs.writeFileSync(sidecarOf(file), "choices=" + sorted.map(([k, v]) => `${k}:${v}`).join(",") + "\n");
-}
-
-const kindOf = (p) => (/Energy/.test(p.text) && /Moved|moved/.test(p.text) ? "energy" : p.kind);
+const kindOf = (p) => (/Energy/.test(p.text) ? "energy" : p.kind);
 
 async function stepLines(content, choices, key) {
   const [section, group] = key.split(".");
@@ -73,9 +66,9 @@ async function stepLines(content, choices, key) {
     for (const file of files) {
       const content = fs.readFileSync(file, "utf8");
       for (;;) {
-        const choices = readChoices(file);
-        const result = await run(path.basename(file), content, choices);
-        const point = openPoints(result.warnings).find((p) => kindOf(p) === kind && !skipped.has(file + "|" + p.key));
+        const choices = savedChoices(file);
+        const result = await runCheck({ name: path.basename(file), content, choices });
+        const point = result.choices.find((p) => kindOf(p) === kind && !skipped.has(file + "|" + p.key));
         if (!point) break;
         const [section, group] = point.key.split(".");
         console.log(`\n── ${path.basename(file)}  step ${section}.${group}  [${kind}]`);
@@ -106,7 +99,7 @@ async function stepLines(content, choices, key) {
         history.push({ file, before: fs.existsSync(sidecarOf(file)) ? fs.readFileSync(sidecarOf(file), "utf8") : "" });
         const map = parseChoices(choices);
         map.set(point.key, pick);
-        saveChoices(file, map);
+        writeChoices(file, map);
         saved += 1;
         console.log("   saved");
       }

@@ -14,7 +14,7 @@
 // "section.group.line.role:instance". Pass --merge to add to what is already saved
 // (new entries win); by default the file is replaced.
 
-const fs = require("fs");
+const { parseChoices, writeChoices, savedChoices, sidecarOf } = require("./fixtures-lib.js");
 
 const args = process.argv.slice(2);
 const merge = args.includes("--merge");
@@ -25,15 +25,6 @@ if (!fixture || !source || !fixture.endsWith(".txt")) {
   process.exit(1);
 }
 
-function parse(text) {
-  const entries = new Map();
-  for (const part of text.split(",")) {
-    const m = part.trim().match(/^(\d+\.\d+\.\d+\.\d+):(\d+)$/);
-    if (m) entries.set(m[1], Number(m[2]));
-  }
-  return entries;
-}
-
 let raw = source;
 if (/^https?:\/\//.test(source) || source.includes("?")) {
   const query = source.slice(source.indexOf("?"));
@@ -41,10 +32,9 @@ if (/^https?:\/\//.test(source) || source.includes("?")) {
 }
 raw = raw.replace(/^choices=/, "");
 
-const sidecar = fixture.replace(/\.txt$/, ".choices");
-const next = parse(raw);
-if (merge && fs.existsSync(sidecar)) {
-  for (const [k, v] of parse(fs.readFileSync(sidecar, "utf8").trim().replace(/^choices=/, ""))) {
+const next = parseChoices(raw);
+if (merge) {
+  for (const [k, v] of parseChoices(savedChoices(fixture))) {
     if (!next.has(k)) next.set(k, v);
   }
 }
@@ -54,6 +44,5 @@ if (next.size === 0) {
   process.exit(1);
 }
 
-const sorted = [...next.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-fs.writeFileSync(sidecar, "choices=" + sorted.map(([k, v]) => `${k}:${v}`).join(",") + "\n");
-console.log(`Saved ${sorted.length} choice(s) to ${sidecar}`);
+writeChoices(fixture, next);
+console.log(`Saved ${next.size} choice(s) to ${sidecarOf(fixture)}`);

@@ -30,6 +30,16 @@ Replay.parse                 split into sections (setup / turns / checkups)
 instances on the board, hand, discard, attachments, stadium, …), so every
 inference sees the board *as it was before the group*.
 
+**Lookahead.** A few effects are only worded in the group *after* the one they
+change, so `enrichStepAhead` (and the card-count check) also pass the following
+group (`Context.nextGroup`). Today's one use: a knocked-out Pokémon's attached
+cards that the log does not list in the knock-out but moves to the hand in the next
+group (Huntail's Energy, "into your hand instead of the discard pile") are kept
+off the discard pile (`keptAfterKnockOut`). Card counts are checked after every
+group, so those cards must exist somewhere between the knock-out and the later
+line. Use the lookahead before adding a card rule when the log already shows the
+destination.
+
 ## 2. Where did the card come from? (moves)
 
 Each group yields a list of **moves**: `player, cards, count, from zone → to
@@ -47,6 +57,7 @@ pre-evolution under a Pokémon), stadium, unknown.
 | "discarded <card>" (named) | checked in this order: **top line** → hand; `DiscardsFromDeck` → deck; the card is the Stadium in play (or the group is a stadium play) → stadium → discard; the card is the known **top of the deck** → deck; the card is in the tracked hand → hand; the player's hand has **cards the log never showed** (an opponent's hand, an unseen draw, a mulligan) → **hand**; otherwise (the whole hand is known and the card is not in it) → **deck, flagged inferred** | – (the order above *is* the override chain). A discard is far more often from the hand than off the deck, so the hand is the default and the cards that discard from the deck are the flagged exceptions |
 | "discarded N cards" | hand → discard | `DiscardsFromDeck`; `DiscardsFromOpponentHand` |
 | "shuffled N cards into deck" | hand → deck | checked in this order: `ShufflesOpponentBench` (detail line) → the opponent's benched Pokémon plus everything attached/under them; Pokémon **ability** group (a benched Pokémon shuffling itself, plus its buried pre-evolutions) → board → deck; `ShufflesFromDiscard` → discard → deck; cards the player doesn't hold but has **attached** to a Pokémon → off that Pokémon → deck; otherwise hand → deck |
+| "moved X to <slot>" followed by "moved Y to their deck/discard" (Ditto's Surprisingly Transform, Transformation Tome) | `pairSwaps` joins the two lines into one `Transformed`: **the same Pokémon instance** takes the new card (slot, attached cards and damage stay; the old card's pre-evolutions go away). The old card goes to a pile and the new one comes out of that same pile: the deck for Ditto, the discard pile for Tome | – |
 | "moved X to hand" | discard → hand when the card is in the discard, else a Pokémon bounced off the board | `ReturnsFromBoardToHand`: the Pokémon **and its attached cards** (or just attached Energy, Wally's Compassion) come off the board |
 | "moved X to the discard pile" (named) | read as a discard (see above) | – |
 | "took N Prize cards" + "A card was added to hand" | prizes → hand | late/early lines regrouped, see §4 |
@@ -96,7 +107,7 @@ The log sometimes credits lines to the wrong player. Rules, applied before moves
 
 Done in `Enrich.groupSection`, so group numbers agree everywhere:
 
-- a prize taken is followed by one "added to hand" line per card; a first such
+- a prize taken is followed by one "added to hand" line per card (only lines of the player who took it join the group: the opponent's draw in between stays where it is); a first such
   line may come **before** "took N Prize cards", and the rest may come **later**
   after other events (e.g. a knock-out): they are gathered into the prize group
   until the count is met
@@ -142,6 +153,16 @@ A choice is offered only if **two or more distinct candidates remain**. Copies a
 *indistinguishable* (one option) when they share: Active-vs-bench, the same
 pre-evolutions **by name**, the same attached cards **by name** (including cards
 earlier lines of the same group just attached), and the same damage.
+
+Which copy a line means can often be settled from later evidence, without asking:
+`npm run solve-choices -- --all [--write]` replays every open question with each
+candidate and keeps one only if it makes the replay strictly better (it gets
+further, or has fewer warnings; ties are decided by the Energy check: an attacker
+holding fewer Energy than the same attack was ever used with in other fixtures is
+suspect). Ties stay open: the card count cannot see them (for example which of two
+copies holds an attachment that never matters). `npm run review-choices` asks those
+one at a time, attachment questions first, and saves each answer. The MCP tool
+`solve_choices` does the first part for one replay.
 
 Decisions:
 - Stored in the URL (`choices=section.group.line.role:instance`, line 0 = the top
@@ -286,6 +307,8 @@ out of Standard.
 - `npm test` — Elm unit tests + URL-param tests
 - Offline (no network): `npm run check-fixtures` runs both of these.
   - `npm run validate-fixtures` — every fixture parses (sections, turns, players, result)
+  - `npm run solve-choices -- --all` / `npm run review-choices` — settle the
+    same-name guesses (§5) so that every fixture carries correct choices
   - `npm run card-count-check:all` — replays every fixture and requires both players'
     cards to total 60 after **every** group, printing only the failures.
     For one fixture: `node scripts/card-count-check.js replay_fixtures/<name>.txt` (or

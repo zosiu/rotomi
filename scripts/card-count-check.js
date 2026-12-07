@@ -3,7 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { Elm } = require("./card-count-check-elm.js");
+const { runCheck, savedChoices, fixtureFiles } = require("./fixtures-lib.js");
 
 // --- CLI parsing ---
 
@@ -31,52 +31,33 @@ if (args.length === 0 || args[0] === "--help" || args[0] === "-h") {
   process.exit(0);
 }
 
-// Choices saved next to the fixture (which same-name Pokémon each ambiguous line
-// means): replay_fixtures/<name>.choices, one "choices=..." line or the bare value.
-function savedChoices(filePath) {
-  const sidecar = filePath.replace(/\.txt$/, ".choices");
-  if (sidecar !== filePath && fs.existsSync(sidecar)) {
-    return fs.readFileSync(sidecar, "utf8").trim().replace(/^choices=/, "");
-  }
-  return "";
-}
-
 // Relative to project root → served by elm-live at http://localhost:8000/
 function defaultReplayUrl(filePath) {
   const relativePath = path.relative(process.cwd(), path.resolve(filePath)).replace(/\\/g, "/");
   return "http://localhost:8000/" + relativePath;
 }
 
-// Run the Elm worker on one fixture: resolves { output, ok }.
-function check(filePath, replayUrl) {
-  return new Promise((resolve) => {
-    let content;
-    try {
-      content = fs.readFileSync(filePath, "utf8");
-    } catch {
-      resolve({ output: "Cannot read file: " + filePath + "\n", ok: false });
-      return;
-    }
-    const app = Elm.CardCountCheck.init({
-      flags: { name: path.basename(filePath), content, replayUrl, choices: savedChoices(filePath) },
-    });
-    app.ports.done.subscribe(resolve);
-  });
+// Run the Elm worker on one fixture: resolves { output, ok, ... }.
+async function check(filePath, replayUrl) {
+  let content;
+  try {
+    content = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return { output: "Cannot read file: " + filePath + "\n", ok: false };
+  }
+  return runCheck({ name: path.basename(filePath), content, replayUrl, choices: savedChoices(filePath) });
 }
 
 async function main() {
   if (args[0] === "--all") {
     const dir = args[1] ?? "replay_fixtures";
-    let files;
-    try {
-      files = fs.readdirSync(dir).filter((f) => f.endsWith(".txt")).sort();
-    } catch {
-      console.error("Cannot read directory: " + dir);
+    const files = fixtureFiles(dir);
+    if (files.length === 0) {
+      console.error("No .txt fixtures in: " + dir);
       process.exit(1);
     }
     let failed = 0;
-    for (const f of files) {
-      const filePath = path.join(dir, f);
+    for (const filePath of files) {
       const { output, ok } = await check(filePath, defaultReplayUrl(filePath));
       if (!ok) {
         failed += 1;

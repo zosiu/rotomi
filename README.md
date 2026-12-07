@@ -43,6 +43,10 @@ they need the network:
 | `npm run check-fixtures` | no | the two above together |
 | `npm run validate-cards` | yes (card API) | every card id resolves, names match, alternate prints have a picture; regulation-mark report |
 
+Other fixture tools: `npm run fetch-fixture -- <TrainingCourt link>` saves a log into
+`replay_fixtures/`; `npm run save-choices -- <fixture.txt> <viewer link | choices>`
+saves the same-name choices you made in the viewer (`--merge` keeps earlier ones).
+
 `validate-fixtures` and `validate-cards` accept an optional directory argument
 (`node scripts/validate-fixtures.js path/to/other/fixtures`). All of them exit
 non-zero on failure, so they can be added to CI; the offline ones can run anywhere.

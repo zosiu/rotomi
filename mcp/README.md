@@ -52,6 +52,7 @@ Environment variables: `ROTOMI_VIEWER_URL` (address used for links back to the v
 | `draw_chain` | Odds for a chain of events where each draw changes what comes next |
 | `render_position` | A picture of a position, or of an alternative with edits (for you, not Claude) |
 | `lookup_card`, `get_rules` | Card text; the rules document |
+| `solve_choices` | Which same-name Pokémon a line means, worked out from card-count evidence (for fixture maintenance) |
 
 ### `describe_position {link, section?, group?, lang?}`
 
@@ -307,6 +308,7 @@ The logic is Elm; JavaScript is only where Elm cannot reach (MCP over stdio, net
 | `mcp/server.js` | The MCP tools (schemas), asks Elm and returns its answer |
 | `mcp/replay-source.js`, `links.js` | Fetch the log from a link; links back to the viewer (the viewer's own `url-params.js`) |
 | `mcp/cards.js`, `picture.js` | Fetch and cache card text and art |
+| `scripts/solve-choices-lib.js`, `fixtures-lib.js` | `solve_choices`: runs the card-count worker (`src/CardCountCheck.elm`, also built by `npm run mcp:build`) with each candidate |
 
 ## Tests
 

@@ -36,7 +36,7 @@ import Replay exposing (Section(..))
 import Url
 
 
-port done : { output : String, ok : Bool, reached : Int, groups : Int, warnings : List String } -> Cmd msg
+port done : { output : String, ok : Bool, reached : Int, groups : Int, warnings : List String, choices : List ChoiceRecord, attacks : List AttackRecord } -> Cmd msg
 
 
 type alias FileInput =
@@ -305,6 +305,8 @@ type alias FailInfo =
     , blueDuplicates : List ( Action.CardRef, Int )
     , blueHasUnknowns : Bool
     , warnings : List String
+    , choices : List ChoiceRecord
+    , attacks : List AttackRecord
     }
 
 
@@ -502,11 +504,44 @@ detectAndCorrectGroup red blue indexed gs =
     ( { group | action = newTopAction, details = newDetails }, allWarns )
 
 
-checkGroups : String -> String -> Dict String Int -> List IndexedGroup -> Result FailInfo ( GameState, List String )
+{-| What the solver reads besides the pass/fail: the open same-name questions and
+how many Energy each attacker held. -}
+type alias Progress =
+    { gs : GameState
+    , warnings : List String
+    , choices : List ChoiceRecord
+    , attacks : List AttackRecord
+    }
+
+
+type alias ChoiceRecord =
+    { key : String
+    , candidates : List Int
+    , guess : Int
+    , kind : String
+    , text : String
+    }
+
+
+type alias AttackRecord =
+    { at : String
+    , pokemon : String
+    , move : String
+    , energy : Int
+    }
+
+
+checkGroups : String -> String -> Dict String Int -> List IndexedGroup -> Result FailInfo Progress
 checkGroups red blue choices groups =
     foldUntilError
-        (\indexed ( gs, warns ) ->
+        (\indexed progress ->
             let
+                gs =
+                    progress.gs
+
+                warns =
+                    progress.warnings
+
                 -- Enrich corrects the owner of discard lines itself; this only
                 -- reports where it had to.
                 ( _, newWarnings ) =
@@ -556,41 +591,41 @@ checkGroups red blue choices groups =
                                     ++ ")"
                             )
 
-                choiceWarnings =
+                openChoices =
                     newGs.choicePoints
                         |> List.filter (not << .decided)
                         |> List.map
                             (\cp ->
-                                "  ℹ  guessed which "
-                                    ++ cp.card.name
-                                    ++ " (section "
-                                    ++ String.fromInt indexed.sectionIndex
-                                    ++ ", group "
-                                    ++ String.fromInt indexed.groupIndex
-                                    ++ ", line "
-                                    ++ String.fromInt cp.line
-                                    ++ ", role "
-                                    ++ String.fromInt cp.role
-                                    ++ "): "
-                                    ++ String.join " / " (List.map (\c -> c.slot ++ " #" ++ String.fromInt c.instance ++ " (" ++ String.fromInt c.attached ++ " attached)") cp.candidates)
-                                    ++ ", assumed "
-                                    ++ (cp.candidates |> List.filter (\c -> c.instance == cp.guess) |> List.head |> Maybe.map .slot |> Maybe.withDefault "?")
-                                    ++ " [choice "
-                                    ++ String.fromInt indexed.sectionIndex
-                                    ++ "."
-                                    ++ String.fromInt indexed.groupIndex
-                                    ++ "."
-                                    ++ String.fromInt cp.line
-                                    ++ "."
-                                    ++ String.fromInt cp.role
-                                    ++ " candidates="
-                                    ++ String.join "," (List.map (.instance >> String.fromInt) cp.candidates)
-                                    ++ " guess="
-                                    ++ String.fromInt cp.guess
-                                    ++ " kind="
-                                    ++ choiceKindAt indexed cp.line
-                                    ++ "]"
+                                { key =
+                                    String.join "."
+                                        [ String.fromInt indexed.sectionIndex
+                                        , String.fromInt indexed.groupIndex
+                                        , String.fromInt cp.line
+                                        , String.fromInt cp.role
+                                        ]
+                                , candidates = List.map .instance cp.candidates
+                                , guess = cp.guess
+                                , kind = choiceKindAt indexed cp.line
+                                , text =
+                                    "guessed which "
+                                        ++ cp.card.name
+                                        ++ " (section "
+                                        ++ String.fromInt indexed.sectionIndex
+                                        ++ ", group "
+                                        ++ String.fromInt indexed.groupIndex
+                                        ++ ", line "
+                                        ++ String.fromInt cp.line
+                                        ++ ", role "
+                                        ++ String.fromInt cp.role
+                                        ++ "): "
+                                        ++ String.join " / " (List.map (\c -> c.slot ++ " #" ++ String.fromInt c.instance ++ " (" ++ String.fromInt c.attached ++ " attached)") cp.candidates)
+                                        ++ ", assumed "
+                                        ++ (cp.candidates |> List.filter (\c -> c.instance == cp.guess) |> List.head |> Maybe.map .slot |> Maybe.withDefault "?")
+                                }
                             )
+
+                choiceWarnings =
+                    List.map (\c -> "  ℹ  " ++ c.text) openChoices
 
                 -- How many Energy the attacker held when it attacked (before this group):
                 -- the same attack in other games tells whether that is too few.
@@ -599,23 +634,16 @@ checkGroups red blue choices groups =
                         Just (Action.UsedAttack u) ->
                             case u.attacker.instance of
                                 Just iid ->
-                                    [ "  ℹ  [attack "
-                                        ++ String.fromInt indexed.sectionIndex
-                                        ++ "."
-                                        ++ String.fromInt indexed.groupIndex
-                                        ++ " pokemon="
-                                        ++ u.attacker.card.name
-                                        ++ " move="
-                                        ++ u.move
-                                        ++ " energy="
-                                        ++ String.fromInt
-                                            (gs.attachments
+                                    [ { at = String.fromInt indexed.sectionIndex ++ "." ++ String.fromInt indexed.groupIndex
+                                      , pokemon = u.attacker.card.name
+                                      , move = u.move
+                                      , energy =
+                                            gs.attachments
                                                 |> List.filter (\e -> e.instanceId == iid)
                                                 |> List.concatMap .items
                                                 |> List.filter (\c -> String.contains "Energy" c.name)
                                                 |> List.length
-                                            )
-                                        ++ "]"
+                                      }
                                     ]
 
                                 Nothing ->
@@ -625,7 +653,7 @@ checkGroups red blue choices groups =
                             []
 
                 allWarns =
-                    warns ++ newWarnings ++ discardWarning ++ targetWarnings ++ choiceWarnings ++ attackUse
+                    warns ++ newWarnings ++ discardWarning ++ targetWarnings ++ choiceWarnings
             in
             if redBD.total /= 60 || blueBD.total /= 60 || discardMismatch then
                 Err
@@ -638,12 +666,14 @@ checkGroups red blue choices groups =
                     , blueDuplicates = duplicatesOnBoard gs.bench.blue gs.active.blue
                     , blueHasUnknowns = List.any ((==) Nothing) newGs.hand.red
                     , warnings = allWarns
+                    , choices = progress.choices ++ openChoices
+                    , attacks = progress.attacks ++ attackUse
                     }
 
             else
-                Ok ( newGs, allWarns )
+                Ok { gs = newGs, warnings = allWarns, choices = progress.choices ++ openChoices, attacks = progress.attacks ++ attackUse }
         )
-        ( initialState, [] )
+        { gs = initialState, warnings = [], choices = [], attacks = [] }
         groups
 
 
@@ -801,13 +831,7 @@ choiceKindAt indexed line =
         |> Maybe.withDefault "other"
 
 
-{-| Lines meant for the solver (attack uses), not for people. -}
-isMachineLine : String -> Bool
-isMachineLine =
-    String.startsWith "  ℹ  [attack"
-
-
-checkFile : FileInput -> { output : String, ok : Bool, reached : Int, groups : Int, warnings : List String }
+checkFile : FileInput -> { output : String, ok : Bool, reached : Int, groups : Int, warnings : List String, choices : List ChoiceRecord, attacks : List AttackRecord }
 checkFile flags =
     let
         replay =
@@ -820,6 +844,8 @@ checkFile flags =
             , reached = 0
             , groups = 0
             , warnings = []
+            , choices = []
+            , attacks = []
             }
 
         Just players ->
@@ -831,10 +857,10 @@ checkFile flags =
                     checkGroups players.red players.blue (Main.decodeChoices flags.choices) groups
             in
             case result of
-                Ok ( _, allWarns ) ->
+                Ok { warnings, choices, attacks } ->
                     let
                         ( guessLines, otherWarns ) =
-                            List.partition (String.startsWith "  ℹ  guessed") (List.filter (not << isMachineLine) allWarns)
+                            List.partition (String.startsWith "  ℹ  guessed") warnings
 
                         warns =
                             otherWarns
@@ -858,7 +884,9 @@ checkFile flags =
                     , ok = True
                     , reached = List.length groups
                     , groups = List.length groups
-                    , warnings = allWarns
+                    , warnings = warnings
+                    , choices = choices
+                    , attacks = attacks
                     }
 
                 Err fail ->
@@ -876,7 +904,7 @@ checkFile flags =
                                     ++ String.fromInt fail.groupIndex
 
                         ( failGuesses, failOther ) =
-                            List.partition (String.startsWith "  ℹ  guessed") (List.filter (not << isMachineLine) fail.warnings)
+                            List.partition (String.startsWith "  ℹ  guessed") fail.warnings
 
                         -- The guesses nearest the failure are the likely suspects.
                         shownWarnings =
@@ -912,4 +940,6 @@ checkFile flags =
                             |> List.length
                     , groups = List.length groups
                     , warnings = fail.warnings
+                    , choices = fail.choices
+                    , attacks = fail.attacks
                     }

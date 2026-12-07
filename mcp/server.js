@@ -952,19 +952,11 @@ server.registerTool(
 let corpusPromise;
 function fixtureCorpus(attackUsesOf, attackCorpus) {
   corpusPromise ??= (async () => {
-    const dir = path.join(__dirname, "..", "replay_fixtures");
+    const { runCheck, savedChoices, fixtureFiles } = require("../scripts/fixtures-lib.js");
     const games = new Map();
-    if (fs.existsSync(dir)) {
-      const { Elm } = require("../scripts/card-count-check-elm.js");
-      for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".txt"))) {
-        const side = path.join(dir, f.replace(/\.txt$/, ".choices"));
-        const choices = fs.existsSync(side) ? fs.readFileSync(side, "utf8").trim().replace(/^choices=/, "") : "";
-        const r = await new Promise((resolve) => {
-          const app = Elm.CardCountCheck.init({ flags: { name: f, content: fs.readFileSync(path.join(dir, f), "utf8"), replayUrl: "", choices } });
-          app.ports.done.subscribe(resolve);
-        });
-        games.set(f, attackUsesOf(r.warnings));
-      }
+    for (const f of fixtureFiles(path.join(__dirname, "..", "replay_fixtures"))) {
+      const result = await runCheck({ name: path.basename(f), content: fs.readFileSync(f, "utf8"), choices: savedChoices(f) });
+      games.set(path.basename(f), attackUsesOf(result));
     }
     return attackCorpus(games)("replay");
   })();

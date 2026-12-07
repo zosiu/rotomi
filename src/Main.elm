@@ -1091,12 +1091,6 @@ fetchMissingCards cache cards =
         |> fetchCards
 
 
-scrollToBottom : Cmd Msg
-scrollToBottom =
-    Browser.Dom.setViewportOf "action-content" 0 999999
-        |> Task.attempt (\_ -> NoOp)
-
-
 scrollToTop : Cmd Msg
 scrollToTop =
     Browser.Dom.setViewportOf "action-content" 0 0
@@ -5030,37 +5024,6 @@ isTookPrizePlay play =
     play.tookPrize
 
 
-viewCurrentPlay : Replay.Players -> Dict String CardData -> CurrentPlay -> Html Msg
-viewCurrentPlay players cache play =
-    let
-        isTookPrize =
-            isTookPrizePlay play
-
-        redPlayedCard =
-            if play.player == players.red then
-                play.card
-
-            else
-                Nothing
-
-        bluePlayedCard =
-            if play.player /= players.red then
-                play.card
-
-            else
-                Nothing
-    in
-    div
-        [ style "display" "flex"
-        , style "flex-direction" "row"
-        , style "align-items" "flex-start"
-        , style "gap" "0.75rem"
-        , style "overflow-x" "auto"
-        , style "padding-bottom" "4px"
-        ]
-        [ viewPlayerPlayInfo cache False isTookPrize (playLabelOf play) "#c53030" play.blue bluePlayedCard
-        , viewPlayerPlayInfo cache False isTookPrize (playLabelOf play) "#2c5282" play.red redPlayedCard
-        ]
 
 
 -- VIEW
