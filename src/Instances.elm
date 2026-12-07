@@ -293,6 +293,19 @@ applyActionToInstances action state =
                 Nothing ->
                     state
 
+        -- A swap in place: same instance, slot and attached cards; only the card
+        -- changes (and nothing is buried under it).
+        Action.Transformed { to, instance } ->
+            case instance of
+                Just iid ->
+                    { state
+                        | cards = Dict.insert iid to state.cards
+                        , evolvedFrom = Dict.remove iid state.evolvedFrom
+                    }
+
+                Nothing ->
+                    state
+
         Action.MovedToActive { pokemon } ->
             case pokemon.instance of
                 Just iid ->

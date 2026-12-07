@@ -64,6 +64,8 @@ type alias Context =
     , groupChoices : Dict ( Int, Int ) Int
     , attachedCards : InstanceId -> List CardRef
     , damageOf : InstanceId -> Int
+    , -- The group right after this one (not yet enriched), when the driver has it: some effects are worded there.
+      nextGroup : Maybe ActionGroup
     }
 
 
@@ -171,8 +173,15 @@ problemsOf ctx group lineStates =
             case pokemon.instance of
                 Just iid ->
                     let
-                        ( attached, under ) =
+                        ( allAttached, under ) =
                             holdings state iid
+
+                        -- what the next group says was kept (Huntail) is not expected in the list
+                        kept =
+                            keptAfterKnockOut ctx group
+
+                        attached =
+                            List.foldl (\c rest -> removeFirstWhere (\a -> a.id == c.id) rest) allAttached kept
 
                         listed =
                             listedInGroup group
@@ -281,6 +290,13 @@ problemsOf ctx group lineStates =
                 Devolved d ->
                     if d.instance == Nothing then
                         [ problem line ("No " ++ d.from.name ++ " of " ++ d.owner ++ "'s is in play to devolve.") ]
+
+                    else
+                        []
+
+                Transformed t ->
+                    if t.instance == Nothing then
+                        [ problem line ("No " ++ t.from.name ++ " of " ++ t.player ++ "'s is in play to swap with " ++ t.to.name ++ ".") ]
 
                     else
                         []
@@ -407,6 +423,7 @@ enrichGroup ctx raw =
                 |> normalizeBothHandsShuffle ctx
                 |> normalizeOpponentShuffle ctx
                 |> correctStadiumActivation ctx
+                |> pairSwaps
                 |> correctDevolutionOwners
                 |> correctGroupPlayers ctx
                 |> correctDiscardOwners ctx
@@ -566,6 +583,10 @@ roleInfos defenderOwner countersAt groupListed listed action =
         Evolved e ->
             [ info 0 { player = e.player, card = e.from, instance = Nothing } AtLine (positional e.position) ]
 
+        -- The Pokémon being swapped out (the old card names it).
+        Transformed t ->
+            [ info 0 { player = t.player, card = t.from, instance = Nothing } AtLine (positional t.position) ]
+
         -- The attack's main damage hits the Defending (Active) Pokémon.
         Devolved d ->
             [ (\i -> { i | devolvesTo = Just d.to }) (info 0 { player = d.owner, card = d.from, instance = Nothing } AtLine (positional d.position)) ]
@@ -600,7 +621,8 @@ roleInfos defenderOwner countersAt groupListed listed action =
             [ info 0 d.pokemon AfterGroup ActiveOnly ]
 
         HealedDamage d ->
-            [ info 0 d.pokemon AfterGroup Anywhere ]
+            -- only a copy that has that much damage can be healed
+            [ (\i -> { i | minDamage = d.amount }) (info 0 d.pokemon AfterGroup Anywhere) ]
 
         PlacedDamageCounters d ->
             [ info 0 d.pokemon AfterGroup countersAt ]
@@ -637,6 +659,9 @@ roleInstance role action =
 
         ( 0, Devolved d ) ->
             d.instance
+
+        ( 0, Transformed t ) ->
+            t.instance
 
         ( 1, UsedAttack u ) ->
             u.target |> Maybe.andThen (\t -> t.defender.instance)
@@ -693,6 +718,9 @@ setRoleInstance role iid action =
 
         ( 0, Devolved d ) ->
             Devolved { d | instance = Just iid }
+
+        ( 0, Transformed t ) ->
+            Transformed { t | instance = Just iid }
 
         ( 1, UsedAttack u ) ->
             UsedAttack { u | target = u.target |> Maybe.map (\t -> { t | defender = set t.defender }) }
@@ -1381,8 +1409,14 @@ absorb prev g =
             else
                 Nothing
 
-        ( TookPrize _, CardAddedToHand _ ) ->
-            Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
+        ( TookPrize taker, CardAddedToHand added ) ->
+            if taker.player /= added.player then
+                -- Credited to the other player: it belongs to that player's own
+                -- prize group; the prize pairing pass moves it there.
+                Nothing
+
+            else
+                Just { prev | details = prev.details ++ [ { raw = g.raw, action = g.action, bullets = [] } ] }
 
         ( KnockedOut { pokemon }, CardDiscardedFrom info ) ->
             if sameCard pokemon info.pokemon then
@@ -1619,6 +1653,12 @@ type alias Flags =
     , -- The Pokémon in play that discards itself (DiscardsFromBoard), when it is the one using the ability.
       boardDiscard : Maybe String
     , deckFromDiscard : Bool
+    , -- the Pokémon "drawn and played" into play come from the discard pile (PlaysFromDiscard)
+      playFromDiscard : Bool
+    , -- the discards come from the player's own hand (DiscardsFromHand), whatever else is known
+      handDiscard : Bool
+    , -- playing the card also discards a second copy from the hand (PlaysTwoCopies)
+      playsTwoCopies : Bool
     , isStadium : Bool
     , fromPrizes : Bool
     , abilityCardId : Maybe String
@@ -1630,7 +1670,8 @@ movesForGroup : Context -> ActionGroup -> List Move
 movesForGroup ctx group =
     let
         ability =
-            isPokemonAbilityGroup group
+            -- a card known to shuffle itself in from the discard pile (Caretaker) is a Trainer, not a Pokémon's ability
+            isPokemonAbilityGroup group && not (isDiscardShuffleGroup group)
 
         -- Attached items and evolution cards come from the deck when the group shuffles the deck (a search effect:
         -- Joltik, Crispin) or "their cards" (the revealed cards put back or on the bottom: Ruler's
@@ -1675,6 +1716,9 @@ movesForGroup ctx group =
                 else
                     Nothing
             , deckFromDiscard = has CardKnowledge.PutsOnDeckFromDiscard group
+            , playFromDiscard = has CardKnowledge.PlaysFromDiscard group
+            , handDiscard = has CardKnowledge.DiscardsFromHand group
+            , playsTwoCopies = has CardKnowledge.PlaysTwoCopies group
             , isStadium =
                 case group.action of
                     PlayedStadium _ ->
@@ -1735,10 +1779,174 @@ movesForGroup ctx group =
                     _ ->
                         actionMoves ctx flags True [] group.action
 
+        comboParts =
+            CardKnowledge.comboPartsOf group
+
         detailMoves i detail =
-            actionMoves ctx { flags | line = i + 1 } False (detailCards detail) detail.action
+            actionMoves ctx (comboLineFlags comboParts group.details i { flags | line = i + 1 }) False (detailCards detail) detail.action
     in
-    topMoves ++ List.concat (List.indexedMap detailMoves group.details)
+    topMoves ++ List.concat (List.indexedMap detailMoves group.details) ++ unlistedKnockOutCards ctx group
+
+
+{-| A knock out discards everything attached, and the log lists it all. When it
+lists less, the rest was kept back by an effect the log words in the NEXT group
+(Huntail's Diver's Catch puts the Energy into the hand "instead of the discard
+pile": "moved N cards to their hand", listing them). Those cards do leave the
+Pokémon, so they go to the discard pile for now and that next line moves them
+on. Only cards the next group names count: any other shortfall is a copy mix-up
+in what we think is attached, not something the log omitted. -}
+unlistedKnockOutCards : Context -> ActionGroup -> List Move
+unlistedKnockOutCards ctx group =
+    case group.action of
+        KnockedOut { pokemon } ->
+            case keptAfterKnockOut ctx group of
+                [] ->
+                    []
+
+                kept ->
+                    [ mkMove pokemon.player kept (List.length kept) (refZone ctx pokemon) ZDiscard True ]
+
+        _ ->
+            []
+
+
+{-| The cards attached to the Pokémon of a knock out group that the knock out does
+not list but the next group moves to the hand (matched by card id, one for one). -}
+keptAfterKnockOut : Context -> ActionGroup -> List CardRef
+keptAfterKnockOut ctx group =
+    case ( group.action, ctx.nextGroup ) of
+        ( KnockedOut { pokemon }, Just next ) ->
+            case pokemon.instance of
+                Just iid ->
+                    let
+                        takeListed listed attached =
+                            case listed of
+                                [] ->
+                                    attached
+
+                                c :: rest ->
+                                    takeListed rest (removeFirstWhere (\a -> a.id == c.id) attached)
+
+                        unlisted =
+                            takeListed (listedInGroup group) (ctx.attachedCards iid)
+
+                        movedToHandNext =
+                            next.details
+                                |> List.concatMap
+                                    (\d ->
+                                        case d.action of
+                                            MovedToHand { player, card } ->
+                                                if player == pokemon.player then
+                                                    maybeToList card ++ listedCards d
+
+                                                else
+                                                    []
+
+                                            _ ->
+                                                []
+                                    )
+                    in
+                    List.foldl
+                        (\c ( pool, acc ) ->
+                            case splitFirst (\p -> p.id == c.id) pool of
+                                ( Just _, rest ) ->
+                                    ( rest, acc ++ [ c ] )
+
+                                ( Nothing, _ ) ->
+                                    ( pool, acc )
+                        )
+                        ( movedToHandNext, [] )
+                        unlisted
+                        |> Tuple.second
+
+                Nothing ->
+                    []
+
+        _ ->
+            []
+
+
+removeFirstWhere : (a -> Bool) -> List a -> List a
+removeFirstWhere pred list =
+    case list of
+        [] ->
+            []
+
+        x :: xs ->
+            if pred x then
+                xs
+
+            else
+                x :: removeFirstWhere pred xs
+
+
+
+{-| Whether a detail line is one of the discards a combo hands out rule by rule. -}
+isDiscardLine : DetailAction -> Bool
+isDiscardLine detail =
+    case detail.action of
+        DiscardedCard _ ->
+            True
+
+        Discarded _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A combo is read line by line: the n-th discard line of the group follows the n-th discarding rule of the combo
+(the last rule covers any further lines), so one group can discard from the hand and then from the deck. Without a
+combo the group's rules apply to every line, as before. -}
+comboLineFlags : List CardKnowledge.Rule -> List DetailAction -> Int -> Flags -> Flags
+comboLineFlags parts details i flags =
+    let
+        discarding =
+            List.filter (\r -> List.member r [ CardKnowledge.DiscardsFromHand, CardKnowledge.DiscardsFromOpponentHand, CardKnowledge.DiscardsFromDeck, CardKnowledge.DiscardsFromBoard ]) parts
+
+        nth =
+            details |> List.take i |> List.filter isDiscardLine |> List.length
+
+        thisIsDiscard =
+            details |> List.drop i |> List.head |> Maybe.map isDiscardLine |> Maybe.withDefault False
+
+        rule =
+            case List.drop nth discarding of
+                r :: _ ->
+                    Just r
+
+                [] ->
+                    List.head (List.reverse discarding)
+
+        cleared =
+            { flags | deckDiscard = False, handDiscard = False, boardDiscard = Nothing, opponentDiscard = Nothing }
+    in
+    if List.isEmpty discarding || not thisIsDiscard then
+        flags
+
+    else
+        case rule of
+            Just CardKnowledge.DiscardsFromDeck ->
+                { cleared | deckDiscard = True }
+
+            Just CardKnowledge.DiscardsFromBoard ->
+                { cleared | boardDiscard = flags.boardDiscard }
+
+            Just CardKnowledge.DiscardsFromOpponentHand ->
+                { cleared | handDiscard = True, opponentDiscard = flags.opponentDiscard }
+
+            _ ->
+                { cleared | handDiscard = True }
+
+
+{-| Where cards "drawn and played" into play come from: the deck, unless the card puts them there from the discard pile. -}
+drawnFrom : Flags -> Zone
+drawnFrom flags =
+    if flags.playFromDiscard then
+        ZDiscard
+
+    else
+        ZDeck
 
 
 mkMove : String -> List CardRef -> Int -> Zone -> Zone -> Bool -> Move
@@ -2052,10 +2260,10 @@ actionMovesBase ctx flags isTop bullets action =
                     [ mkMove player [ card ] 1 ZDeck ZHand False ]
 
                 Just position ->
-                    [ mkMove player [ card ] 1 ZDeck (positionZone position) False ]
+                    [ mkMove player [ card ] 1 (drawnFrom flags) (positionZone position) False ]
 
         DrewAndPlayed { player, count, position } ->
-            [ mkMove player [] count ZDeck (positionZone position) False ]
+            [ mkMove player (if List.length bullets == count then bullets else []) count (drawnFrom flags) (positionZone position) False ]
 
         CardAddedToHand { card, player } ->
             if flags.fromPrizes && not isTop then
@@ -2101,6 +2309,10 @@ actionMovesBase ctx flags isTop bullets action =
                 -- A Pokémon on the Bench using its own ability (logged as "played"): nothing leaves the hand.
                 []
 
+            else if isTop && flags.playsTwoCopies then
+                -- "You must play 2 ... at once": the log shows one card, the other copy is discarded too.
+                [ mkMove player [ card, card ] 2 ZHand ZDiscard False ]
+
             else
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
@@ -2135,6 +2347,22 @@ actionMovesBase ctx flags isTop bullets action =
         Devolved { owner, to } ->
             [ mkMove owner [ to ] 1 ZBuried ZUnknown False ]
 
+        -- A swap in place: the new card comes from the deck or the discard pile
+        -- into the slot, the old one goes back there. The Pokémon (instance, with
+        -- its attached cards and damage) stays, so this is not a LeftPlay.
+        Transformed { player, from, to, position, toDeck } ->
+            let
+                pile =
+                    if toDeck then
+                        ZDeck
+
+                    else
+                        ZDiscard
+            in
+            [ mkMove player [ to ] 1 pile (positionZone position) False
+            , mkMove player [ from ] 1 (positionZone position) pile False
+            ]
+
         Discarded { player, count } ->
             [ mkMove (Maybe.withDefault player flags.opponentDiscard)
                 bullets
@@ -2155,6 +2383,9 @@ actionMovesBase ctx flags isTop bullets action =
                 [ leavePlay ctx player card ZDiscard ]
 
             else if isTop then
+                [ mkMove player [ card ] 1 ZHand ZDiscard False ]
+
+            else if flags.handDiscard then
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
             else if flags.deckDiscard then
@@ -2741,7 +2972,16 @@ resolveAction env isTop n action =
             PoisonCheckupDamage { pokemon = set (first env.post pokemon) pokemon, counters = counters }
 
         HealedDamage { pokemon, amount } ->
-            HealedDamage { pokemon = set (first env.post pokemon) pokemon, amount = amount }
+            let
+                copies =
+                    List.filterMap identity [ activeOf env.post pokemon.player pokemon.card.id ]
+                        ++ benchOf env.post pokemon.player pokemon.card.id
+
+                -- the copy that has the damage being healed
+                damaged =
+                    List.filter (\iid -> env.damageOf iid >= amount) copies
+            in
+            HealedDamage { pokemon = set (List.head damaged |> orElse (first env.post pokemon)) pokemon, amount = amount }
 
         PlacedDamageCounters info ->
             let
@@ -2955,6 +3195,21 @@ resolveAction env isTop n action =
                     | instance =
                         fill
                             (List.filter devolvesTo copies |> List.head |> orElse (List.head copies))
+                            info.instance
+                }
+
+        Transformed info ->
+            Transformed
+                { info
+                    | instance =
+                        fill
+                            (case info.position of
+                                BenchSpot ->
+                                    List.head (benchOf env.now info.player info.from.id)
+
+                                _ ->
+                                    activeOf env.now info.player info.from.id
+                            )
                             info.instance
                 }
 
@@ -3598,6 +3853,46 @@ correctDetailPlayer players detail =
 
         _ ->
             detail
+
+
+{-| A swap in place logs two lines: "moved (new) X to the Active Spot / the Bench"
+and then "moved (old) Y to their deck / the discard pile". The first becomes one
+Transformed action (new card from the deck when the old goes back to the deck,
+from the discard pile when the old is discarded), the second only marks that the
+old card left (its moves are on the first). -}
+pairSwaps : Action.ActionGroup -> Action.ActionGroup
+pairSwaps group =
+    let
+        go details =
+            case details of
+                first :: second :: rest ->
+                    case ( first.action, second.action ) of
+                        ( SwapIn s, MovedCardToDeck old ) ->
+                            if s.player == old.player then
+                                swapped s old True first second rest
+
+                            else
+                                first :: go (second :: rest)
+
+                        ( SwapIn s, DiscardedCard old ) ->
+                            if s.player == old.player then
+                                swapped s old False first second rest
+
+                            else
+                                first :: go (second :: rest)
+
+                        _ ->
+                            first :: go (second :: rest)
+
+                _ ->
+                    details
+
+        swapped s old toDeck first second rest =
+            { first | action = Transformed { player = s.player, from = old.card, to = s.card, position = s.position, toDeck = toDeck, instance = Nothing } }
+                :: { second | action = TransformedAway { player = old.player, card = old.card } }
+                :: go rest
+    in
+    { group | details = go group.details }
 
 
 {-| "A devolved B's X to Y" followed by "A moved A's X to their hand": the card

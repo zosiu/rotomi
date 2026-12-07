@@ -95,8 +95,8 @@ initialState =
     }
 
 
-stepGroup : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Action.ActionGroup -> GameState -> GameState
-stepGroup players isSetup groupChoices rawGroup gs =
+stepGroup : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Maybe Action.ActionGroup -> Action.ActionGroup -> GameState -> GameState
+stepGroup players isSetup groupChoices following rawGroup gs =
     let
         red =
             players.red
@@ -105,10 +105,12 @@ stepGroup players isSetup groupChoices rawGroup gs =
         -- board, hand and discard so far.
         group =
             Enrich.enrichGroup
-                (enrichContext players
-                    isSetup
-                    groupChoices
-                    { instances = gs.instances, hand = gs.hand, discard = gs.discard, preEvo = gs.preEvo, attachments = gs.attachments, stadium = Maybe.map (.card >> .name) gs.stadium, deckTop = gs.deckTop, damage = gs.damage, piles = gs.piles, stadiumCard = gs.stadium, totals = { red = 60, blue = 60 } }
+                (Main.withNextGroup following
+                    (enrichContext players
+                        isSetup
+                        groupChoices
+                        { instances = gs.instances, hand = gs.hand, discard = gs.discard, preEvo = gs.preEvo, attachments = gs.attachments, stadium = Maybe.map (.card >> .name) gs.stadium, deckTop = gs.deckTop, damage = gs.damage, piles = gs.piles, stadiumCard = gs.stadium, totals = { red = 60, blue = 60 } }
+                    )
                 )
                 rawGroup
 
@@ -285,6 +287,7 @@ type alias IndexedGroup =
     , groupIndex : Int
     , isSetup : Bool
     , group : Action.ActionGroup
+    , next : Maybe Action.ActionGroup
     }
 
 
@@ -342,14 +345,15 @@ allGroupsIndexed replay =
                         Enrich.groupSection (sectionLines section)
                 in
                 List.indexedMap
-                    (\gi grp ->
+                    (\gi ( grp, following ) ->
                         { sectionIndex = si
                         , groupIndex = gi
                         , isSetup = isSetup
                         , group = grp
+                        , next = following
                         }
                     )
-                    groups
+                    (Main.withNext groups)
             )
         |> List.concat
 
@@ -505,7 +509,7 @@ checkGroups red blue choices groups =
                     detectAndCorrectGroup red blue { indexed | group = Enrich.normalizePairedStadiums indexed.group } gs
 
                 newGs =
-                    stepGroup { red = red, blue = blue } indexed.isSetup (Main.groupChoicesFor choices indexed.sectionIndex indexed.groupIndex) indexed.group gs
+                    stepGroup { red = red, blue = blue } indexed.isSetup (Main.groupChoicesFor choices indexed.sectionIndex indexed.groupIndex) indexed.next indexed.group gs
 
                 redBD =
                     breakdownForRed red newGs

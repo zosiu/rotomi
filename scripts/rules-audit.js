@@ -33,7 +33,7 @@ const DATA_FILE = path.join(ROOT, "card_data", "limitless-standard.json");
 const DECISIONS_FILE = path.join(__dirname, "rules-audit-decisions.json");
 
 // hand-made test replays (dummy_*, cond_*) are not real games: they never count as "seen in a fixture"
-const SYNTHETIC_FIXTURE = /^(dummy|cond|test)_/;
+const SYNTHETIC_FIXTURE = /^(dummy|cond)_/;
 const POSITIONS_FILE = path.join(ROOT, "card_data", "fixture-positions.json");
 function readPositionCache() {
   try { return JSON.parse(fs.readFileSync(POSITIONS_FILE, "utf8")); } catch { return {}; }

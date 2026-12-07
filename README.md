@@ -31,20 +31,19 @@ npm run test:watch # re-run on every file change
 
 ## Fixture validation
 
-Replay fixture files live in `replay_fixtures/`. To verify they all parse
-correctly against the parser logic:
+Replay fixture files live in `replay_fixtures/`. The checks are split by whether
+they need the network:
 
-```sh
-npm run validate-fixtures
-```
+| Command | Needs the network | What it checks |
+|---|---|---|
+| `npm run validate-fixtures` | no | every fixture parses (sections, turns, players, result) |
+| `npm run card-count-check:all` | no | every fixture keeps both players at 60 cards after every action group (see below) |
+| `npm run check-fixtures` | no | the two above together |
+| `npm run validate-cards` | yes (card API) | every card id resolves, names match, alternate prints have a picture; regulation-mark report |
 
-Accepts an optional directory argument:
-
-```sh
-node scripts/validate-fixtures.js path/to/other/fixtures
-```
-
-Exits non-zero on failure, so it can be added to CI.
+`validate-fixtures` and `validate-cards` accept an optional directory argument
+(`node scripts/validate-fixtures.js path/to/other/fixtures`). All of them exit
+non-zero on failure, so they can be added to CI; the offline ones can run anywhere.
 
 ## Card count check
 
@@ -56,6 +55,12 @@ printing a per-category breakdown and a link to open that exact moment in the ap
 
 ```sh
 npm run card-count-check -- replay_fixtures/match_022.txt
+```
+
+Every fixture at once (prints only the failures and a summary):
+
+```sh
+npm run card-count-check:all
 ```
 
 Build once, then run repeatedly without recompiling:

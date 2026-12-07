@@ -3,16 +3,16 @@ module Action exposing
     , ActionGroup
     , BulletAction
     , CardRef
-    , DetailAction
-    , DamageModifier(..)
-    , Effect(..)
-    , Move
     , ChoiceCandidate
     , ChoicePoint
-    , Problem
+    , DamageModifier(..)
+    , DetailAction
+    , Effect(..)
+    , Move
     , PokemonRef
     , PokemonTarget
     , Position(..)
+    , Problem
     , Zone(..)
     , groupLines
     , parseAction
@@ -20,6 +20,7 @@ module Action exposing
     )
 
 import Replay exposing (ReplayLine(..))
+
 
 
 -- SUPPORTING TYPES
@@ -33,7 +34,8 @@ type alias CardRef =
 
 {-| `instance` says WHICH copy is meant when several Pokémon with this card id
 are in play. The log never says, so the parser leaves it Nothing and Enrich
-fills it in (and a user's choice can override it). -}
+fills it in (and a user's choice can override it).
+-}
 type alias PokemonRef =
     { player : String
     , card : CardRef
@@ -50,6 +52,7 @@ type Position
 type DamageModifier
     = Weakness String Int
     | Resistance String Int
+
 
 
 -- GROUPED STRUCTURE
@@ -83,7 +86,8 @@ type alias ActionGroup =
 {-| Something about a line that doesn't add up: the log and our picture of the
 board disagree (no Pokémon of that name in play, a knock out whose discard list
 doesn't match what the Pokémon holds). `line` is 0 for the group's top line, then
-the 1-based detail line. Where to start looking when counts go wrong. -}
+the 1-based detail line. Where to start looking when counts go wrong.
+-}
 type alias Problem =
     { line : Int
     , message : String
@@ -94,7 +98,8 @@ type alias Problem =
 so the log does not say which one is meant. Enrich picks one (`guess`); the user
 can choose another (`decided`). `line` is 0 for the group's top line, then the
 1-based detail line; `role` says which Pokémon on that line (0 first, 1 second,
-as in "moved counters from X to Y"). -}
+as in "moved counters from X to Y").
+-}
 type alias ChoicePoint =
     { line : Int
     , role : Int
@@ -119,7 +124,8 @@ type alias ChoiceCandidate =
 {-| Where a card can be. The log rarely says where a card came from or went
 to; the Enrich module works that out and records it as explicit Moves, so the
 state trackers never have to guess. ZUnknown is for a leg the log never
-identifies (it affects no tracked zone). -}
+identifies (it affects no tracked zone).
+-}
 type Zone
     = ZHand
     | ZDeck
@@ -133,7 +139,8 @@ type Zone
 
 
 {-| Something that is true after a group but that the log never states, worked
-out by Enrich (from game rules) so the trackers don't have to. -}
+out by Enrich (from game rules) so the trackers don't have to.
+-}
 type Effect
     = -- The Pokémon is no longer in the Active Spot (retreated, switched out,
       -- or knocked out), so every special condition it had is gone.
@@ -149,7 +156,8 @@ type Effect
 {-| An explicit card movement for `player`. `count` is how many cards move;
 `cards` names them when the log does (it can be shorter than `count`, or empty
 for hidden cards). `inferred` is True when Enrich had to guess the zone rather
-than read it from the log. -}
+than read it from the log.
+-}
 type alias Move =
     { player : String
     , cards : List CardRef
@@ -164,15 +172,18 @@ type alias Move =
 {-| A Pokémon instance a log line concerns, for the debug view. `copies` is how
 many Pokémon with that name the player has in play (the id only matters when
 there is more than one). `line` is 0 for the group's top line, then the
-1-based detail line it came from. `label` is empty for card-move targets. -}
+1-based detail line it came from. `label` is empty for card-move targets.
+-}
 type alias PokemonTarget =
     { player : String, instance : Int, card : CardRef, label : String, copies : Int, line : Int }
+
 
 
 -- ACTION TYPE
 
 
-type Action
+type
+    Action
     -- Setup
     = CoinFlipChoice { player : String, choice : String }
     | CoinTossWon { player : String }
@@ -180,39 +191,52 @@ type Action
     | OpeningDraw { player : String, count : Int }
     | MulliganTaken { player : String, count : Int }
     | MulliganBonus { player : String, count : Int, because : String }
-    -- Playing cards
+      -- Playing cards
     | PlayedPokemon { player : String, card : CardRef, position : Position }
     | PlayedStadium { player : String, card : CardRef }
     | PlayedTrainer { player : String, card : CardRef }
-    -- Drawing / searching
+      -- Drawing / searching
     | Drew { player : String, card : Maybe CardRef }
     | DrewCount { player : String, count : Int }
     | DrewCard { player : String, card : CardRef, andPlayed : Maybe Position }
     | DrewAndPlayed { player : String, count : Int, position : Position }
-    -- Attachment
+      -- Attachment
     | Attached { player : String, item : CardRef, target : PokemonRef, position : Position }
-    -- Evolution
+      -- Evolution
     | Evolved { player : String, from : CardRef, to : CardRef, position : Position, instance : Maybe Int }
     | -- "A devolved B's (id) Grimmsnarl to (id) Morgrem on the Bench." `player` is who
       -- did it, `owner` whose Pokémon it is.
       Devolved { player : String, owner : String, from : CardRef, to : CardRef, position : Position, instance : Maybe Int }
-    -- Attacking
+    | -- "A moved A's (id) X to the Active Spot / the Bench." The first half of a swap in
+      -- place (Surprisingly Transform, Transformation Tome); Enrich pairs it with the
+      -- line that sends the old Pokémon away and rewrites both.
+      SwapIn { player : String, card : CardRef, position : Position }
+    | -- "A moved A's (id) Y to their deck." The second half of a swap, or a Pokémon
+      -- going back to the deck on its own.
+      MovedCardToDeck { player : String, card : CardRef }
+    | -- A swap in place: `to` takes the place of `from` (same slot, same attached
+      -- cards, damage and conditions). `to` comes from the deck when `from` goes back
+      -- to the deck (Ditto), from the discard pile when `from` is discarded (Tome).
+      Transformed { player : String, from : CardRef, to : CardRef, position : Position, toDeck : Bool, instance : Maybe Int }
+    | -- The line that sent the old Pokémon away; its moves are on the Transformed line.
+      TransformedAway { player : String, card : CardRef }
+      -- Attacking
     | UsedAttack
         { attacker : PokemonRef
         , move : String
         , target : Maybe { defender : PokemonRef, damage : Int }
         , modifier : Maybe DamageModifier
         }
-    -- Pokémon state
+      -- Pokémon state
     | KnockedOut { pokemon : PokemonRef }
     | TookDamage { pokemon : PokemonRef, amount : Int }
     | ConditionApplied { pokemon : PokemonRef, condition : String }
     | ConditionRemoved { pokemon : PokemonRef, condition : String }
-    -- Position changes
+      -- Position changes
     | MovedToActive { pokemon : PokemonRef }
     | Retreated { player : String, card : CardRef, instance : Maybe Int }
     | Switched { player : String, from : CardRef, to : CardRef, fromInstance : Maybe Int, toInstance : Maybe Int }
-    -- Card movement
+      -- Card movement
     | CardActivated { card : CardRef }
     | CardDiscardedFrom { card : CardRef, pokemon : PokemonRef }
     | NCardsDiscardedFrom { pokemon : PokemonRef, count : Int }
@@ -226,24 +250,25 @@ type Action
     | ShuffledCards { player : String }
     | Discarded { player : String, count : Int }
     | DiscardedCard { player : String, card : CardRef }
-    -- Prizes
+      -- Prizes
     | TookPrize { player : String, count : Int }
-    -- Damage counters
+      -- Damage counters
     | PoisonCheckupDamage { pokemon : PokemonRef, counters : Int }
     | PlacedDamageCounters { player : String, pokemon : PokemonRef, count : Int }
     | MovedDamageCounters { player : String, count : Int, from : PokemonRef, to : PokemonRef }
     | HealedDamage { pokemon : PokemonRef, amount : Int }
-    -- Effect negation
+      -- Effect negation
     | DamagePrevented { pokemon : CardRef }
     | EffectBlocked { move : String, pokemon : CardRef }
     | SpecialConditionImmune { pokemon : CardRef }
-    -- Turn / misc
+      -- Turn / misc
     | TurnEnded { player : String }
     | Timeout { player : String }
     | ChoseOption { player : String, option : String }
     | CoinFlipResult { player : String, flipped : Int, heads : Int }
     | CardList (List CardRef)
     | UnknownAction String
+
 
 
 -- GROUPING
@@ -324,6 +349,7 @@ collectBullets lines acc =
             ( List.reverse acc, lines )
 
 
+
 -- PARSING
 
 
@@ -343,6 +369,8 @@ parseAction raw =
         |> orTry (tryRetreated raw)
         |> orTry (trySwitched raw)
         |> orTry (tryMovedToActive raw)
+        |> orTry (trySwapIn raw)
+        |> orTry (tryMovedCardToDeck raw)
         |> orTry (tryConditionApplied raw)
         |> orTry (tryConditionRemoved raw)
         |> orTry (tryTookDamage raw)
@@ -397,6 +425,7 @@ orTry second first =
             second
 
 
+
 -- MATCHERS
 -- Each returns Maybe Action, Nothing = no match
 
@@ -439,7 +468,11 @@ tryUsedAttack raw =
     -- "PLAYER's (id) Name used Move [on PLAYER's (id) Name for N damage[. modifier]]"
     let
         stripTrailingDot s =
-            if String.endsWith "." s then String.dropRight 1 s else s
+            if String.endsWith "." s then
+                String.dropRight 1 s
+
+            else
+                s
     in
     case String.split " used " raw of
         [ attackerPart, rest ] ->
@@ -749,7 +782,8 @@ tryEvolved raw =
 
 {-| "PLAYER attached (id2) Name to (id1) Name." with no position: the other half
 of a two-part Stadium joining the half that is then played to the Stadium spot.
-Treated as that half being played to the Stadium spot. -}
+Treated as that half being played to the Stadium spot.
+-}
 tryStadiumHalfAttached : String -> Maybe Action
 tryStadiumHalfAttached raw =
     if String.contains " attached " raw && String.endsWith "." raw && not (String.contains " on the Bench." raw) && not (String.contains " in the Active Spot." raw) then
@@ -883,6 +917,72 @@ tryMovedToActive raw =
 
     else
         Nothing
+
+
+trySwapIn : String -> Maybe Action
+trySwapIn raw =
+    -- "PLAYER moved PLAYER's (id) Name to the Active Spot." / "... to the Bench."
+    let
+        position =
+            if String.endsWith " to the Active Spot." raw then
+                Just ( ActiveSpot, String.length " to the Active Spot." )
+
+            else if String.endsWith " to the Bench." raw then
+                Just ( BenchSpot, String.length " to the Bench." )
+
+            else
+                Nothing
+    in
+    case ( position, String.split " moved " raw ) of
+        ( Just ( pos, suffix ), [ mover, rest ] ) ->
+            case String.split "'s " rest of
+                ownerName :: more ->
+                    (if String.startsWith "(" (String.join "'s " more) then
+                        parseCardRef (String.join "'s " more |> String.dropRight suffix)
+
+                     else
+                        Nothing
+                    )
+                        |> Maybe.map (\card -> SwapIn { player = mover, card = card, position = pos })
+                        |> Maybe.andThen
+                            (\a ->
+                                if ownerName == mover then
+                                    Just a
+
+                                else
+                                    Nothing
+                            )
+
+                [] ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+tryMovedCardToDeck : String -> Maybe Action
+tryMovedCardToDeck raw =
+    -- "PLAYER moved PLAYER's (id) Name to their deck."
+    case String.split " moved " raw of
+        [ mover, rest ] ->
+            if String.endsWith " to their deck." raw then
+                case String.split "'s " rest of
+                    ownerName :: more ->
+                        if ownerName == mover && String.startsWith "(" (String.join "'s " more) then
+                            parseCardRef (String.join "'s " more |> String.dropRight (String.length " to their deck."))
+                                |> Maybe.map (\card -> MovedCardToDeck { player = mover, card = card })
+
+                        else
+                            Nothing
+
+                    [] ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 tryConditionApplied : String -> Maybe Action
@@ -1853,7 +1953,8 @@ tryMovedToDeck raw =
         Nothing
 
 
-{-| "PLAYER moved PLAYER's (id) Name to the discard pile." -- a named card. -}
+{-| "PLAYER moved PLAYER's (id) Name to the discard pile." -- a named card.
+-}
 tryMovedCardToDiscard : String -> Maybe Action
 tryMovedCardToDiscard raw =
     if String.contains " moved " raw && String.endsWith " to the discard pile." raw then
@@ -1998,7 +2099,14 @@ tryCardList raw =
             if String.startsWith "(" raw then
                 raw
                     |> String.split ", ("
-                    |> List.indexedMap (\i s -> if i == 0 then s else "(" ++ s)
+                    |> List.indexedMap
+                        (\i s ->
+                            if i == 0 then
+                                s
+
+                            else
+                                "(" ++ s
+                        )
 
             else
                 -- No-ID logs: comma-separated card names with no (id) prefix
@@ -2009,8 +2117,10 @@ tryCardList raw =
     in
     if List.length cards >= 2 && List.length cards == List.length parts then
         Just (CardList cards)
+
     else
         Nothing
+
 
 
 -- PRIMITIVE PARSERS
@@ -2061,7 +2171,8 @@ parseCardRef str =
             Just { id = name, name = name }
 
 
-{-| Parse "PLAYER's (id) Name" → PokemonRef -}
+{-| Parse "PLAYER's (id) Name" → PokemonRef
+-}
 parsePokemonRef : String -> Maybe PokemonRef
 parsePokemonRef str =
     let
@@ -2166,7 +2277,8 @@ isConnector word =
     word == "of" || word == "at"
 
 
-{-| A version number such as "3.0" (digits, a dot, digits). -}
+{-| A version number such as "3.0" (digits, a dot, digits).
+-}
 isVersionToken : String -> Bool
 isVersionToken word =
     case String.split "." word of
@@ -2179,7 +2291,8 @@ isVersionToken word =
 
 isNameToken : String -> Bool
 isNameToken word =
-    word == "ex"
+    word
+        == "ex"
         || (case String.uncons word of
                 Nothing ->
                     False

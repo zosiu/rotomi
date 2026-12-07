@@ -122,12 +122,14 @@ suite =
                     RuleAudit.classify "Whenever they try to use a Trainer card from their hand, they flip a coin. If tails, your opponent discards that Trainer card instead of using it."
                         |> List.member (NeedsRule DiscardsFromOpponentHand)
                         |> Expect.equal False
-            , test "both players discarding from their hands needs a look, not the opponent rule (Porygon, Hand Trimmer)" <|
+            , test "both players discarding from their hands is structural, not the opponent rule (Porygon, Hand Trimmer)" <|
                 \_ ->
-                    ( RuleAudit.classify "Discard a card from your hand. If you do, your opponent discards a card from their hand."
-                    , RuleAudit.isUnclassified "Discard a card from your hand. If you do, your opponent discards a card from their hand."
-                    )
-                        |> Expect.equal ( [], True )
+                    let
+                        text =
+                            "Discard a card from your hand. If you do, your opponent discards a card from their hand."
+                    in
+                    ( RuleAudit.classify text, RuleAudit.structural text /= Nothing, RuleAudit.isUnclassified text )
+                        |> Expect.equal ( [], True, False )
             , test "putting a card from the discard pile on top of the deck needs PutsOnDeckFromDiscard" <|
                 \_ ->
                     RuleAudit.classify "Put a Pok\u{00E9}mon from your discard pile on top of your deck."
@@ -164,14 +166,30 @@ suite =
                     in
                     ( RuleAudit.classify text, RuleAudit.structural text /= Nothing, RuleAudit.isUnclassified text )
                         |> Expect.equal ( [], True, False )
+            , test "Huntail's attached cards kept instead of discarded are structural, no rule" <|
+                \_ ->
+                    let
+                        text =
+                            "When 1 of your [ W ] Pok\u{00E9}mon is Knocked Out by damage from an attack from your opponent's Pok\u{00E9}mon, you may put all Basic [ W ] Energy attached to that Pok\u{00E9}mon into your hand instead of the discard pile."
+                    in
+                    ( RuleAudit.classify text, RuleAudit.structural text /= Nothing, RuleAudit.isUnclassified text )
+                        |> Expect.equal ( [], True, False )
+            , test "Grafaiai's attach from the opponent's discard pile needs AttachesFromDiscard" <|
+                \_ ->
+                    RuleAudit.classify "Attach up to 3 Energy cards from your opponent's discard pile to their Pok\u{00E9}mon in any way you like."
+                        |> Expect.equal [ NeedsRule AttachesFromDiscard ]
+            , test "a swap in place (Ditto) is structural" <|
+                \_ ->
+                    let
+                        text =
+                            "Flip a coin. If heads, search your deck for a Pok\u{00E9}mon and switch it with this Pok\u{00E9}mon. Any attached cards, damage counters, Special Conditions, turns in play, and any other effects remain on the new Pok\u{00E9}mon. If you switched a Pok\u{00E9}mon in this way, put this card into your deck. Then, shuffle your deck."
+                    in
+                    ( RuleAudit.classify text, RuleAudit.structural text /= Nothing, RuleAudit.isUnclassified text )
+                        |> Expect.equal ( [], True, False )
             , test "a discard-pile attach is not the structural discard-to-hand reading" <|
                 \_ ->
                     RuleAudit.structural "Attach a Basic [ L ] Energy card from your discard pile to this Pok\u{00E9}mon."
                         |> Expect.equal Nothing
-            , test "putting a Pokémon from the discard pile onto the Bench has no rule yet: unclassified" <|
-                \_ ->
-                    RuleAudit.isUnclassified "Put up to 3 Basic Pok\u{00E9}mon from your discard pile onto your Bench."
-                        |> Expect.equal True
             ]
         , describe "audit: comparing with CardKnowledge.entries"
             [ test "a known effect on a card with no entry is a candidate" <|
@@ -276,10 +294,11 @@ suite =
                     RuleAudit.structuralFor (PokemonAbility "Teleporter") "Once during your turn, if this Pok\u{00E9}mon is in the Active Spot, you may shuffle it and all attached cards into your deck."
                         |> Maybe.map (String.contains "Abra")
                         |> Expect.equal (Just True)
-            , test "the same words on an attack are not claimed" <|
+            , test "the same words on an attack are structural too (Drifloon's Float Up is replay-checked)" <|
                 \_ ->
                     RuleAudit.structuralFor (PokemonAttack "Aqua Return") "Shuffle this Pok\u{00E9}mon and all attached cards into your deck."
-                        |> Expect.equal Nothing
+                        |> Maybe.map (String.contains "Drifloon")
+                        |> Expect.equal (Just True)
             , test "Abra comes out as structural in the page data" <|
                 \_ ->
                     RuleAudit.effectsJson
@@ -406,6 +425,44 @@ suite =
                         |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.map2 Tuple.pair (Decode.field "status" Decode.string) (Decode.field "suggested" (Decode.list Decode.string)))))
                         |> Expect.equal (Ok [ ( "structural", [] ), ( "structural", [] ) ])
             ]
+        , describe "Pok\u{00E9}mon put onto the Bench from the discard pile"
+            [ test "is suggested PlaysFromDiscard (Duskull)" <|
+                \_ ->
+                    RuleAudit.classify "Put up to 3 Duskull from your discard pile onto your Bench."
+                        |> Expect.equal [ NeedsRule PlaysFromDiscard ]
+            ]
+        , describe "bench damage alongside other card moves"
+            [ test "an attack that only also damages the Bench is handled structurally (Shadow Bullet)" <|
+                \_ ->
+                    RuleAudit.structuralFor (RuleAudit.PokemonAttack "Shadow Bullet") "Discard an Energy from your opponent's Active Pok\u{00E9}mon. This attack also does 30 damage to 1 of your opponent's Benched Pok\u{00E9}mon."
+                        |> Expect.notEqual Nothing
+            , test "the same attack that also shuffles Energy into the deck is not (Torrential Pump)" <|
+                \_ ->
+                    RuleAudit.structuralFor (RuleAudit.PokemonAttack "Torrential Pump") "You may shuffle 3 Energy attached to this Pok\u{00E9}mon into your deck. If you do, this attack also does 120 damage to 1 of your opponent's Benched Pok\u{00E9}mon."
+                        |> Expect.equal Nothing
+            ]
+        , describe "an opponent's hand discards"
+            [ test "an attack's needs no rule: the log credits the discards to the player who discards (Tighten Up)" <|
+                \_ ->
+                    RuleAudit.effectsJson
+                        { cards = [ pokemon "Sandile" [] [ { name = "Tighten Up", text = "Your opponent discards a card from their hand." } ] ]
+                        , decisions = []
+                        , fixtures = []
+                        , options = options
+                        }
+                        |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.field "suggested" (Decode.list Decode.string))))
+                        |> Expect.equal (Ok [ [] ])
+            , test "a Trainer's is still suggested the rule (Xerosic's lines can be credited to its player)" <|
+                \_ ->
+                    RuleAudit.effectsJson
+                        { cards = [ trainer "Some Supporter" "Your opponent discards 2 cards from their hand." ]
+                        , decisions = []
+                        , fixtures = []
+                        , options = options
+                        }
+                        |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.field "suggested" (Decode.list Decode.string))))
+                        |> Expect.equal (Ok [ [ "DiscardsFromOpponentHand" ] ])
+            ]
         , describe "a combo of rules"
             [ test "Misty's Psyduck shows each part of its combo as existing, and is covered" <|
                 \_ ->
@@ -435,6 +492,18 @@ suite =
                         }
                         |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.field "combos" (Decode.list (Decode.list Decode.string)))))
                         |> Expect.equal (Ok [ [ [ "DiscardsFromDeck", "DiscardsFromBoard", "PutsOnDeckFromDiscard" ] ] ])
+            ]
+        , describe "putting cards from your hand into your deck, then searching"
+            [ test "Perrin is handled by the engine: hand to deck, then deck to hand" <|
+                \_ ->
+                    RuleAudit.effectsJson
+                        { cards = [ trainer "Perrin" "Reveal up to 2 Pok\u{00E9}mon in your hand and put them into your deck. If you do, search your deck for up to that many Pok\u{00E9}mon, reveal them, and put them into your hand. Then, shuffle your deck." ]
+                        , decisions = []
+                        , fixtures = []
+                        , options = options
+                        }
+                        |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.field "status" Decode.string)))
+                        |> Expect.equal (Ok [ "structural" ])
             ]
         , describe "shuffling your own hand into your deck"
             [ test "Lillie's Determination is handled by the engine: hand to deck is the default" <|

@@ -190,6 +190,9 @@ apart. The rules and what they mean (also documented on the `Rule` type):
 | `ReturnsFromBoardToHand` | Pokémon + attachments, or just attached Energy, leave the board |
 | `DiscardsFromDeck` | discards come off the deck |
 | `DiscardsFromOpponentHand` | discards are the opponent's hand |
+| `PlaysTwoCopies` | Playing the card also takes a second copy (matched by name) from the hand into the discard pile: "You must play 2 Transformation Tome cards at once", though the log shows one played card |
+| `PlaysFromDiscard` | Pokémon put into play (Bench or Active Spot) come from the discard pile, though the log words it as a draw ("drew X and played it to the Bench") |
+| `DiscardsFromHand` | discards are from the player's own hand (the default, written out for combos; never suggested) |
 | `DiscardsFromBoard` | a discarded Pokémon in play leaves the board, not the hand (never suggested) |
 | `PutsOnDeckFromDiscard` | a card put on top of the deck comes from the discard pile |
 | `Combo [..]` | several of the above at once |
@@ -211,11 +214,15 @@ picker), and `rules-audit:apply` writes them into `targetEntries`. `NewestCopy` 
 parts as if each had its own entry. Misty's Psyduck's Flustered Leap is
 `Combo [ DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard ]`: it discards the bottom card of the deck
 (deck → discard), discards itself and what is on it (board → discard, so it leaves play) and puts itself on top of
-the deck (discard → deck). In the audit an existing combo shows as one "has Combo [..]" tag, and a new one is made by picking a rule and adding the others with "Also needs" (`rules-audit:apply` writes the `Combo`); combos are never suggested.
+the deck (discard → deck). A combo is read in order: the n-th discard bullet of the group follows the n-th discarding rule of the combo
+(`DiscardsFromHand`, `DiscardsFromOpponentHand`, `DiscardsFromDeck`, `DiscardsFromBoard`; the last one covers any
+further bullets). Mega Scrafty ex's Outlaw Leg is `Combo [ DiscardsFromOpponentHand, DiscardsFromDeck ]`: the first
+discard is the opponent's hand, the second the top of their deck. Rules of other kinds still apply to the whole group.
+In the audit an existing combo shows as one "has Combo [..]" tag, and a new one is made by picking Combo as the rule and choosing its parts in order (`rules-audit:apply` writes the `Combo`); combos are never suggested.
 
 Not in the table, because the engine reads them from the log itself: attaching
 from the deck and evolving from the deck (see §2: the group's own shuffle line), discarding from the hand
-(the default, §2), "each player shuffles their hand" (§3), shuffling your own hand into your deck (the default of "shuffled N cards into their deck", §2), "moved to hand" from
+(the default, §2), "each player shuffles their hand" (§3), shuffling your own hand into your deck (the default of "shuffled N cards into their deck", §2), putting cards from your hand into your deck and then searching for as many (Perrin: the shuffle line is hand to deck, the draw line deck to hand), "moved to hand" from
 the discard pile, and an Ability that shuffles its own Pokémon away. `npm run
 rules-audit:page` lists the Standard cards whose text suggests an entry is still
 missing, and says which of these structural readings it counts on.
@@ -265,7 +272,7 @@ from the start. Each log id is turned into a request line like this:
 
 Card text arrives with markup and placeholders (`<i>`, `{ex}`, `v_atk`, `{R}`);
 `CardSource.sanitiseText` cleans them. The card's **regulation mark** is kept in
-the card data (not shown yet). `npm run validate-fixtures` reports the marks of
+the card data (not shown yet). `npm run validate-cards` reports the marks of
 the cards in each fixture so problems with cards out of rotation can be told from
 the rest: a **Pokémon's mark is that of its exact printing**; a **Trainer or
 Special Energy** is legal while any printing is, so its mark is its **newest
@@ -277,12 +284,17 @@ out of Standard.
 ## 10. Checking your work
 
 - `npm test` — Elm unit tests + URL-param tests
-- `npm run validate-fixtures` — every card id in every fixture resolves (by id, through the alias table, or by fallback), plus the regulation report
-- `node scripts/card-count-check.js replay_fixtures/<name>.txt` (or
-  `npm run card-count-check -- …`) — replays a fixture and requires both players'
-  cards to total 60 after **every** group; also lists problems and guessed
-  ambiguities. A failure points at the exact group; usually either a missing card
-  rule (§7) or a wrong same-name guess (§5).
+- Offline (no network): `npm run check-fixtures` runs both of these.
+  - `npm run validate-fixtures` — every fixture parses (sections, turns, players, result)
+  - `npm run card-count-check:all` — replays every fixture and requires both players'
+    cards to total 60 after **every** group, printing only the failures.
+    For one fixture: `node scripts/card-count-check.js replay_fixtures/<name>.txt` (or
+    `npm run card-count-check -- …`), which also lists problems and guessed
+    ambiguities. A failure points at the exact group; usually either a missing card
+    rule (§7) or a wrong same-name guess (§5).
+- Needs the card API: `npm run validate-cards` — every card id in every fixture resolves
+  (by id, through the alias table, or by fallback), alternate prints have their own
+  picture, plus the regulation report
 
 ## 11. The MCP server
 

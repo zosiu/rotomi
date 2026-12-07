@@ -190,7 +190,10 @@ classify raw =
             movingEnergy |> String.split "move " |> List.drop 1 |> String.join "move "
 
         rows =
-            [ ( NeedsRule AttachesFromDiscard, allOf [ "attach", "from your discard pile" ] text )
+            [ ( NeedsRule AttachesFromDiscard
+              , -- "...from your opponent's discard pile to their Pokémon" (Grafaiai): the log credits the attach to the opponent
+                allOf [ "attach", "from your discard pile" ] text || allOf [ "attach", "from your opponent's discard pile" ] text
+              )
             , ( NeedsRule AttachesFromBoard
               , String.contains "energy" afterMove
                     && anyOf [ "to 1 of your", "to one of your", "to another of your", "to your active", "to this pok\u{00E9}mon" ] text
@@ -204,12 +207,21 @@ classify raw =
               -- (Alcremie: "any Basic Energy attached to this Pokémon, ... put them into your hand")
               ( NeedsRule ReturnsFromBoardToHand
               , String.contains "into your hand" text
+                    && not (String.contains "instead of the discard pile" text)
                     && anyOf [ "all attached cards into your hand", "cards attached to it into your hand", "attached to this pok\u{00E9}mon into your hand", "attached to that pok\u{00E9}mon into your hand", "put this card into your hand" ] text
               )
             , ( NeedsRule ShufflesFromDiscard
               , allOf [ "from your discard pile", "into your deck" ] text
                     || -- "20 damage for each Basic Energy card in your discard pile. Then, shuffle those cards into your deck."
                        allOf [ "in your discard pile", "shuffle those", "into your deck" ] text
+              )
+            , -- "You must play 2 Transformation Tome cards at once": the log shows one played card
+              ( NeedsRule PlaysTwoCopies
+              , allOf [ "you must play 2", "at once" ] text
+              )
+            , -- "Put up to 3 Basic Pokémon from your discard pile onto your Bench": the log words it as a draw
+              ( NeedsRule PlaysFromDiscard
+              , String.contains "from your discard pile" text && anyOf [ "onto your bench", "into play" ] text
               )
             , -- put on the top or bottom of the deck, taken from the discard pile (the log says only "put on top of
               -- their deck"); "into your deck" without a shuffle is a different wording of ShufflesFromDiscard
@@ -262,6 +274,18 @@ structural raw =
     else if String.contains "each player shuffles their hand" text then
         Just "both players shuffle their hands and draw (Iono, Judge, Unfair Stamp): the log credits some lines to the wrong player, and Enrich.correctGroupPlayers / isBothHandsShuffleGroup reassign them (replay-checked with Iono, Judge, Unfair Stamp, Team Rocket's Archer)"
 
+    else if allOf [ "in your hand and put them into your deck", "search your deck for up to that many" ] text then
+        Just "put cards from your hand into your deck, then search for as many: the log's \"shuffled N cards into their deck\" is read as hand to deck and the \"drew N cards\" after it as deck to hand (Enrich, shuffled cards and drawn cards; replay-checked with Perrin)"
+
+    else if allOf [ "discard a card from your hand", "your opponent discards a card from their hand" ] text then
+        Just "both players discard from their hands (Hacking, Hand Trimmer): the log credits each discard line to the player who discards it, so no rule is needed (read from a log; no fixture is kept for it yet)"
+
+    else if allOf [ "knocked out", "attached", "into your hand instead of the discard pile" ] text then
+        Just "attached cards kept instead of discarded when the Pok\u{00E9}mon is Knocked Out (Huntail): the \"moved N cards to their hand\" line right after the knock out names them, and Enrich.unlistedKnockOutCards reads that next group (replay-checked with Huntail's Diver's Catch)"
+
+    else if allOf [ "switch it with", "any attached cards, damage counters" ] text then
+        Just "swap in place (Ditto, Palafin, Transformation Tome): the log's two \"moved X to the Active Spot / Bench\" and \"moved Y to their deck / the discard pile\" lines are paired into one Transformed action, which keeps the slot and what is attached (Enrich.pairSwaps)"
+
     else if String.contains "shuffle your hand into your deck" text then
         Just "shuffling your own hand into your deck: the log's \"shuffled N cards into their deck\" is read as hand to deck by default (Enrich, shuffled cards; replay-checked with Lillie's Determination)"
 
@@ -285,6 +309,26 @@ structuralFor source raw =
 
     else
         structuralForSource source raw
+
+
+damagesBenched : String -> Bool
+damagesBenched raw =
+    anyOf [ "damage to 1 of your opponent's benched", "damage to one of your opponent's benched" ] (normalize raw)
+
+
+{-| The text moves cards in a sentence other than the bench damage ("You may shuffle 3 Energy attached to this
+Pokémon into your deck. If you do, this attack also does 120 damage to 1 of your opponent's Benched Pokémon."): the
+bench damage being handled says nothing about those. -}
+movesCardsBesidesBenchDamage : String -> Bool
+movesCardsBesidesBenchDamage raw =
+    let
+        rest =
+            raw
+                |> String.split ". "
+                |> List.filter (not << damagesBenched)
+                |> String.join ". "
+    in
+    isUnclassified rest || not (List.isEmpty (classify rest))
 
 
 {-| "Search your deck for a card that evolves from ..." / "... to evolve it": the evolving is what the search does, not
@@ -315,11 +359,14 @@ structuralForSource source raw =
 
         ( PokemonAttack _, Nothing ) ->
             -- Same rule, whatever the source of the group (Joltik's Jolting Charge, match_016).
-            if anyOf [ "damage to 1 of your opponent's benched", "damage to one of your opponent's benched" ] (normalize raw) then
+            if damagesBenched raw && not (movesCardsBesidesBenchDamage raw) then
                 Just "Attack that also damages a Benched Pok\u{00E9}mon: the separate \"took N damage\" line on the opponent's side right after the attack joins it (Enrich.absorb; replay-checked with Shadow Bullet)"
 
             else if searchesAndAttaches raw then
                 Just "Attack that searches the deck and attaches: the log's \"shuffled their deck\" marks the attach as coming from the deck (Enrich.movesForGroup, deckShufflePlayers; replay-checked with Joltik's Jolting Charge)"
+
+            else if shufflesItselfAway raw then
+                Just "Pok\u{00E9}mon shuffling itself and all attached cards into the deck with an attack: the log lists them as \"shuffled N cards into their deck\" and Enrich takes them off the board (Enrich.attachedShuffle; replay-checked with Drifloon's Float Up)"
 
             else
                 Nothing
@@ -342,6 +389,18 @@ structuralForSource source raw =
             Nothing
 
 
+{-| "Shuffle this Pokémon and all attached cards into your deck" with nothing else that moves cards (Drifloon, Primarina,
+Lokix, Gholdengo, Poliwrath): the log names every card shuffled. A search after it (Eldegoss) is a different effect. -}
+shufflesItselfAway : String -> Bool
+shufflesItselfAway raw =
+    let
+        text =
+            normalize raw
+    in
+    anyOf [ "shuffle this pok\u{00E9}mon and all attached cards into your deck", "shuffle it and all attached cards into your deck" ] text
+        && not (String.contains "search your deck" text)
+
+
 {-| "Search your deck ... attach", or "look at the top N cards ... attach ... shuffle the other cards (back or to the bottom)" (not from
 the discard pile): the engine reads the attach as coming from the deck because the same group ends with the log's
 "shuffled their deck" (or "shuffled their cards" when the rest goes to the bottom: Ruler's Roar, Metal Maker). The
@@ -361,8 +420,15 @@ searchesAndAttaches raw =
 
 {-| The rules the text suggests for this effect. Search-and-attach effects need none: see `structuralFor`. -}
 suggestedFor : Source -> String -> List Need
-suggestedFor _ raw =
-    classify raw
+suggestedFor source raw =
+    case source of
+        PokemonAttack _ ->
+            -- the log credits an attack's hand discards to the player who discards (Tighten Up, seen in replays), so
+            -- no rule is needed; a Trainer's lines can be credited to the player who played it (Xerosic's Machinations)
+            List.filter ((/=) (NeedsRule DiscardsFromOpponentHand)) (classify raw)
+
+        _ ->
+            classify raw
 
 
 {-| The text moves cards somewhere the log may not name, yet no rule matches and the
@@ -383,7 +449,7 @@ isUnclassified raw =
     List.isEmpty (classify raw)
         && structural raw
         == Nothing
-        && (mixedHandDiscards raw && String.contains "your opponent discards" text
+        && (String.contains "discard a card from your hand" text && String.contains "your opponent discards" text
             || (String.contains "attach" (String.replace "attaches" "" (String.replace "attached" "" text))
                 && not (String.contains "from your hand" text)
             )
@@ -454,6 +520,15 @@ ruleName rule =
 
         DiscardsFromOpponentHand ->
             "DiscardsFromOpponentHand"
+
+        DiscardsFromHand ->
+            "DiscardsFromHand"
+
+        PlaysFromDiscard ->
+            "PlaysFromDiscard"
+
+        PlaysTwoCopies ->
+            "PlaysTwoCopies"
 
         DiscardsFromBoard ->
             "DiscardsFromBoard"
@@ -637,7 +712,7 @@ audit input =
 
         unclassified =
             pending
-                |> List.filter (\a -> isUnclassified a.text && structuralFor a.source a.text == Nothing)
+                |> List.filter (\a -> isUnclassified a.text && structuralFor a.source a.text == Nothing && not (hasEntry a.card a.source))
                 |> List.map (\a -> ( a.card, a.source, a.text ))
 
         inStandard =
@@ -926,8 +1001,11 @@ allRuleNames =
         , DiscardsFromDeck
         , ShufflesOpponentBench
         , DiscardsFromOpponentHand
+        , DiscardsFromHand
         , DiscardsFromBoard
         , PutsOnDeckFromDiscard
+        , PlaysFromDiscard
+        , PlaysTwoCopies
         ]
 
 

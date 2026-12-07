@@ -160,12 +160,15 @@
 <tr><td><code>ShufflesOpponentBench</code></td><td>Shuffles the opponent's Benched Pokémon and everything on them into their deck (Angelite).</td></tr>
 <tr><td><code>DiscardsFromDeck</code></td><td>The cards it discards come off the deck, not the hand (Brilliant Blender, Explorer's Guidance).</td></tr>
 <tr><td><code>DiscardsFromOpponentHand</code></td><td>The cards discarded are the opponent's hand (Xerosic's Machinations).</td></tr>
+<tr><td><code>PlaysTwoCopies</code></td><td>Playing it also discards a second copy of the same card from the hand (Transformation Tome: "You must play 2 ... at once"), though the log shows one played card.</td></tr>
+<tr><td><code>PlaysFromDiscard</code></td><td>The Pokémon it puts into play (the Bench or the Active Spot) come from the discard pile, though the log words it as a draw: "drew Duskull and played it to the Bench" (Duskull's Come and Get You).</td></tr>
+<tr><td><code>DiscardsFromHand</code></td><td>The cards it discards come from your own hand (the default for an unmarked discard, written out so a Combo can say it). Never suggested by the text: add it by hand.</td></tr>
 <tr><td><code>DiscardsFromBoard</code></td><td>A discarded Pokémon that is in play comes off the board and leaves play (Misty's Psyduck). Never suggested by the text: add it by hand.</td></tr>
 <tr><td><code>PutsOnDeckFromDiscard</code></td><td>The card it puts on top of the deck comes from the discard pile, not the hand (Misty's Psyduck). Suggested from "from your discard pile" + "your deck" without a shuffle.</td></tr>
 </table>
 <h2>Combos: several rules in one entry</h2>
 <table>
-<tr><td><code>Combo</code></td><td>Several of the rules above at once, written as <code>Combo [ ... ]</code> (Misty's Psyduck: <code>DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard</code>). Pick <b>Combo</b> as the rule, then choose the rules it is made of, in the order the effect happens (the engine does not depend on the order). Never suggested by the text.</td></tr>
+<tr><td><code>Combo</code></td><td>Several of the rules above at once, written as <code>Combo [ ... ]</code> (Misty's Psyduck: <code>DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard</code>). Pick <b>Combo</b> as the rule, then choose the rules it is made of, in the order the log lists their effects: the first discard follows the first discarding rule, the second discard the second one, and so on. Never suggested by the text.</td></tr>
 </table>
 <p>An existing combo shows as one <b>has Combo [ ... ]</b> tag.</p>
 
@@ -190,7 +193,7 @@
 <tr><td>Both players shuffle their hands</td><td>"Each player shuffles their hand …" (Iono, Judge, Unfair Stamp, Team Rocket's Archer): draws the log credits to the wrong player are reassigned by <code>Enrich.correctGroupPlayers</code> and <code>Enrich.isBothHandsShuffleGroup</code>. No rule needed.</td></tr>
 <tr><td>Which copy was hit</td><td>Damage or counters on identical Pokémon: the engine offers a choice only when the copies differ (<code>identicalHitsOnAllCopies</code>, <code>countersWhereOf</code>).</td></tr>
 </table>
-<p><b>Not handled</b> (these stay Candidate or Unclassified until a rule or code change): the same self-shuffle wording on an <i>attack</i> (Drifloon's Float Up, Primarina, Lokix, Gholdengo, Poliwrath, Chimecho: no replay checks it), "put a Pokémon from your discard pile onto your Bench", "look at the top N cards" effects, and anything in the glossary above where the log hides the source. If a replay breaks on one of the handled cases, it needs a real entry or a code change.</p>
+<p><b>Not handled</b> (these stay Candidate or Unclassified until a rule or code change): the same self-shuffle wording on an <i>attack</i> (Drifloon's Float Up, Primarina, Lokix, Gholdengo, Poliwrath, Chimecho: no replay checks it), "look at the top N cards" effects, and anything in the glossary above where the log hides the source. If a replay breaks on one of the handled cases, it needs a real entry or a code change.</p>
 
 <h2>A good way to work</h2>
 <ol>
@@ -358,7 +361,7 @@ async function togglePic(e) {
   const k = e.set + " " + e.number;
   if (shown.has(k)) return closePic();
   shown.clear(); shown.add(k); picEntry = e;
-  if (!pics[k]) {
+  if (!pics[k] || (pics[k].error && serverMode)) {   // a failed picture is asked for again on the next click
     if (!serverMode) pics[k] = { error: "pictures need the server (npm run rules-audit:page), so pokedata.ovh is only asked on demand" };
     else {
       pics[k] = { loading: true }; render();

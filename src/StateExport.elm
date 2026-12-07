@@ -538,11 +538,12 @@ prepare log choices =
                 , players = players
                 , entries =
                     Main.collectAllGroups replay (List.length replay.sections) 0
+                        |> Main.withNext
                         |> List.foldl
-                            (\entry ( known, acc ) ->
+                            (\( entry, following ) ( known, acc ) ->
                                 let
                                     ( enriched, next ) =
-                                        Main.enrichStep players entry.isSetup (Main.groupChoicesFor chosen entry.section entry.group) known entry.raw
+                                        Main.enrichStepAhead (Maybe.map .raw following) players entry.isSetup (Main.groupChoicesFor chosen entry.section entry.group) known entry.raw
                                 in
                                 ( next, { section = entry.section, group = entry.group, enriched = enriched, known = next } :: acc )
                             )

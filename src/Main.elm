@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichEverything, collectAllGroups, boardImage, PositionPieces, computePrizeCards, computeConditions, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, kindOfCategory, cardIdOrder, stadiumCardsInOrder, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichStepAhead, withNext, withNextGroup, enrichEverything, collectAllGroups, boardImage, PositionPieces, computePrizeCards, computeConditions, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, kindOfCategory, cardIdOrder, stadiumCardsInOrder, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -1789,11 +1789,12 @@ take the part they need. -}
 enrichEverything : Replay.Players -> Dict String Int -> Replay.Replay -> List { section : Int, group : Int, enriched : Action.ActionGroup }
 enrichEverything players choices replay =
     collectAllGroups replay (List.length replay.sections) 0
+        |> withNext
         |> List.foldl
-            (\entry ( known, acc ) ->
+            (\( entry, following ) ( known, acc ) ->
                 let
                     ( enriched, nextKnown ) =
-                        enrichStep players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
+                        enrichStepAhead (Maybe.map .raw following) players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
                 in
                 ( nextKnown, { section = entry.section, group = entry.group, enriched = enriched } :: acc )
             )
@@ -1870,11 +1871,12 @@ boardImage pieces =
 collectAndCorrectGroups : Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> List Action.ActionGroup
 collectAndCorrectGroups players choices replay sectionIndex groupIndex =
     collectAllGroups replay sectionIndex groupIndex
+        |> withNext
         |> List.foldl
-            (\entry ( known, acc ) ->
+            (\( entry, following ) ( known, acc ) ->
                 let
                     ( enriched, nextKnown ) =
-                        enrichStep players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
+                        enrichStepAhead (Maybe.map .raw following) players entry.isSetup (groupChoicesFor choices entry.section entry.group) known entry.raw
                 in
                 ( nextKnown, enriched :: acc )
             )
@@ -1918,11 +1920,29 @@ emptyKnown =
 {-| Enrich one raw group against what is known so far, and learn from the result.
 A group after which a player's cards no longer add up to 60 (and not as before)
 carries that as a problem, so the mismatch is shown where it first appears. -}
+withNextGroup : Maybe Action.ActionGroup -> Enrich.Context -> Enrich.Context
+withNextGroup next context =
+    { context | nextGroup = next }
+
+
+{-| Pair each item with the one after it (Nothing for the last). -}
+withNext : List a -> List ( a, Maybe a )
+withNext items =
+    List.map2 Tuple.pair items (List.map Just (List.drop 1 items) ++ [ Nothing ])
+
+
 enrichStep : Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Known -> Action.ActionGroup -> ( Action.ActionGroup, Known )
 enrichStep players isSetup groupChoices known raw =
+    enrichStepAhead Nothing players isSetup groupChoices known raw
+
+
+{-| `enrichStep`, also told the group that follows: a few effects are only worded
+there (Huntail's Energy "moved to their hand" after a knock out). -}
+enrichStepAhead : Maybe Action.ActionGroup -> Replay.Players -> Bool -> Dict ( Int, Int ) Int -> Known -> Action.ActionGroup -> ( Action.ActionGroup, Known )
+enrichStepAhead next players isSetup groupChoices known raw =
     let
         enriched =
-            Enrich.enrichGroup (enrichContext players isSetup groupChoices known) raw
+            Enrich.enrichGroup (withNextGroup next (enrichContext players isSetup groupChoices known)) raw
 
         instances =
             applyGroupToInstances enriched known.instances
@@ -2136,6 +2156,7 @@ enrichContext players isSetup groupChoices known =
                 |> List.filter (\e -> e.instanceId == iid)
                 |> List.concatMap .items
     , damageOf = \iid -> Dict.get iid known.damage |> Maybe.withDefault 0
+    , nextGroup = Nothing
     }
 
 
@@ -4206,8 +4227,8 @@ viewAttachmentCircle cache item =
         , style "border-radius" "50%"
         , style "flex-shrink" "0"
         , style "background-color" "#e2e8f0"
-        , style "border" "1.5px solid rgba(255,255,255,0.85)"
-        , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
+        , -- a thin dark outline, as in the official app
+          style "box-shadow" "0 0 3px 1px rgba(0,0,0,0.3), 0 1px 3px rgba(0,0,0,0.25)"
         , style "overflow" "hidden"
         , style "cursor" "pointer"
         , style "pointer-events" "auto"
@@ -4400,7 +4421,7 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
                      , style "left" "-9px"
                      , style "display" "flex"
                      , style "flex-direction" "row"
-                     , style "gap" "2px"
+                     , style "gap" "3px"
                      ]
                         ++ counterRotate
                     )
@@ -4410,20 +4431,27 @@ viewBenchCard upsideDown cache preEvos cardAttachments hpDamage conditions card 
                                 [ style "position" "relative" ]
                                 (viewAttachmentCircle cache item
                                     :: (if count > 1 then
-                                            [ div
+                                            [ -- the count in its own small white bubble, bottom right of the icon
+                                              div
                                                 [ style "position" "absolute"
-                                                , style "top" "0"
-                                                , style "left" "0"
-                                                , style "width" "100%"
-                                                , style "height" "100%"
+                                                , style "bottom" "-2px"
+                                                , style "right" "-5px"
+                                                , style "min-width" "12px"
+                                                , style "height" "12px"
+                                                , style "padding" "0 2px"
+                                                , style "box-sizing" "border-box"
+                                                , style "border-radius" "6px"
+                                                , style "background" "white"
+                                                , style "box-shadow" "0 0 3px 1px rgba(0,0,0,0.3)"
                                                 , style "display" "flex"
                                                 , style "align-items" "center"
                                                 , style "justify-content" "center"
-                                                , style "font-size" "10px"
+                                                , style "font-size" "9px"
                                                 , style "font-weight" "700"
-                                                , style "color" "white"
-                                                , style "text-shadow" "0 0 2px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.9), 0 1px 3px rgba(0,0,0,0.9), 0 0 5px rgba(0,0,0,0.7)"
+                                                , style "color" "#1a202c"
+                                                , style "line-height" "1"
                                                 , style "pointer-events" "none"
+                                                , style "z-index" "1"
                                                 ]
                                                 [ text (String.fromInt count) ]
                                             ]
@@ -5682,17 +5710,17 @@ viewReplay ctx cache replay sectionIndex groupIndex =
 
                                 ( newState, revGroups ) =
                                     List.foldl
-                                        (\group ( st, gacc ) ->
+                                        (\( group, following ) ( st, gacc ) ->
                                             let
                                                 ( enriched, nextState ) =
-                                                    enrichStep ps isSetup (groupChoicesFor ctx.choices sectionNumber (List.length gacc)) st group
+                                                    enrichStepAhead following ps isSetup (groupChoicesFor ctx.choices sectionNumber (List.length gacc)) st group
                                             in
                                             -- Keep the raw group next to the enriched one so the
                                             -- view can mark lines that were corrected.
                                             ( nextState, ( group, enriched ) :: gacc )
                                         )
                                         ( state, [] )
-                                        rawGroups
+                                        (withNext rawGroups)
                             in
                             ( newState, ( section, List.reverse revGroups ) :: acc )
                         )

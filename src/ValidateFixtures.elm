@@ -67,12 +67,27 @@ validateFile { name, content } =
         counts =
             countSections replay.sections
 
+        -- A game can end on a turn that has nothing but the result line (the deck ran out as the
+        -- turn began), so the last turn may be empty when the match has a result.
+        lastTurnNumber =
+            replay.sections
+                |> List.filterMap
+                    (\section ->
+                        case section of
+                            TurnSection turn _ ->
+                                Just turn.number
+
+                            _ ->
+                                Nothing
+                    )
+                |> List.maximum
+
         emptyTurnIssues =
             List.filterMap
                 (\section ->
                     case section of
                         TurnSection turn lines ->
-                            if List.isEmpty lines then
+                            if List.isEmpty lines && not (Just turn.number == lastTurnNumber && matchResult /= Nothing) then
                                 Just ("turn " ++ String.fromInt turn.number ++ " (" ++ turn.player ++ ") has no lines")
 
                             else

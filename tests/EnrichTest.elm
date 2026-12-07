@@ -28,6 +28,7 @@ ctx { isSetup, hand, discard, handSize } =
     , groupChoices = Dict.empty
     , attachedCards = \_ -> []
     , damageOf = \_ -> 0
+    , nextGroup = Nothing
     , discardHas = \_ cardId -> List.member cardId discard
     }
 
@@ -166,6 +167,15 @@ suite =
                         ]
                         |> List.map (.details >> List.length)
                         |> Expect.equal [ 2, 0 ]
+            , test "a hand line credited to the other player moves to that player's own prize group" <|
+                \_ ->
+                    Enrich.groupSection
+                        [ TopLine "A took a Prize card."
+                        , TopLine "A card was added to B's hand."
+                        , TopLine "B took a Prize card."
+                        ]
+                        |> List.map (.details >> List.length)
+                        |> Expect.equal [ 0, 1 ]
             , test "discards of the knocked out Pokémon's cards join the knock out group" <|
                 \_ ->
                     Enrich.groupSection
@@ -394,6 +404,70 @@ suite =
                         ]
                         |> shape
                         |> Expect.equal [ ( ZDiscard, ZBench, 1 ) ]
+            , test "Mischievous Painting attaches the opponent's energy from their discard pile" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A's (sv8_121) Grafaiai used Mischievous Painting."
+                        , DetailLine "B attached (mee_2) Basic Fire Energy to (sv10_51) Articuno on the Bench."
+                        ]
+                        |> List.map (\m -> ( m.player, m.from, m.to ))
+                        |> Expect.equal [ ( "B", ZDiscard, ZBench ) ]
+            , test "a swap in place that sends the old Pokémon to the deck takes the new one from the deck" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A's (me5-5_115) Ditto used Surprisingly Transform."
+                        , DetailLine "A moved A's (sv6_130) Dragapult ex to the Active Spot."
+                        , DetailLine "A moved A's (me5-5_115) Ditto to their deck."
+                        , DetailLine "A shuffled their deck."
+                        ]
+                        |> List.map (\m -> ( List.map .name m.cards, m.from, m.to ))
+                        |> List.take 2
+                        |> Expect.equal [ ( [ "Dragapult ex" ], ZDeck, ZActive ), ( [ "Ditto" ], ZActive, ZDeck ) ]
+            , test "a swap in place that discards the old Pokémon takes the new one from the discard pile" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A played (me4_83) Transformation Tome."
+                        , DetailLine "A moved A's (me5-5_115) Ditto to the Bench."
+                        , DetailLine "A moved A's (me2-5_172) Mega Audino ex to the discard pile."
+                        ]
+                        |> List.map (\m -> ( List.map .name m.cards, m.from, m.to ))
+                        |> List.drop 1
+                        |> Expect.equal [ ( [ "Ditto" ], ZDiscard, ZBench ), ( [ "Mega Audino ex" ], ZBench, ZDiscard ) ]
+            , test "attached cards the knock out leaves out but the next group moves to the hand are discarded meanwhile (Huntail)" <|
+                \_ ->
+                    let
+                        energy =
+                            { id = "mee_11", name = "Basic Water Energy" }
+
+                        foo =
+                            { id = "aaa_1", name = "Foo" }
+
+                        next =
+                            Enrich.groupSection
+                                [ TopLine "A's (hun_1) Huntail used Diver's Catch."
+                                , DetailLine "A moved A's 2 cards to their hand."
+                                , BulletLine "(mee_11) Basic Water Energy, (mee_11) Basic Water Energy"
+                                ]
+                                |> List.head
+
+                        context =
+                            { quiet
+                                | instances = Instances.applyActionToInstances (Action.PlayedPokemon { player = "A", card = foo, position = Action.ActiveSpot }) Instances.emptyInstances
+                                , attachedCards = \_ -> [ energy, energy, { id = "tool_1", name = "Some Tool" } ]
+                                , nextGroup = next
+                            }
+                    in
+                    Enrich.groupSection [ TopLine "A's (aaa_1) Foo was Knocked Out!", BulletLine "x" ]
+                        |> List.take 1
+                        |> List.concatMap (\g -> .moves (Enrich.enrichGroup context g))
+                        |> List.filter (\m -> m.to == ZDiscard && List.length m.cards == 2)
+                        |> List.map (\m -> List.map .id m.cards)
+                        |> Expect.equal [ [ "mee_11", "mee_11" ] ]
+            , test "playing a Transformation Tome also discards a second copy from the hand" <|
+                \_ ->
+                    movesOf quiet [ TopLine "A played (me4_83) Transformation Tome." ]
+                        |> List.map (\m -> ( ( List.map .name m.cards, m.count ), ( m.from, m.to ) ))
+                        |> Expect.equal [ ( ( [ "Transformation Tome", "Transformation Tome" ], 2 ), ( ZHand, ZDiscard ) ) ]
             , test "Grand Tree evolves from cards in the deck, not the hand" <|
                 \_ ->
                     movesOf { quiet | stadiumName = Just "Grand Tree" }
@@ -414,6 +488,29 @@ suite =
                         ]
                         |> shape
                         |> Expect.equal [ ( ZDeck, ZDiscard, 1 ), ( ZBench, ZDiscard, 1 ), ( ZDiscard, ZDeck, 1 ) ]
+            , test "Outlaw Leg is a combo read discard by discard: the first from the opponent's hand, the second off their deck" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A's (me2-5_135) Mega Scrafty ex used Outlaw Leg on B's (me6_124) Talonflame ex for 160 damage."
+                        , DetailLine "B discarded (me1_175) Rare Candy."
+                        , DetailLine "B discarded (sv6-5_70) Dusknoir."
+                        ]
+                        |> List.map (\m -> ( m.player, m.from, m.to ))
+                        |> Expect.equal [ ( "B", ZHand, ZDiscard ), ( "B", ZDeck, ZDiscard ) ]
+            , test "Come and Get You: Pok\u{00E9}mon drawn and played to the Bench come from the discard pile" <|
+                \_ ->
+                    ( movesOf quiet
+                        [ TopLine "A's (sv6-5_18) Duskull used Come and Get You."
+                        , DetailLine "A drew (sv6-5_18) Duskull and played it to the Bench."
+                        ]
+                    , movesOf quiet
+                        [ TopLine "A's (sv6-5_18) Duskull used Come and Get You."
+                        , DetailLine "A drew 2 cards and played them to the Bench."
+                        , BulletLine "(sv6-5_18) Duskull, (sv6-5_18) Duskull"
+                        ]
+                    )
+                        |> Tuple.mapBoth shape shape
+                        |> Expect.equal ( [ ( ZDiscard, ZBench, 1 ) ], [ ( ZDiscard, ZBench, 2 ) ] )
             , test "Charging Up attaches energy from the discard pile" <|
                 \_ ->
                     movesOf quiet

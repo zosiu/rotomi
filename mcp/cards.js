@@ -16,7 +16,18 @@ function nameKey(name) {
   return name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-function post(lines, lang) {
+// pokedata.ovh is sometimes slow (a few seconds, now and then much longer): wait longer, and ask once more when a
+// request times out or the connection drops, before giving up.
+async function post(lines, lang) {
+  try {
+    return await postOnce(lines, lang);
+  } catch (e) {
+    if (/timed out|ECONNRESET|socket hang up/.test(e.message)) return postOnce(lines, lang);
+    throw e;
+  }
+}
+
+function postOnce(lines, lang) {
   const body = new URLSearchParams({ decklist: lines.join("\n"), lang }).toString();
   return new Promise((resolve, reject) => {
     const req = https.request(
@@ -28,7 +39,7 @@ function post(lines, lang) {
         res.on("end", () => (res.statusCode === 200 ? resolve(data) : reject(new Error(`pokedata answered HTTP ${res.statusCode}`))));
       }
     );
-    req.setTimeout(20000, () => req.destroy(new Error("pokedata timed out")));
+    req.setTimeout(30000, () => req.destroy(new Error("pokedata timed out")));
     req.on("error", reject);
     req.end(body);
   });

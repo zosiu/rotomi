@@ -7,6 +7,7 @@ module CardKnowledge exposing
     , entries
     , isPairedStadium
     , rulesOf
+    , comboPartsOf
     , expand
     , targetEntries
     , targetsOf
@@ -77,6 +78,9 @@ type Rule
       AttachesFromBoard
     | -- The cards it discards come off the top of the deck (not the hand).
       DiscardsFromDeck
+    | -- The cards it discards come from the player's own hand (what an unmarked discard already means: written out
+      -- so a combo can say "this discard is from the hand").
+      DiscardsFromHand
     | -- It shuffles chosen Pokémon of the opponent's Bench into the opponent's deck
       -- with everything attached to them or under them, though the log lists only
       -- the Pokémon and credits the line to the player using it.
@@ -86,9 +90,16 @@ type Rule
       DiscardsFromOpponentHand
     | -- A card it discards that is a Pokémon in play (not in hand) comes off the board and leaves play.
       DiscardsFromBoard
+    | -- The Pokémon it puts into play (onto the Bench, or the Active Spot) come from the discard pile, although
+      -- the log words it as a draw ("drew Duskull and played it to the Bench").
+      PlaysFromDiscard
+    | -- Playing it takes a second copy of the same card (matched by name) from the hand too ("You must play 2
+      -- Transformation Tome cards at once"); the log shows only one played card.
+      PlaysTwoCopies
     | -- A card it puts on top of the deck comes from the discard pile (not the hand).
       PutsOnDeckFromDiscard
-    | -- Several of the rules above at once.
+    | -- Several of the rules above at once, in the order the log lists their effects: the first discard line follows
+      -- the first discarding rule, the second line the second one, and so on (the last rule covers any further lines).
       Combo (List Rule)
 
 
@@ -138,7 +149,12 @@ isPairedStadium name =
 {-| Every card we have special knowledge about. Keep alphabetical by name. -}
 entries : List Entry
 entries =
-    [ { name = "Archaludon ex"
+    [ { name = "Alomomola"
+      , appearsAs = UsedMove { pokemon = "Alomomola", move = "Gentle Fin" }
+      , rule = PlaysFromDiscard
+      , note = "Once during your turn, if this Pokémon is in the Active Spot, you may put a Basic Pokémon with 70 HP or less from your discard pile onto your Bench."
+      }
+    , { name = "Archaludon ex"
       , appearsAs = UsedMove { pokemon = "Archaludon ex", move = "Assemble Alloy" }
       , rule = AttachesFromDiscard
       , note = "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may attach up to 2 Basic [ M ] Energy cards from your discard pile to your [ M ] Pokémon in any way you like."
@@ -172,6 +188,11 @@ entries =
       , appearsAs = PlayedTrainer "Brilliant Blender"
       , rule = DiscardsFromDeck
       , note = "Search your deck for up to 5 cards and discard them. Then, shuffle your deck."
+      }
+    , { name = "Caretaker"
+      , appearsAs = PlayedTrainer "Caretaker"
+      , rule = ShufflesFromDiscard
+      , note = "Draw 2 cards. If you drew any cards in this way and if Community Center is in play, shuffle this Caretaker into your deck instead of discarding it."
       }
     , { name = "Castform Sunny Form"
       , appearsAs = UsedMove { pokemon = "Castform Sunny Form", move = "Sunny Assist" }
@@ -268,6 +289,11 @@ entries =
       , rule = DiscardsFromDeck
       , note = "When you play this Pokémon from your hand onto your Bench during your turn, you may discard the top card of your opponent's deck."
       }
+    , { name = "Duskull"
+      , appearsAs = UsedMove { pokemon = "Duskull", move = "Come and Get You" }
+      , rule = PlaysFromDiscard
+      , note = "Put up to 3 Duskull from your discard pile onto your Bench."
+      }
     , { name = "Eelektrik"
       , appearsAs = UsedMove { pokemon = "Eelektrik", move = "Dynamotor" }
       , rule = AttachesFromDiscard
@@ -338,6 +364,11 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Discard the top card of your deck."
       }
+    , { name = "Grafaiai"
+      , appearsAs = UsedMove { pokemon = "Grafaiai", move = "Mischievous Painting" }
+      , rule = AttachesFromDiscard
+      , note = "Attach up to 3 Energy cards from your opponent's discard pile to their Pokémon in any way you like."
+      }
     , { name = "Great Haul Net"
       , appearsAs = PlayedTrainer "Great Haul Net"
       , rule = ShufflesFromDiscard
@@ -368,10 +399,20 @@ entries =
       , rule = ShufflesFromDiscard
       , note = "This attack does 30 damage for each Basic [ R ] Energy card in your discard pile. Then, shuffle those cards into your deck."
       }
+    , { name = "Heavy Baton"
+      , appearsAs = Activated "Heavy Baton"
+      , rule = AttachesFromBoard
+      , note = "If the Pokémon this card is attached to has a Retreat Cost of exactly 4, is in the Active Spot, and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 3 Basic Energy cards from that Pokémon to your Benched Pokémon in any way you like."
+      }
     , { name = "Hippowdon"
       , appearsAs = UsedMove { pokemon = "Hippowdon", move = "Twister Spewing" }
       , rule = DiscardsFromDeck
       , note = "If you played Tarragon from your hand during this turn, discard the top 3 cards of your opponent's deck."
+      }
+    , { name = "Ho-Oh"
+      , appearsAs = UsedMove { pokemon = "Ho-Oh", move = "Flames of Revival" }
+      , rule = PlaysFromDiscard
+      , note = "Put up to 3 Basic Pokémon from your discard pile onto your Bench."
       }
     , { name = "Hole-Digging Shovel"
       , appearsAs = PlayedTrainer "Hole-Digging Shovel"
@@ -412,6 +453,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Keldeo", move = "Reflect Energy" }
       , rule = AttachesFromBoard
       , note = "Move an Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Kingdra ex"
+      , appearsAs = UsedMove { pokemon = "Kingdra ex", move = "King's Order" }
+      , rule = PlaysFromDiscard
+      , note = "Put up to 3 [ W ] Pokémon from your discard pile onto your Bench."
       }
     , { name = "Kyogre"
       , appearsAs = UsedMove { pokemon = "Kyogre", move = "Riptide" }
@@ -508,6 +554,11 @@ entries =
       , rule = AttachesFromDiscard
       , note = "Attach up to 3 Basic Fighting Energy cards from your discard pile to your Benched Pokémon in any way you like."
       }
+    , { name = "Mega Scrafty ex"
+      , appearsAs = UsedMove { pokemon = "Mega Scrafty ex", move = "Outlaw Leg" }
+      , rule = Combo [ DiscardsFromOpponentHand, DiscardsFromDeck ]
+      , note = "Discard a random card from your opponent's hand. Discard the top card of your opponent's deck."
+      }
     , { name = "Mega Venusaur ex"
       , appearsAs = UsedMove { pokemon = "Mega Venusaur ex", move = "Solar Transfer" }
       , rule = AttachesFromBoard
@@ -547,6 +598,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Morpeko", move = "Pick and Stick" }
       , rule = AttachesFromDiscard
       , note = "Attach up to 2 Basic Energy cards from your discard pile to your Pokémon in any way you like."
+      }
+    , { name = "Morpeko"
+      , appearsAs = UsedMove { pokemon = "Morpeko", move = "Select a Snack" }
+      , rule = DiscardsFromDeck
+      , note = "Discard the top 3 cards of your deck and put 1 of them into your hand."
       }
     , { name = "Morpeko"
       , appearsAs = UsedMove { pokemon = "Morpeko", move = "Snack Seek" }
@@ -653,6 +709,11 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Discard the top 2 cards of your deck."
       }
+    , { name = "Salamence ex"
+      , appearsAs = UsedMove { pokemon = "Salamence ex", move = "Booming Call" }
+      , rule = PlaysFromDiscard
+      , note = "Put up to 3 [ N ] Pokémon from your discard pile onto your Bench."
+      }
     , { name = "Sandslash"
       , appearsAs = UsedMove { pokemon = "Sandslash", move = "Digging Claw" }
       , rule = DiscardsFromDeck
@@ -742,6 +803,11 @@ entries =
       , appearsAs = UsedMove { pokemon = "Tornadus", move = "Hurricane" }
       , rule = AttachesFromBoard
       , note = "Move a Basic Energy from this Pokémon to 1 of your Benched Pokémon."
+      }
+    , { name = "Transformation Tome"
+      , appearsAs = PlayedTrainer "Transformation Tome"
+      , rule = PlaysTwoCopies
+      , note = "You must play 2 Transformation Tome cards at once. (This effect works one time for 2 cards.) Choose a Basic Pokémon in your discard pile and switch it with 1 of your Basic Pokémon in play."
       }
     , { name = "Tyranitar"
       , appearsAs = UsedMove { pokemon = "Tyranitar", move = "Cracking Stomp" }
@@ -859,6 +925,11 @@ targetEntries =
       , target = CountersOnActive
       , note = "Place 3 damage counters on your opponent's Active Pokémon."
       }
+    , { name = "Heavy Baton"
+      , appearsAs = Activated "Heavy Baton"
+      , target = FromActive
+      , note = "If the Pokémon this card is attached to has a Retreat Cost of exactly 4, is in the Active Spot, and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 3 Basic Energy cards from that Pokémon to your Benched Pokémon in any way you like."
+      }
     , { name = "Hisuian Zoroark"
       , appearsAs = UsedMove { pokemon = "Hisuian Zoroark", move = "Swirling Resentment" }
       , target = CountersOnActive
@@ -961,6 +1032,22 @@ rulesOf group =
     entries
         |> List.filter (\entry -> matches entry.appearsAs group.action)
         |> List.concatMap (.rule >> expand)
+
+
+{-| The parts of the group's combos in order, each combo's own order kept (a combo inside a combo is flattened). -}
+comboPartsOf : ActionGroup -> List Rule
+comboPartsOf group =
+    entries
+        |> List.filter (\entry -> matches entry.appearsAs group.action)
+        |> List.concatMap
+            (\entry ->
+                case entry.rule of
+                    Combo parts ->
+                        List.concatMap expand parts
+
+                    _ ->
+                        []
+            )
 
 
 {-| A rule as the plain rules it stands for: a `Combo` becomes its parts, any other rule itself. -}
