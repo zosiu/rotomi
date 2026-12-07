@@ -207,6 +207,12 @@ classify raw =
                     && anyOf [ "all attached cards", "cards attached to it", "attached to this pok\u{00E9}mon into your hand", "attached to that pok\u{00E9}mon into your hand", "put this card into your hand" ] text
               )
             , ( NeedsRule ShufflesFromDiscard, allOf [ "from your discard pile", "into your deck" ] text )
+            , -- put on the top or bottom of the deck, taken from the discard pile (the log says only "put on top of
+              -- their deck"); "into your deck" without a shuffle is a different wording of ShufflesFromDiscard
+              ( NeedsRule PutsOnDeckFromDiscard
+              , allOf [ "from your discard pile", "your deck" ] text
+                    && not (anyOf [ "shuffle", "into your deck" ] text)
+              )
             , ( NeedsRule DiscardsFromDeck
               , -- "discard them" alone is no deck discard (Tool Scrapper: "...Tool cards attached to Pokémon in play and discard them"):
                 -- the text has to talk about a deck
@@ -424,6 +430,15 @@ ruleName rule =
         DiscardsFromOpponentHand ->
             "DiscardsFromOpponentHand"
 
+        DiscardsFromBoard ->
+            "DiscardsFromBoard"
+
+        PutsOnDeckFromDiscard ->
+            "PutsOnDeckFromDiscard"
+
+        Combo parts ->
+            "Combo [" ++ String.join ", " (List.map ruleName parts) ++ "]"
+
 
 
 -- COMPARING WITH THE TABLE
@@ -467,36 +482,64 @@ keyOf card source =
             card.name
 
 
+{-| The combos the card already has, each as its parts' names (the parts also appear in `existingFor`). -}
+combosFor : Card -> Source -> List (List String)
+combosFor card source =
+    CardKnowledge.entries
+        |> List.filter (\e -> appearsFor card source e.appearsAs)
+        |> List.filterMap
+            (\e ->
+                case e.rule of
+                    CardKnowledge.Combo parts ->
+                        Just (List.map ruleName (List.concatMap CardKnowledge.expand parts))
+
+                    _ ->
+                        Nothing
+            )
+
+
 {-| What the card already has in `CardKnowledge`, rules and targets alike. -}
 existingFor : Card -> Source -> List Need
 existingFor card source =
-    let
-        appearsFor appearsAs =
-            case ( appearsAs, source ) of
-                ( PlayedTrainer name, TrainerText ) ->
-                    name == card.name
+    (CardKnowledge.entries |> List.filter (\e -> appearsFor card source e.appearsAs) |> List.concatMap (.rule >> CardKnowledge.expand >> List.map NeedsRule))
+        ++ (CardKnowledge.targetEntries |> List.filter (\e -> appearsFor card source e.appearsAs) |> List.map (.target >> NeedsTarget))
 
-                ( Activated name, EnergyText ) ->
-                    name == card.name
 
-                -- A Pokémon Tool is logged as "(id) Name was activated" too.
-                ( Activated name, TrainerText ) ->
-                    name == card.name
+appearsFor : Card -> Source -> CardKnowledge.Appearance -> Bool
+appearsFor card source appearsAs =
+    case ( appearsAs, source ) of
+        ( PlayedTrainer name, TrainerText ) ->
+            name == card.name
 
-                ( UsedMove used, _ ) ->
-                    Just used.move == moveOf source && used.pokemon == card.name
+        ( Activated name, EnergyText ) ->
+            name == card.name
 
-                _ ->
-                    False
-    in
-    (CardKnowledge.entries |> List.filter (\e -> appearsFor e.appearsAs) |> List.map (.rule >> NeedsRule))
-        ++ (CardKnowledge.targetEntries |> List.filter (\e -> appearsFor e.appearsAs) |> List.map (.target >> NeedsTarget))
+        -- A Pokémon Tool is logged as "(id) Name was activated" too.
+        ( Activated name, TrainerText ) ->
+            name == card.name
+
+        ( UsedMove used, _ ) ->
+            Just used.move == moveOf source && used.pokemon == card.name
+
+        _ ->
+            False
+
+
+{-| Any entry at all: a rule or a target. -}
+hasEntry : Card -> Source -> Bool
+hasEntry card source =
+    not (List.isEmpty (existingFor card source))
 
 
 {-| What is still missing for an effect. An existing entry is trusted whatever the text suggests, but only for
 its own kind: a target entry does not cover a missing rule, nor the other way round. -}
 remainingNeeds : Card -> Source -> String -> List Need
 remainingNeeds card source text =
+    remainingNeedsOf card source text
+
+
+remainingNeedsOf : Card -> Source -> String -> List Need
+remainingNeedsOf card source text =
     let
         existing =
             existingFor card source
@@ -561,7 +604,7 @@ audit input =
 
         covered =
             pending
-                |> List.filter (\{ card, source, text } -> (not (List.isEmpty (suggestedFor source text)) || structuralFor source text /= Nothing) && not (List.isEmpty (existingFor card source)))
+                |> List.filter (\{ card, source, text } -> (not (List.isEmpty (suggestedFor source text)) || structuralFor source text /= Nothing) && hasEntry card source)
                 |> List.length
 
         allFindings =
@@ -577,7 +620,7 @@ audit input =
 
         -- A card is plain when none of its effects is a finding, covered by an entry, or unclassified.
         needsLook a =
-            not (List.isEmpty (suggestedFor a.source a.text)) || isUnclassified a.text || structuralFor a.source a.text /= Nothing || not (List.isEmpty (existingFor a.card a.source))
+            not (List.isEmpty (suggestedFor a.source a.text)) || isUnclassified a.text || structuralFor a.source a.text /= Nothing || hasEntry a.card a.source
 
         namesToLook =
             analysed |> List.filter needsLook |> List.map (\a -> a.card.name ++ "|" ++ a.card.set ++ "|" ++ a.card.number) |> Set.fromList
@@ -858,6 +901,8 @@ allRuleNames =
         , DiscardsFromDeck
         , ShufflesOpponentBench
         , DiscardsFromOpponentHand
+        , DiscardsFromBoard
+        , PutsOnDeckFromDiscard
         ]
 
 
@@ -983,6 +1028,7 @@ effectsJson input =
                 , ( "text", Encode.string (String.trim text) )
                 , ( "suggested", Encode.list (needName >> Encode.string) suggested )
                 , ( "existing", Encode.list (needName >> Encode.string) existing )
+                , ( "combos", Encode.list (Encode.list Encode.string) (combosFor card source) )
                 , ( "status", Encode.string (statusOf (remainingNeeds card source text) existing (structuralFor source text /= Nothing) (isUnclassified text) text) )
                 , ( "structural", Encode.string (structuralFor source text |> Maybe.withDefault "") )
                 , ( "seenIn", Encode.int (List.length (List.filter (String.contains (needle card source)) input.fixtures)) )
@@ -1003,6 +1049,7 @@ effectsJson input =
                         , ( "text", Encode.string "" )
                         , ( "suggested", Encode.list Encode.string [] )
                         , ( "existing", Encode.list Encode.string [] )
+                        , ( "combos", Encode.list (Encode.list Encode.string) [] )
                         , ( "status", Encode.string "plain" )
                         , ( "structural", Encode.string "" )
                         , ( "seenIn", Encode.int 0 )

@@ -67,6 +67,7 @@
   .decide { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap; justify-content:flex-end; }
   .edit { grid-column:1 / 3; display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; background:#171c24; border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
   .edit textarea { width:260px; height:54px; }
+  .comboparts { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; }
   .rulehelp { flex-basis:100%; margin:0; font-size:13px; color:var(--muted,#9aa4b2); }
   .rulehelp b { color:inherit; }
   pre.stub { margin:0; background:#0f1217; border:1px solid var(--line); border-radius:6px; padding:8px; font-size:12px; overflow:auto; max-width:100%; }
@@ -159,7 +160,15 @@
 <tr><td><code>ShufflesOpponentBench</code></td><td>Shuffles the opponent's Benched Pokémon and everything on them into their deck (Angelite).</td></tr>
 <tr><td><code>DiscardsFromDeck</code></td><td>The cards it discards come off the deck, not the hand (Brilliant Blender, Explorer's Guidance).</td></tr>
 <tr><td><code>DiscardsFromOpponentHand</code></td><td>The cards discarded are the opponent's hand (Xerosic's Machinations).</td></tr>
+<tr><td><code>DiscardsFromBoard</code></td><td>A discarded Pokémon that is in play comes off the board and leaves play (Misty's Psyduck). Never suggested by the text: add it by hand.</td></tr>
+<tr><td><code>PutsOnDeckFromDiscard</code></td><td>The card it puts on top of the deck comes from the discard pile, not the hand (Misty's Psyduck). Suggested from "from your discard pile" + "your deck" without a shuffle.</td></tr>
 </table>
+<h2>Combos: several rules in one entry</h2>
+<table>
+<tr><td><code>Combo</code></td><td>Several of the rules above at once, written as <code>Combo [ ... ]</code> (Misty's Psyduck: <code>DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard</code>). Pick <b>Combo</b> as the rule, then choose the rules it is made of, in the order the effect happens (the engine does not depend on the order). Never suggested by the text.</td></tr>
+</table>
+<p>An existing combo shows as one <b>has Combo [ ... ]</b> tag.</p>
+
 <h2>Targets (nice to have): which Pokémon is hit</h2>
 <p><b>Rules above are the priority:</b> without one the replay gets a card's source or destination wrong. <b>Targets are a convenience:</b> without one the replay still works, the viewer just asks you which copy of a Pokémon was meant. They live in their own table (<code>targetEntries</code> in <code>CardKnowledge.elm</code>) and come second in every list here.</p>
 <table>
@@ -260,6 +269,7 @@ function decide(e, value) {
     const prev = decisions[e.key] || drafts[e.key] || {};
     const p = pick(e, prev);
     decisions[e.key] = { decision: value, rule: p.rule, note: prev.note || "" };
+    if ((prev.also || []).length) decisions[e.key].also = prev.also;
     if (p.target) decisions[e.key].target = p.target;
     if (value !== "add-rule") { if (!decisions[e.key].rule) delete decisions[e.key].rule; delete decisions[e.key].target; }
   }
@@ -274,9 +284,15 @@ function pick(e, d) {
   const target = isTargetName(rule) ? "" : (d.target ?? e.suggested.find(isTargetName) ?? "");
   return { rule, target };
 }
+// "Combo" is a rule made of other rules, chosen one by one.
+function ruleWithAlso(rule, parts) {
+  return rule === "Combo" ? `Combo [ ${(parts || []).length ? parts.join(", ") : "???"} ]` : rule;
+}
 function stubFor(e, d) {
   const p = pick(e, d);
-  return stubOf(e, p.rule, d.note) + (p.target ? "\n" + stubOf(e, p.target, d.note) : "");
+  // a target alone is a complete decision: no rule entry then
+  const rule = ruleWithAlso(p.rule, d.also);
+  return [p.rule || !p.target ? stubOf(e, rule, d.note) : "", p.target ? stubOf(e, p.target, d.note) : ""].filter(Boolean).join("\n");
 }
 function stubOf(e, rule, note) {
   let appears;
@@ -298,7 +314,8 @@ function filtered(status = state.status, over = {}) {
     if (status === "toadd") { if (!toAdd) return false; }
     else if (status && e.status !== status) return false;
     else if (toAdd && fd === "open") return false;   // marked rows move to the "Rules to add" category
-    if (fr && !e.suggested.includes(fr) && !e.existing.includes(fr)) return false;   // suggested by the text, or already an entry
+    if (fr === "Combo") { if (!(e.combos || []).length && (decisions[e.key] || {}).rule !== "Combo") return false; }
+    else if (fr && !e.suggested.includes(fr) && !e.existing.includes(fr)) return false;   // suggested by the text, or already an entry
     if (fk && !kindMatches(e, fk)) return false;
     if (fs === "unseen" && e.seenIn > 0) return false;
     if (fs === "seen" && e.seenIn === 0) return false;
@@ -376,7 +393,8 @@ const DROPDOWNS = [
 function applicableRules() {
   const mentioned = new Set(EFFECTS.flatMap((e) => e.suggested.concat(e.existing)));
   const suggestible = new Set(EFFECTS.flatMap((e) => e.suggested));
-  const rules = DATA.rules.map((r) => [r, r]);
+  // Combo: a card whose entry is several rules at once (or one being made that way)
+  const rules = DATA.rules.map((r) => [r, r]).concat([["Combo", "Combo (several rules in one entry)"]]);
   const targets = (names) => DATA.targets.filter((t) => names.has(t)).map((t) => [t, t + " (target, nice to have)"]);
   if (state.status === "candidate") return rules;
   if (state.status === "target") return targets(suggestible);
@@ -414,13 +432,13 @@ const RULE_HELP = {};
 document.querySelectorAll("table tr").forEach((tr) => {
   const [a, b] = tr.children;
   if (!a || !b) return;
-  a.querySelectorAll("code").forEach((c) => { if (DATA.rules.includes(c.textContent) || DATA.targets.includes(c.textContent)) RULE_HELP[c.textContent] = b.textContent; });
+  a.querySelectorAll("code").forEach((c) => { if (DATA.rules.includes(c.textContent) || DATA.targets.includes(c.textContent) || c.textContent === "Combo") RULE_HELP[c.textContent] = b.textContent; });
 });
 const isTargetName = (r) => DATA.targets.includes(r);
 // The rule picker: rules first (the replay needs them), targets in their own nice-to-have group.
 function ruleOptions(selected) {
   const opt = (r) => `<option ${r === selected ? "selected" : ""}>${r}</option>`;
-  return `<optgroup label="Rules: where cards come from or go (needed)">${DATA.rules.map(opt).join("")}</optgroup>` +
+  return `<optgroup label="Rules: where cards come from or go (needed)">${DATA.rules.map(opt).join("")}${opt("Combo")}</optgroup>` +
     `<optgroup label="Targets: which Pokémon (nice to have)">${DATA.targets.map(opt).join("")}</optgroup>`;
 }
 function badges(e) {
@@ -442,12 +460,14 @@ function render() {
     const seen = e.seenIn > 0 ? `<span class="tag seen">in ${e.seenIn} fixture(s), pass</span>` : `<span class="tag unseen">in no fixture</span>`;
     const dr = drafts[e.key] || {};
     const dd0 = dec === "add-rule" ? d : { ...dr };
-    const dd = { ...pick(e, dd0), note: dd0.note || "" };
+    const dd = { ...pick(e, dd0), also: dd0.also || [], note: dd0.note || "" };
     const edit = (!nothingToDecide(e) && (dec === "add-rule" || (dec === "" && i === state.focus))) ? `
       <div class="edit">
         <label>Rule <select data-rule="${i}"><option></option>${ruleOptions(dd.rule || "")}</select></label>
+        ${dd.rule === "Combo" ? `<span class="comboparts"><span class="meta">Made of, in order:</span>${[...(dd.also || []), ""].map((sel, n) => `<select data-part="${i}|${n}"><option value="">${sel ? "(remove)" : "+ add a rule"}</option>${DATA.rules.map((r) => `<option ${r === sel ? "selected" : ""}>${r}</option>`).join("")}</select>`).join('<span class="meta">→</span>')}</span>` : ""}
         ${isTargetName(dd.rule) ? "" : `<label>Target (nice to have) <select data-target="${i}"><option></option>${DATA.targets.map((r) => `<option ${r === dd.target ? "selected" : ""}>${r}</option>`).join("")}</select></label>`}
-        <p class="rulehelp">${dd.rule && RULE_HELP[dd.rule] ? "<b>" + dd.rule + ":</b> " + (isTargetName(dd.rule) ? "<i>(nice-to-have target: goes into targetEntries, the replay works without it)</i> " : "") + esc(RULE_HELP[dd.rule]) : "Pick a rule: its meaning shows here (full list in the Help tab)."}</p>
+        <p class="rulehelp">${dd.rule && RULE_HELP[dd.rule] ? "<b>" + dd.rule + ":</b> " + (isTargetName(dd.rule) ? "<i>(nice-to-have target: goes into targetEntries, the replay works without it)</i> " : "") + esc(RULE_HELP[dd.rule]) : (dd.target ? "" : "Pick a rule: its meaning shows here (full list in the Help tab).")}</p>
+        ${dd.target && !isTargetName(dd.rule) && RULE_HELP[dd.target] ? `<p class="rulehelp"><b>${dd.target}:</b> <i>(nice-to-have target)</i> ${esc(RULE_HELP[dd.target])}</p>` : ""}
         <textarea data-note="${i}" placeholder="note (default: the card text)">${esc(dd.note || "")}</textarea>
         <pre class="stub">${esc(stubFor(e, dd))}</pre>
         <button class="act" data-copy="${i}">Copy entry</button>
@@ -467,7 +487,8 @@ function render() {
       <div class="tags">
         <span class="tag status">${e.status}</span>
         ${e.suggested.map((r) => isTargetName(r) ? `<span class="tag suggest target pickable" data-pick="${i}|${r}" title="a target, nice to have: the replay works without it. Click to choose it.">${r} · nice to have</span>` : `<span class="tag suggest pickable" data-pick="${i}|${r}" title="suggested from the text. Click to choose it.">${r}</span>`).join("")}
-        ${e.existing.map((r) => `<span class="tag have" title="entry in CardKnowledge">has ${r}</span>`).join("")}
+        ${(e.combos || []).map((c) => `<span class="tag have" title="one entry made of several rules (Combo in CardKnowledge)">has Combo [ ${c.join(", ")} ]</span>`).join("")}
+        ${e.existing.filter((r) => !(e.combos || []).some((c) => c.includes(r))).map((r) => `<span class="tag have" title="entry in CardKnowledge">has ${r}</span>`).join("")}
         ${e.structural ? `<span class="tag have" title="${esc(e.structural)}">handled structurally</span><span class="meta">${esc(e.structural)}</span>` : ""}
         ${seen}
       </div>
@@ -512,6 +533,15 @@ document.addEventListener("click", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const rows = $("list").__rows || [];
+  if (ev.target.dataset.part !== undefined) {
+    const [i, n] = ev.target.dataset.part.split("|"), e = rows[+i], v = ev.target.value;
+    const cur = decisions[e.key] || (drafts[e.key] = drafts[e.key] || {});
+    const parts = [...(cur.also || [])];
+    if (v) parts[+n] = v; else parts.splice(+n, 1);
+    cur.also = parts;
+    if (decisions[e.key]) save();
+    render(); return;
+  }
   const field = ev.target.dataset.rule !== undefined ? "rule" : ev.target.dataset.target !== undefined ? "target" : "";
   if (field) { const e = rows[+ev.target.dataset[field]]; if (decisions[e.key]) { decisions[e.key][field] = ev.target.value; if (field === "rule" && isTargetName(ev.target.value)) delete decisions[e.key].target; save(); } else drafts[e.key] = { ...drafts[e.key], [field]: ev.target.value }; render(); }
 });

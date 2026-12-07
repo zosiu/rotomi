@@ -168,11 +168,16 @@ function applyMarked(effects) {
     if (!v || typeof v !== "object" || v.decision !== "add-rule") continue;
     const e = byKey.get(key);
     if (!e) incomplete.push(`${key}: no such card effect any more`);
-    else if (!v.rule) incomplete.push(`${key}: no rule picked`);
+    else if (!v.rule && !v.target) incomplete.push(`${key}: no rule or target picked`);
     else {
       // same default as the page: no target chosen means the one the text suggests (unless the pick is itself a target)
-      const target = targetNames.includes(v.rule) ? "" : (v.target ?? (e.suggested || []).find((r) => targetNames.includes(r)) ?? "");
-      todo.push({ key, e, rule: v.rule, target, note: v.note || "" });
+      // a target alone is complete: no rule entry then
+      // the rule "Combo" is made of the parts ticked in the page (stored as "also")
+      const parts = (v.also || []).filter((r) => r && !targetNames.includes(r));
+      if (v.rule === "Combo" && parts.length < 2) { incomplete.push(`${key}: a Combo needs at least two rules`); continue; }
+      const rule = v.rule === "Combo" ? `Combo [ ${parts.join(", ")} ]` : v.rule || "";
+      const target = targetNames.includes(v.rule || "") ? "" : (v.target ?? (rule ? (e.suggested || []).find((r) => targetNames.includes(r)) : "") ?? "");
+      todo.push({ key, e, rule, target, note: v.note || "" });
     }
   }
   const dryRun = process.argv.includes("--dry-run");

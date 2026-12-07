@@ -7,6 +7,7 @@ module CardKnowledge exposing
     , entries
     , isPairedStadium
     , rulesOf
+    , expand
     , targetEntries
     , targetsOf
     )
@@ -25,7 +26,7 @@ To support a new card:
   3. If no existing `Rule` describes its effect, add one and handle it in
      Enrich (search for the Rule constructor there).
 
-Two kinds of knowledge, kept apart on purpose:
+Kinds of knowledge, kept apart on purpose:
 
   * `Rule` / `entries`: where a card's cards COME FROM or go, which the log does not say.
     The rules audit can suggest these from the card text, and `rules-audit:apply` writes them.
@@ -33,6 +34,9 @@ Two kinds of knowledge, kept apart on purpose:
     when the log's line is ambiguous between copies of a Pokémon. A CONVENIENCE: without them the replay
     still works, the viewer just asks the user which copy was meant. Rules are the priority: a missing
     rule makes the replay wrong, a missing target only makes it ask.
+
+  * `Combo`: a Rule made of other Rules, for a card that does several of those things in one go. List the
+    parts; everything reads them as if each had its own entry.
 
 To review what's covered, read `entries` and `targetEntries`: one line of data per card.
 To find cards that probably need an entry before a replay breaks, run
@@ -80,6 +84,12 @@ type Rule
     | -- The cards it discards are the OPPONENT's hand, although the log credits
       -- the line to the player who played it.
       DiscardsFromOpponentHand
+    | -- A card it discards that is a Pokémon in play (not in hand) comes off the board and leaves play.
+      DiscardsFromBoard
+    | -- A card it puts on top of the deck comes from the discard pile (not the hand).
+      PutsOnDeckFromDiscard
+    | -- Several of the rules above at once.
+      Combo (List Rule)
 
 
 {-| Which Pokémon an effect lands on, for a card whose log line is ambiguous between copies of a Pokémon.
@@ -513,6 +523,16 @@ entries =
       , rule = DiscardsFromDeck
       , note = "Discard the top 7 cards of your deck, and this attack does 70 damage for each Misty's Pokémon that you discarded in this way."
       }
+    , { name = "Misty's Psyduck"
+      , appearsAs = PlayedTrainer "Misty's Psyduck"
+      , rule = Combo [ DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard ]
+      , note = "Flustered Leap, logged as \"played\" when the Pokémon is a revealed copy: discard the bottom card of your deck, discard all cards from this Pokémon and put it on top of your deck."
+      }
+    , { name = "Misty's Psyduck"
+      , appearsAs = UsedMove { pokemon = "Misty's Psyduck", move = "Flustered Leap" }
+      , rule = Combo [ DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard ]
+      , note = "Once during your turn, if this Pokémon is on your Bench, you may discard the bottom card of your deck. If you do, discard all cards from this Pokémon and put this Pokémon on top of your deck."
+      }
     , { name = "Morpeko"
       , appearsAs = UsedMove { pokemon = "Morpeko", move = "Pick and Stick" }
       , rule = AttachesFromDiscard
@@ -799,6 +819,11 @@ targetEntries =
       , target = CountersOnBench
       , note = "Put 6 damage counters on your opponent's Benched Pokémon in any way you like."
       }
+    , { name = "Ethan's Ho-Oh ex"
+      , appearsAs = UsedMove { pokemon = "Ethan's Ho-Oh ex", move = "Golden Flame" }
+      , target = OnePokemon
+      , note = "Once during your turn, you may attach up to 2 Basic [ R ] Energy cards from your hand to 1 of your Benched Ethan's Pokémon."
+      }
     , { name = "Flutter Mane"
       , appearsAs = UsedMove { pokemon = "Flutter Mane", move = "Hex Hurl" }
       , target = CountersOnBench
@@ -920,7 +945,18 @@ rulesOf : ActionGroup -> List Rule
 rulesOf group =
     entries
         |> List.filter (\entry -> matches entry.appearsAs group.action)
-        |> List.map .rule
+        |> List.concatMap (.rule >> expand)
+
+
+{-| A rule as the plain rules it stands for: a `Combo` becomes its parts, any other rule itself. -}
+expand : Rule -> List Rule
+expand rule =
+    case rule of
+        Combo parts ->
+            List.concatMap expand parts
+
+        _ ->
+            [ rule ]
 
 
 matches : Appearance -> Action -> Bool

@@ -99,6 +99,18 @@ suite =
                 \_ ->
                     RuleAudit.classify "Put up to 3 in any combination of Pok\u{00E9}mon and Basic Energy cards from your discard pile into your deck."
                         |> Expect.equal [ NeedsRule ShufflesFromDiscard ]
+            , test "putting a card from the discard pile on top of the deck needs PutsOnDeckFromDiscard" <|
+                \_ ->
+                    RuleAudit.classify "Put a Pok\u{00E9}mon from your discard pile on top of your deck."
+                        |> Expect.equal [ NeedsRule PutsOnDeckFromDiscard ]
+            , test "the bottom of the deck counts too" <|
+                \_ ->
+                    RuleAudit.classify "Put a card from your discard pile on the bottom of your deck."
+                        |> Expect.equal [ NeedsRule PutsOnDeckFromDiscard ]
+            , test "shuffling a card from the discard pile into the deck is not PutsOnDeckFromDiscard" <|
+                \_ ->
+                    RuleAudit.classify "Put a card from your discard pile into your deck. Shuffle your deck."
+                        |> Expect.equal [ NeedsRule ShufflesFromDiscard ]
             , test "shuffling the other looked-at cards back into the deck moves nothing (Bug Catching Set)" <|
                 \_ ->
                     RuleAudit.isUnclassified "Look at the top 7 cards of your deck. You may reveal up to 2 in any combination of [ G ] Pok\u{00E9}mon and Basic [ G ] Energy cards you find there and put them into your hand. Shuffle the other cards back into your deck."
@@ -364,6 +376,36 @@ suite =
                         }
                         |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.map2 Tuple.pair (Decode.field "status" Decode.string) (Decode.field "suggested" (Decode.list Decode.string)))))
                         |> Expect.equal (Ok [ ( "structural", [] ), ( "structural", [] ) ])
+            ]
+        , describe "a combo of rules"
+            [ test "Misty's Psyduck shows each part of its combo as existing, and is covered" <|
+                \_ ->
+                    RuleAudit.effectsJson
+                        { cards = [ pokemon "Misty's Psyduck" [] [ { name = "Flustered Leap", text = "Once during your turn, if this Pok\u{00E9}mon is on your Bench, you may discard the bottom card of your deck. If you do, discard all cards from this Pok\u{00E9}mon and put this Pok\u{00E9}mon on top of your deck." } ] ]
+                        , decisions = []
+                        , fixtures = []
+                        , options = options
+                        }
+                        |> Decode.decodeValue
+                            (Decode.field "effects"
+                                (Decode.list
+                                    (Decode.map2 Tuple.pair
+                                        (Decode.field "status" Decode.string)
+                                        (Decode.field "existing" (Decode.list Decode.string))
+                                    )
+                                )
+                            )
+                        |> Expect.equal (Ok [ ( "covered", [ "DiscardsFromDeck", "DiscardsFromBoard", "PutsOnDeckFromDiscard" ] ) ])
+            , test "the combo itself is reported, for the page to show as one tag" <|
+                \_ ->
+                    RuleAudit.effectsJson
+                        { cards = [ pokemon "Misty's Psyduck" [] [ { name = "Flustered Leap", text = "x" } ] ]
+                        , decisions = []
+                        , fixtures = []
+                        , options = options
+                        }
+                        |> Decode.decodeValue (Decode.field "effects" (Decode.list (Decode.field "combos" (Decode.list (Decode.list Decode.string)))))
+                        |> Expect.equal (Ok [ [ [ "DiscardsFromDeck", "DiscardsFromBoard", "PutsOnDeckFromDiscard" ] ] ])
             ]
         , describe "shuffling your own hand into your deck"
             [ test "Lillie's Determination is handled by the engine: hand to deck is the default" <|

@@ -3090,7 +3090,12 @@ currentPlayFromGroup players group =
                         (\d ->
                             case d.action of
                                 Action.DiscardedCard discardData ->
-                                    [ Just discardData.card ]
+                                    -- A card the group then put on top of the deck did not stay discarded.
+                                    if List.member discardData.card.id putOnTopIds then
+                                        []
+
+                                    else
+                                        [ Just discardData.card ]
 
                                 Action.Discarded discardData ->
                                     let
@@ -3169,6 +3174,18 @@ currentPlayFromGroup players group =
                         )
                         ds
 
+                putOnTopIds =
+                    correctedDetails
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.PutOnTop rec ->
+                                        Just rec.card.id
+
+                                    _ ->
+                                        Nothing
+                            )
+
                 makePlayerCards p =
                     let
                         ds =
@@ -3182,7 +3199,13 @@ currentPlayFromGroup players group =
             in
             Just
                 { player = player
-                , card = Just card
+                , -- A Pokémon in play using its own ability (logged as "played") is not a card played from the hand.
+                  card =
+                    if List.member CardKnowledge.DiscardsFromBoard (CardKnowledge.rulesOf group) then
+                        Nothing
+
+                    else
+                        Just card
                 , red = makePlayerCards players.red
                 , blue = makePlayerCards players.blue
                 , tookPrize = False
@@ -3225,7 +3248,12 @@ currentPlayFromGroup players group =
                         (\d ->
                             case d.action of
                                 Action.DiscardedCard discardData ->
-                                    [ Just discardData.card ]
+                                    -- A card the group then put on top of the deck did not stay discarded.
+                                    if List.member discardData.card.id putOnTopIds then
+                                        []
+
+                                    else
+                                        [ Just discardData.card ]
 
                                 Action.Discarded discardData ->
                                     let
@@ -3249,7 +3277,9 @@ currentPlayFromGroup players group =
                             (\d ->
                                 case d.action of
                                     Action.DiscardedCard rec ->
-                                        rec.player == p
+                                        -- A card the group then put on top of the deck (Misty's Psyduck) did
+                                        -- not stay in the discard pile.
+                                        rec.player == p && not (List.member rec.card.id putOnTopIds)
 
                                     Action.Discarded rec ->
                                         rec.player == p
@@ -3259,6 +3289,18 @@ currentPlayFromGroup players group =
                             )
                             correctedDetails
                         )
+
+                putOnTopIds =
+                    correctedDetails
+                        |> List.filterMap
+                            (\d ->
+                                case d.action of
+                                    Action.PutOnTop rec ->
+                                        Just rec.card.id
+
+                                    _ ->
+                                        Nothing
+                            )
 
                 -- Cards drawn by an effect of the attack (Talon Hunt, Crispin...).
                 drawnFor p =

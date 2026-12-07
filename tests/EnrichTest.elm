@@ -404,6 +404,16 @@ suite =
                         |> List.take 2
                         |> List.map (\m -> ( m.from, m.to ))
                         |> Expect.equal [ ( ZDeck, ZBench ), ( ZBench, ZBuried ) ]
+            , test "Misty's Psyduck discards the bottom of the deck, then goes Bench to discard to the top of the deck" <|
+                \_ ->
+                    movesOf quiet
+                        [ TopLine "A's (sv10_45_ph) Misty's Psyduck used Flustered Leap."
+                        , DetailLine "A discarded (me4_78) Great Haul Net."
+                        , DetailLine "A discarded (sv10_45_ph) Misty's Psyduck."
+                        , DetailLine "A put (sv10_45_ph) Misty's Psyduck on top of their deck."
+                        ]
+                        |> shape
+                        |> Expect.equal [ ( ZDeck, ZDiscard, 1 ), ( ZBench, ZDiscard, 1 ), ( ZDiscard, ZDeck, 1 ) ]
             , test "Charging Up attaches energy from the discard pile" <|
                 \_ ->
                     movesOf quiet

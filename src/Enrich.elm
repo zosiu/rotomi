@@ -432,8 +432,20 @@ enrichGroup ctx raw =
 
         leftPlay =
             moves
-                |> List.filter (\m -> (m.from == ZBench || m.from == ZActive) && m.to == ZDeck)
-                |> List.filterMap (\m -> m.target |> Maybe.map (\t -> LeftPlay m.player t.instance))
+                |> List.filter (\m -> m.from == ZBench || m.from == ZActive)
+                |> List.filterMap
+                    (\m ->
+                        m.target
+                            |> Maybe.andThen
+                                (\t ->
+                                    -- To the deck, or the Pokémon itself discarded (not an Energy taken off it).
+                                    if m.to == ZDeck || (m.to == ZDiscard && List.any (\c -> c.id == t.card.id) m.cards) then
+                                        Just (LeftPlay m.player t.instance)
+
+                                    else
+                                        Nothing
+                                )
+                    )
     in
     { group
         | moves = moves
@@ -1604,6 +1616,9 @@ type alias Flags =
     , attachSources : Dict Int InstanceId
     , boardReturn : Bool
     , deckShufflePlayers : List String
+    , -- The Pokémon in play that discards itself (DiscardsFromBoard), when it is the one using the ability.
+      boardDiscard : Maybe String
+    , deckFromDiscard : Bool
     , isStadium : Bool
     , fromPrizes : Bool
     , abilityCardId : Maybe String
@@ -1653,6 +1668,13 @@ movesForGroup ctx group =
                 else
                     Nothing
             , deckShufflePlayers = deckShufflePlayers
+            , boardDiscard =
+                if has CardKnowledge.DiscardsFromBoard group then
+                    pokemonAbilityPlayedCardId group
+
+                else
+                    Nothing
+            , deckFromDiscard = has CardKnowledge.PutsOnDeckFromDiscard group
             , isStadium =
                 case group.action of
                     PlayedStadium _ ->
@@ -1947,18 +1969,18 @@ returnEffects ctx group =
         []
 
 
-{-| A Pokémon shuffling itself into its owner's deck with an ability leaves play,
+{-| A Pokémon sending itself to the deck or discard pile with an ability leaves play,
 from the Active Spot or the Bench (the ability user: the Active Pokémon if it is
 this card, otherwise the first benched copy; a guess when there are several). -}
-selfShuffle : Context -> String -> CardRef -> Move
-selfShuffle ctx player card =
+leavePlay : Context -> String -> CardRef -> Zone -> Move
+leavePlay ctx player card to =
     let
         user =
             activeOf ctx.instances player card.id
                 |> orElse (List.head (benchOf ctx.instances player card.id))
 
         move =
-            mkMove player [ card ] 1 (user |> Maybe.map (instanceZone ctx player) |> Maybe.withDefault ZBench) ZDeck True
+            mkMove player [ card ] 1 (user |> Maybe.map (instanceZone ctx player) |> Maybe.withDefault ZBench) to True
     in
     { move
         | target =
@@ -2075,6 +2097,10 @@ actionMovesBase ctx flags isTop bullets action =
             if isTop && card.id == card.name && ctx.stadiumName == Just card.name then
                 []
 
+            else if isTop && flags.boardDiscard == Just card.id then
+                -- A Pokémon on the Bench using its own ability (logged as "played"): nothing leaves the hand.
+                []
+
             else
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
@@ -2124,7 +2150,11 @@ actionMovesBase ctx flags isTop bullets action =
             ]
 
         DiscardedCard { player, card } ->
-            if isTop then
+            if flags.boardDiscard == Just card.id && not isTop then
+                -- The Pokémon in play itself: it leaves the board, not the hand.
+                [ leavePlay ctx player card ZDiscard ]
+
+            else if isTop then
                 [ mkMove player [ card ] 1 ZHand ZDiscard False ]
 
             else if flags.deckDiscard then
@@ -2193,7 +2223,7 @@ actionMovesBase ctx flags isTop bullets action =
                                 n - List.length (maybeToList self)
                         in
                         List.filterMap identity
-                            [ Maybe.map (\c -> selfShuffle ctx player c) self
+                            [ Maybe.map (\c -> leavePlay ctx player c ZDeck) self
                             , if List.isEmpty buried then
                                 Nothing
 
@@ -2228,7 +2258,11 @@ actionMovesBase ctx flags isTop bullets action =
                 [ mkMove player cards n ZHand ZDeck False ]
 
         PutOnTop { player, card } ->
-            [ mkMove player [ card ] 1 ZHand ZDeck False ]
+            if flags.deckFromDiscard && not isTop then
+                [ mkMove player [ card ] 1 ZDiscard ZDeck True ]
+
+            else
+                [ mkMove player [ card ] 1 ZHand ZDeck False ]
 
         PutOnBottom { player, card, count } ->
             case card of

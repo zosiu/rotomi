@@ -84,6 +84,21 @@ suite =
                 in
                 ( CardKnowledge.rulesOf volt, CardKnowledge.targetsOf volt )
                     |> Expect.equal ( [ AttachesFromBoard ], [ CardKnowledge.FromActive ] )
+        , test "a card's own behaviour is read from its own table, not from the rules" <|
+            \_ ->
+                let
+                    psyduck =
+                        group
+                            (Action.UsedAttack
+                                { attacker = { player = "A", card = { id = "x", name = "Misty's Psyduck" }, instance = Nothing }
+                                , move = "Flustered Leap"
+                                , target = Nothing
+                                , modifier = Nothing
+                                }
+                            )
+                in
+                CardKnowledge.rulesOf psyduck
+                    |> Expect.equal [ CardKnowledge.DiscardsFromDeck, CardKnowledge.DiscardsFromBoard, CardKnowledge.PutsOnDeckFromDiscard ]
         , test "the same move name on a different Pokémon does not match" <|
             \_ ->
                 group

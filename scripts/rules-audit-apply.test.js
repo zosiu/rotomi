@@ -96,3 +96,9 @@ targetEntries =
   assert.match(r.source, /name = "Charlie"\n      , appearsAs = PlayedTrainer "Charlie"\n      , target = FromActive/);
   assert.equal(r.added.length, 2);
 });
+
+test("a combo rule is written as one entry", () => {
+  const t = { ...trainer("Charlie"), rule: "Combo [ DiscardsFromDeck, DiscardsFromBoard ]" };
+  const r = applyToSource(source, [t], ["FromActive"]);
+  assert.match(r.source, /appearsAs = PlayedTrainer "Charlie"\n      , rule = Combo \[ DiscardsFromDeck, DiscardsFromBoard \]/);
+});

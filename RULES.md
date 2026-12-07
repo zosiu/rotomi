@@ -190,6 +190,9 @@ apart. The rules and what they mean (also documented on the `Rule` type):
 | `ReturnsFromBoardToHand` | Pokémon + attachments, or just attached Energy, leave the board |
 | `DiscardsFromDeck` | discards come off the deck |
 | `DiscardsFromOpponentHand` | discards are the opponent's hand |
+| `DiscardsFromBoard` | a discarded Pokémon in play leaves the board, not the hand (never suggested) |
+| `PutsOnDeckFromDiscard` | a card put on top of the deck comes from the discard pile |
+| `Combo [..]` | several of the above at once |
 | `ShufflesOpponentBench` | opponent's bench Pokémon + everything under/on them go to their deck |
 
 **Rules are the priority: without one the replay gets a card's source or destination
@@ -203,6 +206,12 @@ replay still works and just asks the user which copy was meant. The audit lists 
 after the rules (the "Targets (nice to have)" category, and a separate group in the rule
 picker), and `rules-audit:apply` writes them into `targetEntries`. `NewestCopy` and
 `OnePokemon` are never suggested from text: add those by hand.
+
+**Combos**: a card that does several of these at once gets `Combo [ ... ]` as its rule, and everything reads the
+parts as if each had its own entry. Misty's Psyduck's Flustered Leap is
+`Combo [ DiscardsFromDeck, DiscardsFromBoard, PutsOnDeckFromDiscard ]`: it discards the bottom card of the deck
+(deck → discard), discards itself and what is on it (board → discard, so it leaves play) and puts itself on top of
+the deck (discard → deck). In the audit an existing combo shows as one "has Combo [..]" tag, and a new one is made by picking a rule and adding the others with "Also needs" (`rules-audit:apply` writes the `Combo`); combos are never suggested.
 
 Not in the table, because the engine reads them from the log itself: attaching
 from the deck and evolving from the deck (see §2: the group's own shuffle line), discarding from the hand
