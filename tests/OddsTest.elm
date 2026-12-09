@@ -1,5 +1,6 @@
 module OddsTest exposing (suite)
 
+import Dict
 import Expect
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -94,7 +95,23 @@ hasWarning fragment result =
 suite : Test
 suite =
     describe "Odds"
-        [ test "decklist: PTCG Live export lines, headers, comments and totals" <|
+        [ test "printsOf reads the set and number of each line" <|
+                \_ ->
+                    Odds.printsOf "Energy: 15\n10 Basic Fire Energy MEG 992\n4 Pikachu ex SVI 57\n2 Judge"
+                        |> Dict.toList
+                        |> Expect.equal [ ( Odds.nameKey "Basic Fire Energy", ( "MEG", "992" ) ), ( Odds.nameKey "Pikachu ex", ( "SVI", "57" ) ) ]
+
+        , test "decklistLines keeps each print of the same card apart" <|
+            \_ ->
+                Odds.decklistLines "Trainer: 4\n2 Legendary Pyroduct MEG 130\n2 Legendary Pyroduct MEG 131\n3 Judge"
+                    |> List.map (\l -> ( l.name, l.count, l.print ))
+                    |> Expect.equal
+                        [ ( "Legendary Pyroduct", 2, Just ( "MEG", "130" ) )
+                        , ( "Legendary Pyroduct", 2, Just ( "MEG", "131" ) )
+                        , ( "Judge", 3, Nothing )
+                        ]
+
+        , test "decklist: PTCG Live export lines, headers, comments and totals" <|
             \_ ->
                 let
                     deck =

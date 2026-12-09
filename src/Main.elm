@@ -1,4 +1,4 @@
-port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichStepAhead, withNext, withNextGroup, enrichEverything, collectAllGroups, boardImage, PositionPieces, computePrizeCards, computeConditions, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, kindOfCategory, cardIdOrder, stadiumCardsInOrder, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
+port module Main exposing (CardAttack, CardAbility, CardData, MoveKind(..), MoveHighlight, CardPopup(..), PileKind(..), Model(..), Msg(..), HandState, emptyHand, applyGroupToHand, enrichContext, Known, emptyKnown, enrichStep, enrichStepAhead, withNext, withNextGroup, enrichEverything, collectAllGroups, boardImage, PositionPieces, computePrizeCards, computeConditions, attentionPlaces, AttentionPlaces, DamageState, applyGroupToDamage, stackClicked, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, BenchState, emptyBench, benchStateOf, ActiveState, emptyActive, activeStateOf, PileState, emptyPiles, applyGroupToPiles, DiscardState, emptyDiscard, applyGroupToDiscard, discardKind, kindOfCategory, cardIdOrder, stadiumCardsInOrder, PrizeCards, emptyPrizeCards, applyGroupToPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, StadiumState, applyGroupToStadium, AttachmentState, emptyAttachments, applyGroupToAttachments, lookupAttachments, ConditionState, emptyConditions, applyGroupToConditions, lookupConditions, visibleCards, isPokemonAbilityGroup, pokemonAbilityPlayedCardId, sectionLines, CurrentPlay, currentPlayFromGroup, init, main, update)
 
 import Browser
 import Browser.Dom
@@ -19,6 +19,7 @@ import Task
 import Action
 import BoardImage
 import Json.Encode as Encode
+import Odds
 import Replay
 import Url
 
@@ -29,19 +30,22 @@ port pushUrl : { url : String, index : Int, groupIndex : Int, flipOpponent : Boo
 port onSwipe : (String -> msg) -> Sub msg
 
 
-init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String } -> ( Model, Cmd Msg )
+port saveDecklist : { player : String, text : String } -> Cmd msg
+
+
+init : { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String, decklists : String } -> ( Model, Cmd Msg )
 init flags =
     let
         url =
             String.trim flags.replayUrl
     in
     if String.isEmpty url then
-        ( EnteringUrl "" (validLanguage flags.language), Cmd.none )
+        ( EnteringUrl "" (validLanguage flags.language) (decodeDecklists flags.decklists), Cmd.none )
 
     else
         let
             ctx =
-                { flipOpponent = flags.flipOpponent, debug = flags.debug, choices = decodeChoices flags.choices, language = validLanguage flags.language }
+                { flipOpponent = flags.flipOpponent, debug = flags.debug, choices = decodeChoices flags.choices, language = validLanguage flags.language, decklists = decodeDecklists flags.decklists }
         in
         case trainingCourtLogId url of
             Just uuid ->
@@ -55,7 +59,7 @@ init flags =
                 )
 
 
-main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String } Model Msg
+main : Program { replayUrl : String, sectionIndex : Int, groupIndex : Int, flipOpponent : Bool, debug : Bool, choices : String, language : String, decklists : String } Model Msg
 main =
     Browser.element
         { init = init
@@ -201,9 +205,16 @@ type alias CurrentPlay =
     }
 
 
+type DeckTab
+    = KnownTab
+    | UnknownTab
+    | DecklistTab
+
+
 type PileKind
     = DiscardPile
     | PrizePile
+    | DeckPile DeckTab
 
 
 type CardPopup
@@ -230,11 +241,13 @@ type alias ViewContext =
       choices : Dict String Int
     , -- The language of the big card's text and pictures (a code in CardSource.languages).
       language : String
+    , -- The decklists the user pasted, by player name (kept in the browser, so every replay of that player has it).
+      decklists : Dict String String
     }
 
 
 type Model
-    = EnteringUrl String String
+    = EnteringUrl String String (Dict String String)
     | Loading String Int Int ViewContext
     | Retrying String Int Int ViewContext
     | Loaded String Replay.Replay Int Int (Maybe CardPopup) (Dict String CardData) ViewContext
@@ -244,7 +257,7 @@ type Model
 currentUrl : Model -> String
 currentUrl model =
     case model of
-        EnteringUrl url _ ->
+        EnteringUrl url _ _ ->
             url
 
         Loading url _ _ _ ->
@@ -279,7 +292,7 @@ currentFlipOpponent model =
 currentLanguage : Model -> String
 currentLanguage model =
     case model of
-        EnteringUrl _ language ->
+        EnteringUrl _ language _ ->
             language
 
         Loading _ _ _ ctx ->
@@ -293,6 +306,31 @@ currentLanguage model =
 
         Failed _ _ ->
             "en"
+
+
+currentDecklists : Model -> Dict String String
+currentDecklists model =
+    case model of
+        EnteringUrl _ _ decklists ->
+            decklists
+
+        Loading _ _ _ ctx ->
+            ctx.decklists
+
+        Retrying _ _ _ ctx ->
+            ctx.decklists
+
+        Loaded _ _ _ _ _ _ ctx ->
+            ctx.decklists
+
+        Failed _ _ ->
+            Dict.empty
+
+
+{-| The decklists saved in the browser: a JSON object of player name to pasted text. -}
+decodeDecklists : String -> Dict String String
+decodeDecklists text =
+    Decode.decodeString (Decode.dict Decode.string) text |> Result.withDefault Dict.empty
 
 
 {-| A saved language that is still one the server has, else English. -}
@@ -433,6 +471,9 @@ type Msg
     | GoToGroup Int Int
     | StackStep Int
     | DiscardClicked String
+    | DeckClicked String
+    | DeckTabChosen DeckTab
+    | DecklistChanged String String
     | PrizesClicked String
     | PileCardClicked String String
     | MoveClicked String String
@@ -449,7 +490,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         UrlChanged url ->
-            ( EnteringUrl url (currentLanguage model), Cmd.none )
+            ( EnteringUrl url (currentLanguage model) (currentDecklists model), Cmd.none )
 
         LoadClicked ->
             let
@@ -468,7 +509,7 @@ update msg model =
             else
                 let
                     ctx =
-                        { flipOpponent = flip, debug = debug, choices = currentChoices model, language = currentLanguage model }
+                        { flipOpponent = flip, debug = debug, choices = currentChoices model, language = currentLanguage model, decklists = currentDecklists model }
                 in
                 case trainingCourtLogId url of
                     Just uuid ->
@@ -822,6 +863,36 @@ update msg model =
             case model of
                 Loaded url replay i g _ cache ctx ->
                     ( Loaded url replay i g (Just (ShowingPile DiscardPile player Nothing)) cache ctx, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DeckClicked player ->
+            case model of
+                Loaded url replay i g _ cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingPile (DeckPile KnownTab) player Nothing)) cache ctx
+                    , fetchDeckCards cache (Dict.get player ctx.decklists |> Maybe.withDefault "")
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DeckTabChosen tab ->
+            case model of
+                Loaded url replay i g (Just (ShowingPile (DeckPile _) player inner)) cache ctx ->
+                    ( Loaded url replay i g (Just (ShowingPile (DeckPile tab) player inner)) cache ctx
+                    , fetchDeckCards cache (Dict.get player ctx.decklists |> Maybe.withDefault "")
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DecklistChanged player text ->
+            case model of
+                Loaded url replay i g popup cache ctx ->
+                    ( Loaded url replay i g popup cache { ctx | decklists = Dict.insert player text ctx.decklists }
+                    , Cmd.batch [ saveDecklist { player = player, text = text }, fetchDeckCards cache text ]
+                    )
 
                 _ ->
                     ( model, Cmd.none )
@@ -3836,7 +3907,7 @@ viewPlayerPiles prizesOnTop prizesClickable playerName deckCount discardCount pr
                 , style "gap" "0.35rem"
                 , style "flex-shrink" "0"
                 ]
-                [ viewPileStack Nothing "Deck" deckCount "#bfdbfe" "#1e40af"
+                [ viewPileStack (Just (DeckClicked playerName)) "Deck" deckCount "#bfdbfe" "#1e40af"
                 , viewPileStack (Just (DiscardClicked playerName)) "Bin" discardCount "#718096" "white"
                 ]
 
@@ -5181,6 +5252,13 @@ view model =
                                                 discard.blue
                                             )
 
+                                    DeckPile tab ->
+                                        viewDeckModal cache
+                                            tab
+                                            player
+                                            (Dict.get player ctxForModal.decklists |> Maybe.withDefault "")
+                                            (deckKnowledgeAt players ctxForModal.choices replay si gi player)
+
                                     PrizePile ->
                                         viewPrizesModal cache
                                             player
@@ -5599,7 +5677,7 @@ onEnter msg =
 viewContent : Model -> Html Msg
 viewContent model =
     case model of
-        EnteringUrl _ _ ->
+        EnteringUrl _ _ _ ->
             text ""
 
         Loading _ _ _ _ ->
@@ -6798,6 +6876,59 @@ groupDiscard =
 
 viewDiscardModal : Dict String CardData -> String -> List Action.CardRef -> Html Msg
 viewDiscardModal cache playerName cards =
+    viewPileModalShell
+        (playerName ++ "'s discard pile (" ++ String.fromInt (List.length cards) ++ ")")
+        (viewCardSections cache "No cards in the discard pile." cards)
+
+
+{-| A card back as a tile of the pile modals, with the count in the corner like the other tiles. -}
+viewHiddenCardsTile : Int -> Html Msg
+viewHiddenCardsTile count =
+    div
+        [ style "position" "relative"
+        , style "width" "96px"
+        , style "height" "134px"
+        , style "flex-shrink" "0"
+        ]
+        [ viewUnknownCardBack "100%" "100%" False 1
+        , div
+            [ style "position" "absolute"
+            , style "top" "-6px"
+            , style "right" "-6px"
+            , style "min-width" "24px"
+            , style "height" "24px"
+            , style "padding" "0 4px"
+            , style "box-sizing" "border-box"
+            , style "border-radius" "12px"
+            , style "background" "#1a202c"
+            , style "color" "white"
+            , style "border" "1.5px solid rgba(255,255,255,0.85)"
+            , style "box-shadow" "0 1px 3px rgba(0,0,0,0.35)"
+            , style "font-size" "0.75rem"
+            , style "font-weight" "700"
+            , style "display" "flex"
+            , style "align-items" "center"
+            , style "justify-content" "center"
+            , style "pointer-events" "none"
+            ]
+            [ text (String.fromInt count) ]
+        ]
+
+
+{-| Cards as tiles in Pokémon / Trainer / Energy sections, equal cards stacked with a count. -}
+viewCardSections : Dict String CardData -> String -> List Action.CardRef -> Html Msg
+viewCardSections cache emptyText cards =
+    viewCardsWith False 0 cache emptyText cards
+
+
+{-| The same without sections: one grid, Pokémon then Trainers then Energy, cards the replay never showed last. -}
+viewCardGrid : Dict String CardData -> Int -> List Action.CardRef -> Html Msg
+viewCardGrid cache hidden cards =
+    viewCardsWith True hidden cache "" cards
+
+
+viewCardsWith : Bool -> Int -> Dict String CardData -> String -> List Action.CardRef -> Html Msg
+viewCardsWith flat hidden cache emptyText cards =
     let
         tileW =
             "96px"
@@ -6887,22 +7018,381 @@ viewDiscardModal cache playerName cards =
                             ]
                         )
     in
-    viewPileModalShell
-        (playerName ++ "'s discard pile (" ++ String.fromInt (List.length cards) ++ ")")
-        (if List.isEmpty cards then
-            div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text "No cards in the discard pile." ]
+    if List.isEmpty cards then
+        div [ style "color" "#718096", style "font-size" "0.9rem" ] [ text emptyText ]
 
-         else
-            div
-                [ style "display" "flex"
-                , style "flex-direction" "column"
-                , style "gap" "1rem"
-                , style "overflow-y" "auto"
-                , style "padding" "8px 8px 4px 4px"
+    else if flat then
+        let
+            -- A card with no id was never shown by the replay: it has no picture, so it goes last.
+            ordered =
+                List.sortBy (\( c, _ ) -> ( if String.startsWith "?" c.id then 1 else 0, discardKind cache c )) grouped
+        in
+        div
+            [ style "display" "flex"
+            , style "flex-wrap" "wrap"
+            , style "gap" "14px"
+            , style "padding" "8px 8px 4px 4px"
+            ]
+            (List.map viewTile ordered
+                ++ (if hidden > 0 then
+                        [ viewHiddenCardsTile hidden ]
+
+                    else
+                        []
+                   )
+            )
+
+    else
+        div
+            [ style "display" "flex"
+            , style "flex-direction" "column"
+            , style "gap" "1rem"
+            , style "padding" "8px 8px 4px 4px"
+            ]
+            (List.filterMap viewSection
+                [ ( "Pokémon", 0 ), ( "Trainer", 1 ), ( "Energy", 2 ) ]
+            )
+
+
+-- DECK KNOWLEDGE
+
+
+{-| What the log shows a player to be in their deck, and what is left unknown. -}
+type alias DeckKnowledge =
+    { -- Cards seen earlier and no longer visible: shuffled back, so in the deck (never Prized).
+      known : List ( Action.CardRef, Int )
+    , -- Copies visible now, by card name key.
+      visibleNow : Dict String Int
+    , -- A card the player has seen at some point so far, by card name key (for its picture).
+      refs : Dict String Action.CardRef
+    , deckCount : Int
+    , prizes : Int
+    }
+
+
+{-| Every card the player can see: in play, attached, under Pokémon, known hand, discard, their Stadium. -}
+visibleCards : Replay.Players -> Known -> String -> List Action.CardRef
+visibleCards players known player =
+    let
+        isRed =
+            player == players.red
+
+        hand =
+            if isRed then
+                known.hand.red
+
+            else
+                known.hand.blue
+
+        discard =
+            if isRed then
+                known.discard.red
+
+            else
+                known.discard.blue
+
+        pokemon slot =
+            slot.card :: preEvolutions known.instances slot.instance ++ lookupAttachments known.attachments slot.instance
+
+        inPlay =
+            (activeSlot known.instances player |> Maybe.map List.singleton |> Maybe.withDefault [])
+                ++ benchSlots known.instances player
+
+        stadium =
+            case known.stadiumCard of
+                Just st ->
+                    if st.player == player then
+                        st.card :: st.others
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    List.concatMap pokemon inPlay ++ List.filterMap identity hand ++ discard ++ stadium
+
+
+{-| The cards known to be in the player's deck at a position: for each card, the most copies ever visible at one
+step, minus the copies visible now (the rest went back by a shuffle). -}
+deckKnowledgeAt : Replay.Players -> Dict String Int -> Replay.Replay -> Int -> Int -> String -> DeckKnowledge
+deckKnowledgeAt players choices replay sectionIndex groupIndex player =
+    let
+        countsOf cards =
+            List.foldl
+                (\c -> Dict.update (Odds.nameKey c.name) (\m -> Just ( c, 1 + (Maybe.map Tuple.second m |> Maybe.withDefault 0) )))
+                Dict.empty
+                cards
+
+        ( finalKnown, ever ) =
+            collectAllGroups replay sectionIndex groupIndex
+                |> withNext
+                |> List.foldl
+                    (\( entry, following ) ( before, best ) ->
+                        let
+                            ( _, nextKnown ) =
+                                enrichStepAhead (Maybe.map .raw following) players entry.isSetup (groupChoicesFor choices entry.section entry.group) before entry.raw
+
+                            seen =
+                                countsOf (visibleCards players nextKnown player)
+                        in
+                        ( nextKnown
+                        , Dict.merge Dict.insert (\_ a b -> Dict.insert (Odds.nameKey (Tuple.first a).name) (if Tuple.second a >= Tuple.second b then a else b)) Dict.insert seen best Dict.empty
+                        )
+                    )
+                    ( emptyKnown, Dict.empty )
+
+        now =
+            countsOf (visibleCards players finalKnown player)
+
+        visibleNow =
+            Dict.map (\_ ( _, n ) -> n) now
+
+        known =
+            ever
+                |> Dict.toList
+                |> List.filterMap
+                    (\( key, ( card, most ) ) ->
+                        let
+                            back =
+                                most - Maybe.withDefault 0 (Dict.get key visibleNow)
+                        in
+                        if back > 0 then
+                            Just ( card, back )
+
+                        else
+                            Nothing
+                    )
+
+        isRed =
+            player == players.red
+    in
+    { known = known
+    , visibleNow = visibleNow
+    , refs = Dict.map (\_ ( card, _ ) -> card) ever
+    , deckCount =
+        if isRed then
+            finalKnown.piles.deckRed
+
+        else
+            finalKnown.piles.deckBlue
+    , prizes = prizesRemaining players finalKnown.piles player
+    }
+
+
+withoutLeadingZeros : String -> String
+withoutLeadingZeros number =
+    case String.uncons number of
+        Just ( '0', rest ) ->
+            if rest == "" then
+                number
+
+            else
+                withoutLeadingZeros rest
+
+        _ ->
+            number
+
+
+{-| The card of a decklist line that names a print ("MEG 992" is "meg_992"), with the line's count. -}
+deckLineRefs : String -> List ( Action.CardRef, Int )
+deckLineRefs decklist =
+    Odds.decklistLines decklist
+        |> List.filterMap
+            (\line ->
+                line.print
+                    |> Maybe.map (\( set, number ) -> ( { id = String.toLower set ++ "_" ++ withoutLeadingZeros number, name = line.name }, line.count ))
+            )
+
+
+{-| Ask the card API for the decklist's cards that are not in the cache yet. -}
+fetchDeckCards : Dict String CardData -> String -> Cmd Msg
+fetchDeckCards cache decklist =
+    deckLineRefs decklist
+        |> List.map Tuple.first
+        |> List.filter (\ref -> not (Dict.member ref.id cache))
+        |> fetchCards
+
+
+viewDeckModal : Dict String CardData -> DeckTab -> String -> String -> DeckKnowledge -> Html Msg
+viewDeckModal cache tab playerName decklist knowledge =
+    let
+
+        knownCount =
+            List.sum (List.map Tuple.second knowledge.known)
+
+        knownByKey =
+            knowledge.known
+                |> List.map (\( c, n ) -> ( Odds.nameKey c.name, n ))
+                |> Dict.fromList
+
+        deck =
+            Odds.parseDecklist decklist
+
+        listed =
+            not (List.isEmpty deck.cards)
+
+        -- Per decklist card: copies neither visible now nor known to be in the deck (in the deck or the Prizes).
+        unknownRows =
+            deck.cards
+                |> List.filterMap
+                    (\c ->
+                        let
+                            key =
+                                Odds.nameKey c.name
+
+                            left =
+                                c.count - Maybe.withDefault 0 (Dict.get key knowledge.visibleNow) - Maybe.withDefault 0 (Dict.get key knownByKey)
+                        in
+                        if left > 0 then
+                            Just ( c.name, left )
+
+                        else
+                            Nothing
+                    )
+
+        unknownTotal =
+            knowledge.deckCount + knowledge.prizes - knownCount
+
+        prints =
+            deckLineRefs decklist
+                |> List.map (\( ref, _ ) -> ( Odds.nameKey ref.name, ref ))
+                |> Dict.fromList
+
+        -- A card the replay showed, else the print the decklist names, else only its name.
+        refFor name =
+            case Dict.get (Odds.nameKey name) knowledge.refs of
+                Just card ->
+                    card
+
+                Nothing ->
+                    Dict.get (Odds.nameKey name) prints |> Maybe.withDefault { id = "?" ++ name, name = name }
+
+        seenUnknown =
+            unknownRows
+                |> List.concatMap (\( name, n ) -> List.repeat n (refFor name))
+
+        -- The decklist as written: each line is the print it names, else the card the replay showed, else only a name.
+        deckCards =
+            Odds.decklistLines decklist
+                |> List.concatMap
+                    (\line ->
+                        List.repeat line.count
+                            (case line.print of
+                                Just ( set, number ) ->
+                                    { id = String.toLower set ++ "_" ++ withoutLeadingZeros number, name = line.name }
+
+                                Nothing ->
+                                    refFor line.name
+                            )
+                    )
+
+        tabButton which label =
+            button
+                [ onClick (DeckTabChosen which)
+                , style "padding" "0.3rem 0.8rem"
+                , style "border-radius" "6px"
+                , style "border" "1px solid #cbd5e0"
+                , style "cursor" "pointer"
+                , style "font-weight" "600"
+                , style "background"
+                    (if which == tab then
+                        "#1e40af"
+
+                     else
+                        "white"
+                    )
+                , style "color"
+                    (if which == tab then
+                        "white"
+
+                     else
+                        "#2d3748"
+                    )
                 ]
-                (List.filterMap viewSection
-                    [ ( "Pokémon", 0 ), ( "Trainer", 1 ), ( "Energy", 2 ) ]
-                )
+                [ text label ]
+
+        heading txt =
+            div
+                [ style "font-size" "0.7rem"
+                , style "font-weight" "700"
+                , style "letter-spacing" "0.05em"
+                , style "text-transform" "uppercase"
+                , style "color" "#718096"
+                , style "margin" "0.25rem 0 0.5rem 0"
+                ]
+                [ text txt ]
+    in
+    viewPileModalShell
+        (playerName ++ "'s deck (" ++ String.fromInt knowledge.deckCount ++ ")")
+        (div
+            [ style "display" "flex"
+            , style "flex-direction" "column"
+            , style "gap" "0.75rem"
+            , style "overflow-y" "auto"
+            ]
+            ([ div [ style "font-size" "0.85rem", style "color" "#4a5568" ]
+                [ text
+                    (String.fromInt knowledge.deckCount
+                        ++ " cards in the deck, "
+                        ++ String.fromInt knowledge.prizes
+                        ++ " Prize cards left."
+                    )
+                ]
+            , div [ style "display" "flex", style "gap" "0.5rem" ]
+                [ tabButton KnownTab ("Known (" ++ String.fromInt knownCount ++ ")")
+                , tabButton UnknownTab ("Unknown (" ++ String.fromInt unknownTotal ++ ")")
+                , tabButton DecklistTab
+                    (if listed then
+                        "Decklist (" ++ String.fromInt deck.total ++ ")"
+
+                     else
+                        "Decklist"
+                    )
+                ]
+             ]
+                ++ (case tab of
+                        KnownTab ->
+                            [ heading ("Known to be in the deck (" ++ String.fromInt knownCount ++ ")")
+                            , viewCardSections cache "None: no card seen earlier has been shuffled back." (List.concatMap (\( c, n ) -> List.repeat n c) knowledge.known)
+
+                            ]
+
+                        UnknownTab ->
+                            [ heading ("Unknown: in the deck or the Prizes (" ++ String.fromInt unknownTotal ++ ")")
+                            , if listed then
+                                viewCardSections cache "Every card of the decklist is accounted for." seenUnknown
+
+                              else
+                                div [ style "display" "flex", style "align-items" "center", style "gap" "1rem", style "padding" "8px 8px 4px 4px" ]
+                                    [ viewHiddenCardsTile unknownTotal
+                                    , div [ style "color" "#718096", style "font-size" "0.9rem" ]
+                                        [ text "Add the decklist in the Decklist tab to see which cards these are." ]
+                                    ]
+                            ]
+
+                        DecklistTab ->
+                            [ heading "Decklist (saved in this browser for this player)"
+                            , Html.textarea
+                                [ value decklist
+                                , onInput (DecklistChanged playerName)
+                                , placeholder "4 Mega Kangaskhan ex\n10 Basic Fire Energy\n..."
+                                , style "width" "100%"
+                                , style "min-height" "8rem"
+                                , style "box-sizing" "border-box"
+                                , style "font-family" "monospace"
+                                , style "font-size" "0.8rem"
+                                ]
+                                []
+
+                            , if listed then
+                                viewCardGrid cache (60 - List.length deckCards) deckCards
+
+                              else
+                                text ""
+                            ]
+                   )
+            )
         )
 
 

@@ -4,7 +4,7 @@ import Dict
 import Expect
 import Http
 import Action exposing (CardRef)
-import Main exposing (enrichEverything, attentionPlaces, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, stackClicked, CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, enrichContext, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, benchStateOf, applyGroupToAttachments, applyGroupToConditions, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, currentPlayFromGroup, emptyHand, emptyPiles, emptyBench, emptyActive, init, update)
+import Main exposing (enrichEverything, attentionPlaces, choiceKey, encodeChoices, decodeChoices, groupChoicesFor, stackClicked, CardData, CardPopup(..), PileKind(..), CurrentPlay, HandState, Model(..), Msg(..), PileState, BenchState, ActiveState, AttachmentState, ConditionState, DiscardState, applyGroupToDiscard, enrichContext, discardKind, emptyDiscard, PrizeCards, applyGroupToPrizeCards, emptyPrizeCards, prizesRemaining, PrizeSlot(..), prizeSlots, applyGroupToHand, applyGroupToPiles, benchStateOf, applyGroupToAttachments, applyGroupToConditions, emptyAttachments, emptyConditions, lookupAttachments, lookupConditions, currentPlayFromGroup, emptyHand, emptyKnown, visibleCards, emptyPiles, emptyBench, emptyActive, init, update)
 import Enrich
 import Instances exposing (InstanceState, activeOf, applyGroupToInstances, benchOf, emptyInstances, firstInstance)
 import Set
@@ -29,9 +29,9 @@ pokemonJson set number name url =
     "{\"cards\":{\"Pokémon\":[{\"id\":\"x\",\"name\":\"" ++ name ++ "\",\"set\":\"" ++ set ++ "\",\"#\":\"" ++ number ++ "\",\"image\":\"" ++ url ++ "\",\"regulation\":\"H\",\"subtypes\":[\"Basic Stage\"]}]}}"
 
 
-ctxOf : { flipOpponent : Bool, debug : Bool, choices : Dict.Dict ( Int, Int ) Int, language : String }
+ctxOf : { flipOpponent : Bool, debug : Bool, choices : Dict.Dict ( Int, Int ) Int, language : String, decklists : Dict.Dict String String }
 ctxOf =
-    { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+    { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
 
 suite : Test
@@ -154,29 +154,29 @@ suite =
         , describe "init"
             [ test "empty flags start in EnteringUrl" <|
                 \_ ->
-                    init { replayUrl = "", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en" }
+                    init { replayUrl = "", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en", decklists = "" }
                         |> Tuple.first
-                        |> Expect.equal (EnteringUrl "" "en")
+                        |> Expect.equal (EnteringUrl "" "en" Dict.empty)
             , test "whitespace flags start in EnteringUrl" <|
                 \_ ->
-                    init { replayUrl = "   ", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en" }
+                    init { replayUrl = "   ", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en", decklists = "" }
                         |> Tuple.first
-                        |> Expect.equal (EnteringUrl "" "en")
+                        |> Expect.equal (EnteringUrl "" "en" Dict.empty)
             , test "url flags start in Loading" <|
                 \_ ->
-                    init { replayUrl = "https://example.com/replay.txt", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en" }
+                    init { replayUrl = "https://example.com/replay.txt", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en", decklists = "" }
                         |> Tuple.first
-                        |> Expect.equal (Loading "https://example.com/replay.txt" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loading "https://example.com/replay.txt" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "url flags are trimmed" <|
                 \_ ->
-                    init { replayUrl = "  https://example.com/replay.txt  ", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en" }
+                    init { replayUrl = "  https://example.com/replay.txt  ", sectionIndex = 0, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en", decklists = "" }
                         |> Tuple.first
-                        |> Expect.equal (Loading "https://example.com/replay.txt" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loading "https://example.com/replay.txt" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "section index is preserved in Loading state" <|
                 \_ ->
-                    init { replayUrl = "https://example.com/replay.txt", sectionIndex = 3, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en" }
+                    init { replayUrl = "https://example.com/replay.txt", sectionIndex = 3, groupIndex = 0, flipOpponent = True, debug = False, choices = "", language = "en", decklists = "" }
                         |> Tuple.first
-                        |> Expect.equal (Loading "https://example.com/replay.txt" 3 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loading "https://example.com/replay.txt" 3 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             ]
         , describe "GotReplay"
             [ test "Ok result transitions to Loaded with parsed replay" <|
@@ -188,22 +188,22 @@ suite =
                         content =
                             "Turn # 1 - A's Turn\nA drew a card.\n"
                     in
-                    update (GotReplay (Ok content)) (Loading url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok content)) (Loading url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "NetworkError triggers proxy retry" <|
                 \_ ->
-                    update (GotReplay (Err Http.NetworkError)) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Err Http.NetworkError)) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "404 transitions to Failed with friendly message" <|
                 \_ ->
-                    update (GotReplay (Err (Http.BadStatus 404))) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Err (Http.BadStatus 404))) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "No replay content found — check the URL")
             , test "other errors transition to Failed without retrying" <|
                 \_ ->
-                    update (GotReplay (Err Http.Timeout)) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Err Http.Timeout)) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "Request timed out")
             , test "proxy Ok result transitions to Loaded" <|
@@ -215,27 +215,27 @@ suite =
                         content =
                             "Turn # 1 - A's Turn\nA drew a card.\n"
                     in
-                    update (GotReplay (Ok content)) (Retrying url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok content)) (Retrying url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "proxy 404 transitions to Failed with friendly message" <|
                 \_ ->
-                    update (GotReplay (Err (Http.BadStatus 404))) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Err (Http.BadStatus 404))) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "No replay content found — check the URL")
             , test "proxy error transitions to Failed" <|
                 \_ ->
-                    update (GotReplay (Err Http.Timeout)) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Err Http.Timeout)) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "Request timed out")
             , test "empty content transitions to Failed" <|
                 \_ ->
-                    update (GotReplay (Ok "")) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok "")) (Loading "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "No replay content found — check the URL")
             , test "unrecognised content from proxy transitions to Failed" <|
                 \_ ->
-                    update (GotReplay (Ok "<html>404 Not Found</html>")) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok "<html>404 Not Found</html>")) (Retrying "https://example.com" 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> Expect.equal (Failed "https://example.com" "No replay content found — check the URL")
             , test "curly apostrophes (U+2019) are normalized to straight before parsing" <|
@@ -254,9 +254,9 @@ suite =
                         normalizedContent =
                             "A's Turn\nA's (sv01_001) Bulbasaur used Tackle on B's (sv01_002) Ivysaur for 10 damage.\n"
                     in
-                    update (GotReplay (Ok curlyContent)) (Loading url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok curlyContent)) (Loading url 0 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded url (Replay.parse normalizedContent) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded url (Replay.parse normalizedContent) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "deep-linked section index is restored on load" <|
                 \_ ->
                     let
@@ -266,9 +266,9 @@ suite =
                         content =
                             "Setup\nSome setup.\nTurn # 1 - A's Turn\nA drew a card.\n"
                     in
-                    update (GotReplay (Ok content)) (Loading url 1 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok content)) (Loading url 1 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded url (Replay.parse content) 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded url (Replay.parse content) 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "out-of-range section index is clamped to last section" <|
                 \_ ->
                     let
@@ -278,9 +278,9 @@ suite =
                         content =
                             "Setup\nSome setup.\n"
                     in
-                    update (GotReplay (Ok content)) (Loading url 99 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotReplay (Ok content)) (Loading url 99 0 { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded url (Replay.parse content) 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             ]
         , describe "section navigation"
             [ test "FirstSection jumps to index 0" <|
@@ -292,9 +292,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update FirstSection (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update FirstSection (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "LastSection jumps to the last index" <|
                 \_ ->
                     let
@@ -304,9 +304,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update LastSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update LastSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "NextSection increments the index" <|
                 \_ ->
                     let
@@ -316,9 +316,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "NextSection does not go past the last section" <|
                 \_ ->
                     let
@@ -328,9 +328,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "PrevSection decrements the index" <|
                 \_ ->
                     let
@@ -340,9 +340,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update PrevSection (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update PrevSection (Loaded "url" replay 1 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "PrevSection does not go below zero" <|
                 \_ ->
                     let
@@ -352,9 +352,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update PrevSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update PrevSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "NextSection reveals next group within section when more groups exist" <|
                 \_ ->
                     let
@@ -365,9 +365,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update NextSection (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 1 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 1 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "PrevSection hides last group within section when groupIndex > 0" <|
                 \_ ->
                     let
@@ -377,9 +377,9 @@ suite =
                         replay =
                             Replay.parse content
                     in
-                    update PrevSection (Loaded "url" replay 0 1 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update PrevSection (Loaded "url" replay 0 1 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             ]
         , describe "card popup"
             [ test "CardClicked sets FetchingCard popup for a valid id" <|
@@ -388,18 +388,18 @@ suite =
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (CardClicked "sv4_160_ph" "sv4_160_ph") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (CardClicked "sv4_160_ph" "sv4_160_ph") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_160_ph" "sv4_160_ph")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_160_ph" "sv4_160_ph")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "CardClicked with unparseable id shows CardNotFound immediately" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (CardClicked "nounderscore" "nounderscore") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (CardClicked "nounderscore" "nounderscore") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "nounderscore")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "nounderscore")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards with a matching card shows the card image" <|
                 \_ ->
                     let
@@ -410,27 +410,27 @@ suite =
                             "https://images.pokedata.ovh/en/SSH/1"
                     in
                     -- FetchingCard is set by CardClicked before the HTTP response arrives
-                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" url))) (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" url))) (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards that cannot place the card keeps waiting for the fallback" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"SWSH1_1\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"SWSH1_1\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotFallbackCards that still cannot place the card shows CardNotFound" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotFallbackCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"1 Celebi V\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotFallbackCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok "{\"cards\":{\"error\":[\"1 Celebi V\"]}}")) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotFallbackCards finds a card by name when its id could not be placed" <|
                 \_ ->
                     let
@@ -444,9 +444,9 @@ suite =
                         exactPrint data =
                             { data | imageUrl = Just "https://images.pokedata.ovh/en/swshalt/127" }
                     in
-                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok (pokemonJson "BRS" "132" "Boss's Orders" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swshalt_127" "Boss's Orders")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok (pokemonJson "BRS" "132" "Boss's Orders" url))) (Loaded "url" replay 0 0 (Just (FetchingCard "swshalt_127" "Boss's Orders")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swshalt_127" (exactPrint (pokemonCardData "Boss's Orders" url)))) (Dict.fromList [ ( "swshalt_127", exactPrint (pokemonCardData "Boss's Orders" url) ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swshalt_127" (exactPrint (pokemonCardData "Boss's Orders" url)))) (Dict.fromList [ ( "swshalt_127", exactPrint (pokemonCardData "Boss's Orders" url) ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "an alternate print found through the alias table keeps its own picture" <|
                 \_ ->
                     let
@@ -459,9 +459,9 @@ suite =
                         expected =
                             { unbCard | imageUrl = Just "https://images.pokedata.ovh/en/smalt/154" }
                     in
-                    update (GotCards [ { id = "smalt_154", name = "Pokégear 3.0" } ] (Ok (pokemonJson "UNB" "182" "Pokégear 3.0" "https://images.pokedata.ovh/en/UNB/182"))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "smalt_154", name = "Pokégear 3.0" } ] (Ok (pokemonJson "UNB" "182" "Pokégear 3.0" "https://images.pokedata.ovh/en/UNB/182"))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "smalt_154", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "smalt_154", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "an alternate print nobody could describe still shows its picture" <|
                 \_ ->
                     let
@@ -474,18 +474,18 @@ suite =
                         expected =
                             { plain | name = Just "Boss's Orders" }
                     in
-                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok "{\"cards\":{\"error\":[\"1 Boss's Orders\"]}}")) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotFallbackCards [ { id = "swshalt_127", name = "Boss's Orders" } ] (Ok "{\"cards\":{\"error\":[\"1 Boss's Orders\"]}}")) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swshalt_127", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swshalt_127", expected ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards with an HTTP error shows CardNotFound" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1_1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards as the background prefetch does not open a popup" <|
                 \_ ->
                     let
@@ -496,9 +496,9 @@ suite =
                             "https://images.pokedata.ovh/en/SSH/1"
                     in
                     -- No FetchingCard popup = background prefetch; should just update cache silently
-                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "swsh1_1", pokemonCardData "Celebi V" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "one answer fills the cache for every log id that shares the card (special prints)" <|
                 \_ ->
                     let
@@ -508,18 +508,18 @@ suite =
                         url =
                             "https://images.pokedata.ovh/en/PRE/4"
                     in
-                    update (GotCards [ { id = "sv8-5_4", name = "Budew" }, { id = "sv8-5_4_sph", name = "Budew" } ] (Ok (pokemonJson "PRE" "4" "Budew" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "sv8-5_4", name = "Budew" }, { id = "sv8-5_4_sph", name = "Budew" } ] (Ok (pokemonJson "PRE" "4" "Budew" url))) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "sv8-5_4", pokemonCardData "Budew" url ), ( "sv8-5_4_sph", pokemonCardData "Budew" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "sv8-5_4", pokemonCardData "Budew" url ), ( "sv8-5_4_sph", pokemonCardData "Budew" url ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "CloseCard removes the popup" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update CloseCard (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update CloseCard (Loaded "url" replay 0 0 (Just (CardNotFound "swsh1-1")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "MoveClicked on cache hit shows ShowingMove" <|
                 \_ ->
                     let
@@ -528,17 +528,17 @@ suite =
                         cardData = { imageUrl = Just "https://images.pokedata.ovh/en/PRE/72", attacks = [], abilities = [ ability ], category = Nothing, name = Nothing, regulation = Nothing, subtypes = [], rule = Nothing, stats = Nothing, localized = Nothing }
                         cache = Dict.fromList [ ( "sv8-5_72_sph", cardData ) ]
                     in
-                    update (MoveClicked "sv8-5_72_sph" "Recon Directive") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (MoveClicked "sv8-5_72_sph" "Recon Directive") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove cardData "Recon Directive")) cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove cardData "Recon Directive")) cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "MoveClicked on cache miss shows FetchingMove" <|
                 \_ ->
                     let
                         replay = Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (MoveClicked "sv04_160" "Tackle") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (MoveClicked "sv04_160" "Tackle") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingMove "sv04_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingMove "sv04_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards when FetchingMove resolves to ShowingMove" <|
                 \_ ->
                     let
@@ -546,9 +546,9 @@ suite =
                         json = "{\"cards\":{\"Pokémon\":[{\"id\":\"sv4_160\",\"name\":\"Foo\",\"set\":\"PAR\",\"#\":\"160\",\"image\":\"https://images.pokedata.ovh/en/SV4/160\",\"regulation\":\"G\",\"subtypes\":[\"Stage 1\"],\"attacks\":[{\"name\":\"Tackle\",\"text\":\"Hit <i>hard</i>.\",\"cost\":[\"Colorless\"],\"damage\":\"10\"}]}]}}"
                         expectedData = { imageUrl = Just "https://images.pokedata.ovh/en/SV4/160", attacks = [ { name = "Tackle", cost = [ "Colorless" ], damage = "10", effect = "Hit hard." } ], abilities = [], category = Just "pokemon", name = Just "Foo", regulation = Just "G", subtypes = [ "Stage 1" ], rule = Nothing, stats = Just { hp = Nothing, types = [], weakness = Nothing, resistance = Nothing, retreat = [], evolvesFrom = Nothing }, localized = Nothing }
                     in
-                    update (GotCards [ { id = "sv4_160", name = "sv4_160" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingMove "sv4_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "sv4_160", name = "sv4_160" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingMove "sv4_160" "Tackle")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove expectedData "Tackle")) (Dict.fromList [ ( "sv4_160", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingMove expectedData "Tackle")) (Dict.fromList [ ( "sv4_160", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards stores attacks, abilities, regulation and the cleaned text in the cache" <|
                 \_ ->
                     let
@@ -567,9 +567,9 @@ suite =
                             , localized = Nothing
                             }
                     in
-                    update (GotCards [ { id = "sv4_1", name = "Mega ex" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_1" "Mega ex")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "sv4_1", name = "Mega ex" } ] (Ok json)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv4_1" "Mega ex")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv4_1" expectedData)) (Dict.fromList [ ( "sv4_1", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv4_1" expectedData)) (Dict.fromList [ ( "sv4_1", expectedData ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotTranslations lays a language's picture and text over the English data, keeping the English" <|
                 \_ ->
                     let
@@ -586,7 +586,7 @@ suite =
                             { id = "sv10_23", name = "Arboliva ex" }
 
                         result =
-                            update (GotTranslations "de" [ ref ] (Ok json)) (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "sv10_23", english ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "de" })
+                            update (GotTranslations "de" [ ref ] (Ok json)) (Loaded "url" replay 0 0 Nothing (Dict.fromList [ ( "sv10_23", english ) ]) { flipOpponent = True, debug = False, choices = Dict.empty, language = "de", decklists = Dict.empty })
                                 |> Tuple.first
                     in
                     case result of
@@ -604,7 +604,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         model =
-                            Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "fr" }
+                            Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "fr", decklists = Dict.empty }
                     in
                     update (GotTranslations "de" [] (Ok "{}")) model
                         |> Tuple.first
@@ -615,7 +615,7 @@ suite =
                         replay = Replay.parse "Setup\nSome setup.\n"
                         json = "{\"cards\":{\"Trainer\":[{\"id\":\"sv6_150\",\"name\":\"Handheld Fan\",\"set\":\"TWM\",\"#\":\"150\",\"image\":\"https://images.pokedata.ovh/en/SV6/150\",\"regulation\":\"H\",\"subtypes\":[\"Tool\"],\"rule\":\"Move an <i>Energy</i>.\"}],\"Energy\":[{\"id\":\"svalt_113\",\"name\":\"Basic {R} Energy\",\"set\":\"SVE\",\"#\":\"2\",\"image\":\"https://images.pokedata.ovh/en/SVE/2\",\"regulation\":\"D\",\"subtypes\":[\"Basic Energy\"]}]}}"
                     in
-                    update (GotCards [ { id = "sv6_150_ph", name = "Handheld Fan" }, { id = "svalt_113", name = "Basic Fire Energy" } ] (Ok json)) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "sv6_150_ph", name = "Handheld Fan" }, { id = "svalt_113", name = "Basic Fire Energy" } ] (Ok json)) (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
                         |> (\model ->
                                 case model of
@@ -644,18 +644,18 @@ suite =
                         cache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage imageUrl ) ]
                     in
-                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv04_160" (cardDataWithImage imageUrl))) cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "sv04_160" (cardDataWithImage imageUrl))) cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "CardClicked on cache miss shows FetchingCard" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "cache is preserved after navigating to next section" <|
                 \_ ->
                     let
@@ -668,9 +668,9 @@ suite =
                         cache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage imageUrl ) ]
                     in
-                    update NextSection (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update NextSection (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 1 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 1 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards success adds to cache without removing other entries" <|
                 \_ ->
                     let
@@ -692,18 +692,18 @@ suite =
                                 , ( "swsh1_1", pokemonCardData "Celebi V" newUrl )
                                 ]
                     in
-                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" newUrl))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) priorCache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "swsh1_1", name = "Celebi V" } ] (Ok (pokemonJson "SSH" "1" "Celebi V" newUrl))) (Loaded "url" replay 0 0 (Just (FetchingCard "swsh1_1" "Celebi V")) priorCache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" newUrl))) expectedCache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (ShowingCard "swsh1_1" (pokemonCardData "Celebi V" newUrl))) expectedCache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "GotCards network error does not populate the cache" <|
                 \_ ->
                     let
                         replay =
                             Replay.parse "Setup\nSome setup.\n"
                     in
-                    update (GotCards [ { id = "sv04_160", name = "sv04_160" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (GotCards [ { id = "sv04_160", name = "sv04_160" } ] (Err Http.NetworkError)) (Loaded "url" replay 0 0 (Just (FetchingCard "sv04_160" "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.first
-                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                        |> Expect.equal (Loaded "url" replay 0 0 (Just (CardNotFound "sv04_160")) Dict.empty { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
             , test "cache hit fires no HTTP command" <|
                 \_ ->
                     let
@@ -716,7 +716,7 @@ suite =
                         cache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage imageUrl ) ]
                     in
-                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" })
+                    update (CardClicked "sv04_160" "sv04_160") (Loaded "url" replay 0 0 Nothing cache { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty })
                         |> Tuple.second
                         |> Expect.equal Cmd.none
             ]
@@ -1109,6 +1109,19 @@ suite =
                     pilesStep "A" False emptyPiles group
                         |> .discardRed
                         |> Expect.equal 1
+
+            , test "visibleCards lists the player's known hand and discard, not the opponent's" <|
+                \_ ->
+                    let
+                        known =
+                            { emptyKnown
+                                | hand = { red = [ Just { id = "a_1", name = "Stamp" }, Nothing ], blue = [ Just { id = "b_1", name = "Judge" } ] }
+                                , discard = { red = [ { id = "a_2", name = "Ultra Ball" } ], blue = [] }
+                            }
+                    in
+                    visibleCards { red = "A", blue = "B" } known "A"
+                        |> List.map .name
+                        |> Expect.equal [ "Stamp", "Ultra Ball" ]
 
             , test "ShuffledInto increases deck" <|
                 \_ ->
@@ -1809,7 +1822,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
                     in
                     update (DiscardClicked "A") (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
                         |> Tuple.first
@@ -1821,7 +1834,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         cache =
                             Dict.fromList [ ( "sv04_160", cardDataWithImage "https://assets.tcgdex.net/en/sv/sv04/160" ) ]
@@ -1837,7 +1850,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         open =
                             Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (CardNotFound "x")))) Dict.empty ctx
@@ -1859,7 +1872,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         stacked =
                             Loaded "url" replay 0 0 (Just (ShowingPile DiscardPile "A" (Just (CardNotFound "x")))) Dict.empty ctx
@@ -1879,7 +1892,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
                     in
                     update (KeyDown "Escape") (Loaded "url" replay 0 0 (Just (CardNotFound "x")) Dict.empty ctx)
                         |> Tuple.first
@@ -1910,7 +1923,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         start =
                             Loaded "url" replay 0 0 Nothing Dict.empty ctx
@@ -1935,7 +1948,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.fromList [ ( "0.0.0.0", 1 ) ], language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.fromList [ ( "0.0.0.0", 1 ) ], language = "en", decklists = Dict.empty }
 
                         loaded =
                             Loaded "url" replay 0 0 Nothing Dict.empty ctx
@@ -1958,7 +1971,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = True, choices = Dict.fromList [ ( "1.2.3.0", 4 ), ( "5.6.0.0", 7 ) ], language = "en" }
+                            { flipOpponent = True, debug = True, choices = Dict.fromList [ ( "1.2.3.0", 4 ), ( "5.6.0.0", 7 ) ], language = "en", decklists = Dict.empty }
 
                         ( after, _ ) =
                             update ResetChoices (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
@@ -1976,7 +1989,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n\nTurn # 1 - A's Turn\nA drew a card.\nA played (aaa_1) Foo.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         start =
                             Loaded "url" replay 0 0 (Just (CardNotFound "x")) Dict.empty ctx
@@ -2057,7 +2070,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n\nTurn # 1 - A's Turn\nA drew a card.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         open popup =
                             Loaded "url" replay 0 0 (Just popup) Dict.empty ctx
@@ -2079,7 +2092,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n\nTurn # 1 - A's Turn\nA drew a card.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         start =
                             Loaded "url" replay 0 0 Nothing Dict.empty ctx
@@ -2143,7 +2156,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         cards =
                             [ ( { id = "a", name = "Pokémon" }, 1 ), ( { id = "b", name = "Energy" }, 3 ), ( { id = "c", name = "Tool" }, 1 ) ]
@@ -2180,7 +2193,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
 
                         url =
                             "https://images.pokedata.ovh/en/SSH/1"
@@ -2273,7 +2286,7 @@ suite =
                             Replay.parse "Setup\nSome setup.\n"
 
                         ctx =
-                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en" }
+                            { flipOpponent = True, debug = False, choices = Dict.empty, language = "en", decklists = Dict.empty }
                     in
                     update (PrizesClicked "A") (Loaded "url" replay 0 0 Nothing Dict.empty ctx)
                         |> Tuple.first

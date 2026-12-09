@@ -1,4 +1,4 @@
-module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawLook, chainOdds, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, seenCounts, stateOf, parseDecklist, pmf)
+module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawLook, chainOdds, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, decklistLines, printsOf, seenCounts, stateOf, parseDecklist, pmf)
 
 {-| Draw odds from a pasted decklist and a position.
 
@@ -189,6 +189,73 @@ withoutSetAndNumber name =
 
         _ ->
             name
+
+
+{-| Each card line of a decklist as written (no merging of prints): count, name and the set code and number if it has them. -}
+decklistLines : String -> List { name : String, count : Int, print : Maybe ( String, String ) }
+decklistLines text =
+    String.lines text
+        |> List.filterMap
+            (\raw ->
+                let
+                    line =
+                        String.trim raw
+                in
+                if line == "" || String.startsWith "#" line || String.startsWith "//" line || isHeader line then
+                    Nothing
+
+                else
+                    countAndName line
+                        |> Maybe.map
+                            (\( count, name ) ->
+                                let
+                                    bare =
+                                        String.trim (withoutSetAndNumber name)
+                                in
+                                { name = bare
+                                , count = count
+                                , print =
+                                    case List.reverse (String.words name) of
+                                        number :: set :: _ ->
+                                            if bare /= String.trim name then
+                                                Just ( set, number )
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+                                }
+                            )
+            )
+
+
+{-| The set code and number a decklist line names ("10 Basic Fire Energy MEG 992"), by the card's name key. -}
+printsOf : String -> Dict String ( String, String )
+printsOf text =
+    String.lines text
+        |> List.filterMap
+            (\raw ->
+                countAndName (String.trim raw)
+                    |> Maybe.andThen
+                        (\( _, name ) ->
+                            let
+                                bare =
+                                    String.trim (withoutSetAndNumber name)
+                            in
+                            case List.reverse (String.words name) of
+                                number :: set :: _ ->
+                                    if bare /= String.trim name then
+                                        Just ( nameKey bare, ( set, number ) )
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+            )
+        |> Dict.fromList
 
 
 parseDecklist : String -> Deck
