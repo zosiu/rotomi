@@ -1,4 +1,4 @@
-module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawLook, chainOdds, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, decklistLines, printsOf, seenCounts, stateOf, parseDecklist, pmf)
+module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawPile, chainOdds, chainOddsWith, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, decklistLines, printsOf, seenCounts, stateOf, parseDecklist, pmf)
 
 {-| Draw odds from a pasted decklist and a position.
 
@@ -633,33 +633,41 @@ type alias RawFetch =
     { card : String, count : Int }
 
 
-{-| Look at the top `count` cards and take some; `rest` is "shuffle" (default) or "bottom" for the others. -}
-type alias RawLook =
-    { count : Int, take : List RawFetch, rest : String }
-
-
-{-| One plain state change: `kind` is reveal, move, rest, shuffle or discardAny. -}
+{-| One state change. `kind`: reveal (`count` cards from `from`: stack_top, stack_bottom or hidden), put (`to`: where the rest of
+the revealed cards go), move (`card`, `count`, `from`, `to`), shuffle_stack, shuffle_into_stack (`pile`), remove_any (`pile`, `count`),
+offer_revealed, close_offer, change_limit (`name`, `count`: how much to add, negative to take). -}
 type alias RawAction =
-    { kind : String, card : String, count : Int, from : String, to : String }
+    { kind : String, card : String, count : Int, from : String, to : String, name : String, pile : String }
+
+
+{-| A named pile of cards given by the caller (its size is the number of cards). -}
+type alias RawPile =
+    { name : String, cards : List RawFetch }
 
 
 type alias RawEvent =
     { label : String
-    , draw : Int
-    , look : Maybe RawLook
-    , search : List RawFetch
-    , discards : List RawFetch
-    , moves : List RawFetch
-    , anyDiscards : Int
     , actions : List RawAction
     , optional : Bool
     , when : List Need
-    , consumes : Maybe String
     , repeat : Int
     , once : Bool
-    , supporter : Bool
-    , attach : Bool
+    , limits : List { name : String, max : Int }
     }
+
+
+dropWhile : (a -> Bool) -> List a -> List a
+dropWhile pred list =
+    case list of
+        x :: rest ->
+            if pred x then
+                dropWhile pred rest
+
+            else
+                list
+
+        [] ->
+            []
 
 
 keysOf : String -> List String
@@ -673,72 +681,114 @@ placeOf name =
         "revealed" ->
             Chain.PRevealed
 
-        "hand" ->
-            Chain.PHand
+        "stack" ->
+            Chain.PStack
 
-        "board" ->
-            Chain.PBoard
+        "stack_top" ->
+            Chain.PStackTop
 
-        "discard" ->
-            Chain.PDiscard
+        "stack_bottom" ->
+            Chain.PStackBottom
 
-        "deck" ->
-            Chain.PDeck
-
-        "top" ->
-            Chain.PTop
-
-        "bottom" ->
-            Chain.PBottom
-
-        "prize" ->
-            Chain.PPrize
-
-        "prizes" ->
-            Chain.PPrize
+        "hidden" ->
+            Chain.PHidden
 
         _ ->
-            Chain.PHand
+            Chain.PPile name
 
 
+{-| Where cards are counted: `<pile>`, `moved:<pile>` (arrived this chain), `size:<pile>` (cards in it, known or not),
+stack_top, stack_bottom, stacked, revealed, offer_pending, limit_left (the card is the limit's name). Several joined with `+`
+are summed. -}
 zoneOf : String -> Chain.Zone
 zoneOf name =
-    case String.toLower name of
-        "hand" ->
-            Chain.InHand
+    let
+        one raw =
+            let
+                part =
+                    String.trim raw
+            in
+            case String.toLower part of
+                "stack_top" ->
+                    Chain.StackTop
 
-        "board" ->
-            Chain.OnBoard
+                "stack_bottom" ->
+                    Chain.StackBottom
 
-        "moved" ->
-            Chain.MovedIn
+                "stacked" ->
+                    Chain.Stacked
 
-        "unused" ->
-            Chain.NotUsed
+                "offer_pending" ->
+                    Chain.OfferPending
 
-        "discard" ->
-            Chain.InDiscard
+                "revealed" ->
+                    Chain.InRevealed
 
-        "top" ->
-            Chain.TopOf
+                _ ->
+                    if String.startsWith "moved:" (String.toLower part) then
+                        Chain.MovedIn (String.dropLeft 6 part)
 
-        "bottom" ->
-            Chain.BottomOf
+                    else if String.startsWith "size:" (String.toLower part) then
+                        Chain.SizeOf (String.dropLeft 5 part)
 
-        "stacked" ->
-            Chain.Stacked
+                    else
+                        Chain.InPile part
+    in
+    case String.split "+" name of
+        [ single ] ->
+            one single
 
-        "handsize" ->
-            Chain.HandSizeZ
+        many ->
+            Chain.Sum (List.map one many)
 
-        "pending" ->
-            Chain.Pending
 
-        "revealed" ->
-            Chain.InRevealed
+{-| The world the chain starts in, for every card it names: unseen copies, how many are known to be in the deck (so not
+Prized), and the chance at least one copy is a Prize card. A baseline to compare against the facts you meant to give.
+-}
+assumedWorld : Int -> Int -> Dict String Int -> Dict String Int -> Dict String String -> Encode.Value
+assumedWorld pool prizes unseen sure labels =
+    let
+        poolOpen =
+            pool - List.sum (Dict.values sure)
 
-        _ ->
-            Chain.Everywhere
+        noneInPrizes open =
+            List.foldl (\i acc -> acc * toFloat (max 0 (poolOpen - open - i)) / toFloat (max 1 (poolOpen - i))) 1 (List.range 0 (prizes - 1))
+
+        row ( key, name ) =
+            let
+                total =
+                    Dict.get key unseen |> Maybe.withDefault 0
+
+                known =
+                    Dict.get key sure |> Maybe.withDefault 0
+
+                open =
+                    max 0 (total - known)
+            in
+            Encode.object
+                [ ( "card", Encode.string name )
+                , ( "unseenCopies", Encode.int total )
+                , ( "knownInDeck", Encode.int known )
+                , ( "chanceAtLeastOnePrized", Encode.float (toFloat (round (10000 * (1 - noneInPrizes open))) / 10000) )
+                ]
+    in
+    Encode.list row (Dict.toList labels)
+
+
+{-| A raw condition (a `when` entry or a goal) as an engine condition. In zone `limit_left` the card is the limit's name. -}
+conditionOf : Need -> Chain.Condition
+conditionOf n =
+    if String.toLower n.zone == "limit_left" then
+        { names = [], atLeast = n.atLeast, atMost = n.atMost, zone = Chain.LimitLeft n.card, depth = n.depth }
+
+    else
+        { names = keysOf n.card, atLeast = n.atLeast, atMost = n.atMost, zone = zoneOf n.zone, depth = n.depth }
+
+
+{-| The cards a list of conditions names: a `limit_left` condition names a limit, not a card. -}
+cardNames : List Need -> List String
+cardNames needs =
+    needs |> List.filter (\n -> String.toLower n.zone /= "limit_left") |> List.map .card
 
 
 countsOf : List String -> Dict String Int
@@ -746,111 +796,90 @@ countsOf names =
     names |> List.foldl (\name acc -> Dict.update (nameKey name) (\n -> Just (Maybe.withDefault 0 n + 1)) acc) Dict.empty
 
 
-{-| An event as plain state changes. The short forms (draw, look, search, discards, moves, anyDiscards) are shorthand for
-common sequences; `actions` are the same changes written out. The order is: costs, look, search, draw, then `actions`.
-The costs also become conditions: the cards to be moved out of the hand must be there. -}
+{-| An event as plain state changes, in order. A `move` out of a pile also becomes a condition (the cards must be there), and
+`remove_any` needs that many cards in its pile: an event that cannot do them does not happen. -}
 compileEvent : RawEvent -> Chain.Event
 compileEvent e =
     let
         move names count from to =
             Chain.Move { names = names, count = count, from = from, to = to }
 
-        costs =
-            List.map (\f -> move (keysOf f.card) f.count Chain.PHand Chain.PDiscard) e.discards
-                ++ List.map (\f -> move (keysOf f.card) f.count Chain.PHand Chain.PBoard) e.moves
-                ++ (if e.anyDiscards > 0 then [ Chain.DiscardAny e.anyDiscards ] else [])
+        isPile place =
+            case place of
+                Chain.PPile _ ->
+                    True
 
-        looking =
-            case e.look of
-                Just l ->
-                    [ Chain.Reveal Chain.FromTop l.count ]
-                        ++ List.map (\f -> move (keysOf f.card) f.count Chain.PRevealed Chain.PHand) l.take
-                        ++ [ Chain.Rest
-                                (if l.rest == "bottom" then
-                                    Chain.PBottom
-
-                                 else
-                                    Chain.PDeck
-                                )
-                           ]
-
-                Nothing ->
-                    []
-
-        searching =
-            List.map (\f -> move (keysOf f.card) f.count Chain.PDeck Chain.PHand) e.search
-
-        drawing =
-            if e.draw > 0 then
-                [ Chain.Reveal Chain.FromTop e.draw, Chain.Rest Chain.PHand ]
-
-            else
-                []
+                _ ->
+                    False
 
         written a =
             case String.toLower a.kind of
                 "reveal" ->
-                    [ Chain.Reveal
-                        (if String.toLower a.from == "bottom" then
-                            Chain.FromBottom
+                    case String.toLower a.from of
+                        "hidden" ->
+                            [ Chain.RevealHidden a.count ]
 
-                         else
-                            Chain.FromTop
-                        )
-                        a.count
-                    ]
+                        "stack_bottom" ->
+                            [ Chain.Reveal Chain.FromBottom a.count ]
+
+                        _ ->
+                            [ Chain.Reveal Chain.FromTop a.count ]
+
+                "put" ->
+                    [ Chain.Rest (placeOf a.to) ]
 
                 "move" ->
                     [ move (keysOf a.card) a.count (placeOf a.from) (placeOf a.to) ]
 
-                "rest" ->
-                    [ Chain.Rest (placeOf a.to) ]
-
-                "shuffle" ->
+                "shuffle_stack" ->
                     [ Chain.Shuffle ]
 
-                "shuffle_hand" ->
-                    [ Chain.ShuffleHand ]
+                "shuffle_into_stack" ->
+                    [ Chain.ShuffleIntoStack a.pile ]
 
-                "prize" ->
-                    [ Chain.Prize a.count ]
+                "remove_any" ->
+                    [ Chain.RemoveAny a.pile a.count ]
 
-                "discardany" ->
-                    [ Chain.DiscardAny a.count ]
+                "change_limit" ->
+                    [ Chain.ChangeLimit a.name a.count ]
 
-                "hold" ->
-                    [ Chain.Hold ]
+                "offer_revealed" ->
+                    [ Chain.OfferRevealed ]
 
-                "release" ->
-                    [ Chain.Release ]
+                "close_offer" ->
+                    [ Chain.CloseOffer ]
 
                 _ ->
                     []
 
-        need n =
-            { names = keysOf n.card, atLeast = n.atLeast, atMost = n.atMost, zone = zoneOf (if n.zone == "" then "hand" else n.zone), depth = n.depth }
+        need =
+            conditionOf
 
         costConditions =
-            List.map (\f -> { names = keysOf f.card, atLeast = f.count, atMost = Nothing, zone = Chain.InHand, depth = 0 }) (e.discards ++ e.moves)
-                ++ (let
-                        leaving =
-                            List.sum (List.map .count (e.discards ++ e.moves)) + e.anyDiscards
-                    in
-                    if leaving > 0 then
-                        [ { names = [], atLeast = leaving, atMost = Nothing, zone = Chain.HandSizeZ, depth = 0 } ]
+            e.actions
+                |> List.concatMap
+                    (\a ->
+                        case String.toLower a.kind of
+                            "move" ->
+                                if isPile (placeOf a.from) then
+                                    [ { names = keysOf a.card, atLeast = a.count, atMost = Nothing, zone = Chain.InPile a.from, depth = 0 } ]
 
-                    else
-                        []
-                   )
+                                else
+                                    []
 
+                            "remove_any" ->
+                                [ { names = [], atLeast = a.count, atMost = Nothing, zone = Chain.SizeOf a.pile, depth = 0 } ]
+
+                            _ ->
+                                []
+                    )
     in
     { label = e.label
     , when = List.map need e.when ++ costConditions
-    , consumes = e.consumes |> Maybe.map keysOf |> Maybe.withDefault []
-    , actions = costs ++ looking ++ searching ++ drawing ++ List.concatMap written e.actions
+    , actions = List.concatMap written e.actions
     , optional = e.optional
     , once = e.once
-    , slots = (if e.supporter then [ "supporter" ] else []) ++ (if e.attach then [ "attach" ] else [])
+    , limits = e.limits
     }
 
 
@@ -891,9 +920,18 @@ regionOf has forbid =
 
 {-| Odds for a chain of events where each one changes the state the next one sees (see `Chain`). -}
 chainOdds :
-    { position : Position, decklist : String, player : Maybe String, events : List RawEvent, goals : List Need, includeHand : Bool, facts : Facts }
-    -> Result String { fields : List ( String, Value ), objective : Float }
-chainOdds input =
+    { position : Position, decklist : String, player : Maybe String, events : List RawEvent, limits : List { name : String, max : Int }, piles : List RawPile, goals : List Need, includeHand : Bool, facts : Facts }
+    -> Result String { fields : List ( String, Value ), objective : Float, how : String }
+chainOdds =
+    chainOddsWith Chain.defaultOptions
+
+
+{-| Same, with the choice of what to do when the chain is too big to follow exactly (see `Chain.Options`). -}
+chainOddsWith :
+    Chain.Options
+    -> { position : Position, decklist : String, player : Maybe String, events : List RawEvent, limits : List { name : String, max : Int }, piles : List RawPile, goals : List Need, includeHand : Bool, facts : Facts }
+    -> Result String { fields : List ( String, Value ), objective : Float, how : String }
+chainOddsWith options input =
     let
         p00 =
             poolOf input
@@ -998,7 +1036,7 @@ chainOdds input =
         hiddenMoveAt =
             input.events
                 |> List.indexedMap Tuple.pair
-                |> List.filter (\( _, e ) -> List.any (\x -> String.toLower x.kind == "prize" || String.toLower x.to == "prize") e.actions)
+                |> List.filter (\( _, e ) -> List.any (\x -> (String.toLower x.kind == "reveal" && String.toLower x.from == "hidden") || String.toLower x.to == "hidden" || String.toLower x.from == "hidden") e.actions)
                 |> List.map Tuple.first
                 |> List.head
 
@@ -1010,8 +1048,78 @@ chainOdds input =
                 Nothing ->
                     False
 
+        -- Things the chain's own shape suggests are missing (they are legal, so only a warning).
+        placesRevealed action =
+            case String.toLower action.kind of
+                "put" ->
+                    True
+
+                "offer_revealed" ->
+                    True
+
+                "move" ->
+                    String.toLower action.from == "revealed"
+
+                _ ->
+                    False
+
+        isReveal a =
+            String.toLower a.kind == "reveal"
+
+        unplacedReveals =
+            input.events
+                |> List.filter
+                    (\e ->
+                        case dropWhile (\a -> not (isReveal a)) e.actions of
+                            [] ->
+                                False
+
+                            fromReveal ->
+                                not (List.any placesRevealed fromReveal)
+                    )
+                |> List.map (\e -> if e.label == "" then "(unnamed)" else e.label)
+
+        movesIntoPlay =
+            List.any (\e -> List.any (\a -> String.toLower a.kind == "move" && String.toLower a.to == "board") e.actions) input.events
+
+        usesChangeLimit =
+            List.any (\e -> List.any (\a -> String.toLower a.kind == "change_limit") e.actions) input.events
+
+        multiUseLimit =
+            List.any (\l -> l.max > 1) (input.limits ++ List.concatMap .limits input.events)
+
+        -- A stretch of the deck known only through "none of these cards is in it" is exact when every listed depth is the same
+        -- (the draws before it feel the fact). With different depths the stretch is only told once the draws reach it.
+        regionWarnings =
+            let
+                mixedDepths located =
+                    List.length (List.foldl (\l acc -> if List.member l.depth acc then acc else l.depth :: acc) [] located) > 1
+            in
+            [ ( "not_in_top", input.facts.notInTop ), ( "not_in_bottom", input.facts.notInBottom ) ]
+                |> List.filter (\( _, located ) -> mixedDepths located)
+                |> List.map
+                    (\( fact, _ ) ->
+                        "`" ++ fact ++ "` lists cards with different depths. That is only approximate: the draws that come before the stretch is reached are computed as if the fact were not stated (it is applied once they reach it). Use one depth for all the cards (the longest stretch that holds for all of them) for an exact answer."
+                    )
+
+        modelWarnings =
+            regionWarnings
+                ++ (if List.isEmpty unplacedReveals then
+                []
+
+             else
+                [ "Event(s) reveal cards but never place them (no `put`, no `move` from revealed, no `choose`): " ++ String.join ", " unplacedReveals ++ ". Revealed cards that are not placed go back on top of the stack, as if nothing happened. If the card text puts them somewhere (hand, bottom, discard), add a `put` or a `move`." ]
+            )
+                ++ (if movesIntoPlay && multiUseLimit && not usesChangeLimit then
+                        [ "A limit allows more than one use and events put cards into play, but no `change_limit` action exists. If those cards are the copies that give the uses (Metang with Metal Maker), add `{do: 'change_limit', name, by: 1}` to the event that puts one into play, or the uses stay at their starting number." ]
+
+                    else
+                        []
+                   )
+
         factWarnings =
-            factWarnings0
+            modelWarnings
+                ++ factWarnings0
                 ++ (if peeking then
                         [ "A choice (optional event) comes after cards moved to or from the Prize zone. Those cards are face down, but the chain knows what they are, so the best choice found may be slightly better than a player could really make (it can peek)." ]
 
@@ -1029,18 +1137,39 @@ chainOdds input =
         boardCounts =
             countsOf (Position.listPokemon p.side |> List.concatMap (\( _, pk ) -> List.map .name (pk.card :: pk.evolvedFrom ++ pk.attached)))
 
+        sized counts =
+            { counts = counts, size = List.sum (Dict.values counts) }
+
+        startPiles =
+            Dict.fromList
+                ([ ( "hand", { counts = handCounts, size = List.length p.side.hand.known + p.side.hand.unknown } )
+                 , ( "board", sized boardCounts )
+                 , ( "discard", sized (countsOf (List.map .name p.side.discard)) )
+                 ]
+                    ++ List.map
+                        (\pl ->
+                            ( pl.name
+                            , sized (pl.cards |> List.foldl (\f acc -> Dict.update (nameKey f.card) (\n -> Just (Maybe.withDefault 0 n + f.count)) acc) Dict.empty)
+                            )
+                        )
+                        input.piles
+                )
+
+        limitsAtStart =
+            (input.limits ++ List.concatMap .limits input.events)
+                |> List.foldl (\l acc -> if Dict.member l.name acc then acc else Dict.insert l.name l.max acc) Dict.empty
+
         expanded =
             input.events |> List.concatMap (\e -> List.repeat (max 1 e.repeat) (compileEvent e))
 
         goals =
-            List.map (\n -> { names = keysOf n.card, atLeast = n.atLeast, atMost = n.atMost, zone = zoneOf (if n.zone == "" then "total" else n.zone), depth = n.depth }) input.goals
+            List.map conditionOf input.goals
 
         namedInActions e =
-            List.map .card (e.search ++ e.discards ++ e.moves ++ (e.look |> Maybe.map .take |> Maybe.withDefault []) |> List.map (\x -> { card = x.card }))
-                ++ List.map .card (List.filter (\a -> a.card /= "") e.actions |> List.map (\a -> { card = a.card }))
+            List.map .card (List.filter (\a -> a.card /= "") e.actions)
 
         labels =
-            (List.map .card input.goals ++ List.concatMap (\e -> List.map .card e.when ++ namedInActions e ++ Maybe.withDefault [] (Maybe.map List.singleton e.consumes)) input.events)
+            (cardNames input.goals ++ List.concatMap (\e -> cardNames e.when ++ namedInActions e) input.events)
                 |> List.concatMap (String.split "|")
                 |> List.map String.trim
                 |> List.filter (\name -> name /= "")
@@ -1051,12 +1180,11 @@ chainOdds input =
             List.map (\c -> nameKey c.name) (p.side.hand.known ++ p.side.discard ++ List.concatMap (\( _, pk ) -> pk.card :: pk.evolvedFrom ++ pk.attached) (Position.listPokemon p.side))
 
         unknown =
-            (List.map .card input.goals
+            (cardNames input.goals
                 ++ List.concatMap
                     (\e ->
-                        List.map .card e.when
+                        cardNames e.when
                             ++ namedInActions e
-                            ++ Maybe.withDefault [] (Maybe.map List.singleton e.consumes)
                     )
                     input.events
             )
@@ -1074,7 +1202,7 @@ chainOdds input =
         Ok ( topRegion, bottomRegion )
             |> Result.andThen
                 (\( _, _ ) ->
-                Chain.run
+                Chain.runWith options
                     { pool = p.pool
                     , prizes = p.prizes
                     , unseen = p.unseen
@@ -1084,10 +1212,8 @@ chainOdds input =
                     , prized = prizedCounts
                     , top = List.map nameKey input.facts.top
                     , bottom = List.map nameKey input.facts.bottom
-                    , hand = handCounts
-                    , board = boardCounts
-                    , discard = countsOf (List.map .name p.side.discard)
-                    , handSize = List.length p.side.hand.known + p.side.hand.unknown
+                    , piles = startPiles
+                    , limits = limitsAtStart
                     , labels = labels
                     , events = expanded
                     , goals = goals
@@ -1095,6 +1221,19 @@ chainOdds input =
                     |> Result.map
                         (\r ->
                             { objective = List.head r.goals |> Maybe.withDefault 0
+                            , how =
+                                case r.method of
+                                    Chain.Exact ->
+                                        "exact"
+
+                                    Chain.Bounded ->
+                                        "bounded"
+
+                                    Chain.Refined ->
+                                        "refined"
+
+                                    Chain.Sampled ->
+                                        "simulated"
                             , fields =
                             [ ( "player", Encode.string p.side.player )
                             , ( "pool"
@@ -1107,6 +1246,7 @@ chainOdds input =
                                     , ( "hiddenHand", Encode.int p.hiddenHand )
                                     ]
                               )
+                            , ( "assumed", assumedWorld p.pool p.prizes p.unseen sureCounts labels )
                             , ( "events"
                               , Encode.list identity
                                     (List.map3
@@ -1124,24 +1264,55 @@ chainOdds input =
                               )
                             , ( "goals"
                               , Encode.list identity
-                                    (List.map3
-                                        (\g prob exp ->
+                                    (List.map5
+                                        (\g prob exp hi lo ->
                                             Encode.object
-                                                [ ( "card", Encode.string g.card )
-                                                , ( "atLeast", Encode.int g.atLeast )
-                                                , ( "zone", Encode.string (if g.zone == "" then "total" else g.zone) )
-                                                , ( "probability", Encode.float (round4 prob) )
-                                                , ( "expectedCopies", Encode.float (round4 exp) )
-                                                ]
+                                                ([ ( "card", Encode.string g.card )
+                                                 , ( "atLeast", Encode.int g.atLeast )
+                                                 , ( "zone", Encode.string (if g.zone == "" then "total" else g.zone) )
+                                                 , ( "probability", Encode.float (round4 prob) )
+                                                 , ( "expectedCopies", Encode.float (round4 exp) )
+                                                 ]
+                                                    ++ (if r.method == Chain.Bounded || r.method == Chain.Refined then
+                                                            [ ( "atMost", Encode.float (round4 hi) ) ]
+
+                                                        else
+                                                            []
+                                                       )
+                                                    ++ (if r.method == Chain.Refined then
+                                                            [ ( "floor", Encode.float (round4 lo) ) ]
+
+                                                        else
+                                                            []
+                                                       )
+                                                )
                                         )
                                         input.goals
                                         r.goals
                                         r.expected
+                                        r.high
+                                        r.floor
                                     )
                               )
-                            , ( "size", Encode.object [ ( "states", Encode.int r.totalStates ), ( "transitions", Encode.int r.totalTransitions ), ( "limits", Encode.object [ ( "states", Encode.int Chain.maxStates ), ( "transitions", Encode.int Chain.maxTransitions ) ] ) ] )
-                            , ( "method", Encode.string "Exact: every way the cards can fall is followed, over the cards named in the chain. The deck is a stack: the unseen cards in random order (deck + prizes + hidden hand), except the blocks the chain put on its top or bottom, which later draws reach in order; a shuffle forgets them. An event happens only when its conditions hold; an optional event is played when that gives the first goal the better chance, given what the player knows at that point. Cards matched by name." )
+                            , ( "size", if r.method == Chain.Sampled then Encode.object [ ( "samples", Encode.int r.samples ) ] else Encode.object [ ( "states", Encode.int r.totalStates ), ( "transitions", Encode.int r.totalTransitions ), ( "limits", Encode.object [ ( "states", Encode.int Chain.maxStates ), ( "transitions", Encode.int Chain.maxTransitions ) ] ), ( "layers", Encode.list Encode.int r.layerSizes ), ( "layerTransitions", Encode.list Encode.int r.layerEdges ) ] )
+                            , ( "method", if r.method == Chain.Bounded then Encode.string "BOUNDED, NOT EXACT: the chain was too big to follow every state, so the states that carry the least probability (together `lostMass`) were left out, most likely first, within the work budget. Everything else is followed exactly and the best play is chosen over what was followed. Each goal's `probability` is what the best play reaches counting the left-out states as failures (a floor, and the chance of the strategy it names is at least that); `atMost` counts them as successes: the best chance there could be lies between the two (for the first goal it is the best play's; for later goals `probability` + `lostMass` at most). `decisions` cover the states that were followed. Pass `simulate: \"never\"` to insist on an exact answer (the tool then refuses a chain that is too big). Cards matched by name." else if r.method == Chain.Refined then Encode.string ("REFINED ESTIMATE, NOT EXACT: the chain was too big to follow every state, so the states that carry the least probability (together `lostMass`) were left out of the exact run, and then SAMPLED: " ++ String.fromInt r.samples ++ " paths, each starting at one of the left-out states (chosen in proportion to its probability) and played to the end with the exact run's best play where it has one (otherwise: play it). `probability` is the followed part plus the sampled part; `floor` is the followed part alone (a hard lower bound) and `atMost` the hard upper bound (best play with every left-out state a success). `standardError` is the sampling error of `probability` (it is small because only the left-out share is sampled): the chance of this strategy is within about 2 x `standardError` of `probability`, always inside [floor, atMost]. `decisions` cover the followed states. Pass `simulate: \"never\"` to insist on an exact answer (the tool then refuses a chain that is too big). Cards matched by name.") else if r.method == Chain.Sampled then Encode.string ("ESTIMATE, NOT EXACT: the chain was too big to follow every way the cards can fall, so it was played out " ++ String.fromInt r.samples ++ " times (see `samples`), each time drawing every random outcome (draw, reveal, search) with its true probability, over the cards named in the chain. At an optional event the choice is made from what the player knows at that point only (both options are played out many times from that state and the better average wins), so it is a strategy a player could really follow and each chance is a fair floor for the best play, give or take the sampling error: the chance of this strategy is within about 2 x `standardError` of the first goal. BUT `standardError` is only the sampling error: the choices are made by noisy playouts, so the true BEST chance can be several points higher than the figure (measured gaps of 1 to 4 points on Judge / Lillie's / Stamp chains, against error bars of 0.3). Do not rank it against an exact or bounded line by a smaller difference than about 5 points. `decisions` are not available. Pass `simulate: \"never\"` to insist on an exact answer (the tool then refuses a chain that is too big). Cards matched by name.") else Encode.string "Exact: every way the cards can fall is followed, over the cards named in the chain. The deck is a stack: the unseen cards in random order (deck + prizes + hidden hand), except the blocks the chain put on its top or bottom, which later draws reach in order; a shuffle forgets them. An event happens only when its conditions hold; an optional event is played when that gives the first goal the better chance, given what the player knows at that point. Cards matched by name." )
                             ]
+                                ++ (if r.method == Chain.Sampled then
+                                        [ ( "simulated", Encode.bool True )
+                                        , ( "samples", Encode.int r.samples )
+                                        , ( "standardError", Encode.float (round4 r.standardError) )
+                                        , ( "exactFailure", r.exactFailure |> Maybe.map Encode.string |> Maybe.withDefault Encode.null )
+                                        ]
+
+                                    else if r.method == Chain.Bounded then
+                                        [ ( "simulated", Encode.bool False ), ( "bounded", Encode.bool True ), ( "lostMass", Encode.float (round4 r.lostMass) ) ]
+
+                                    else if r.method == Chain.Refined then
+                                        [ ( "simulated", Encode.bool False ), ( "bounded", Encode.bool True ), ( "refined", Encode.bool True ), ( "lostMass", Encode.float (round4 r.lostMass) ), ( "samples", Encode.int r.samples ), ( "standardError", Encode.float (round4 r.standardError) ) ]
+
+                                    else
+                                        [ ( "simulated", Encode.bool False ) ]
+                                   )
                                 ++ (if List.isEmpty r.decisions then
                                         []
 
@@ -1201,19 +1372,14 @@ drawOddsWithFacts input =
     let
         drawEvent n =
             { label = "draw " ++ String.fromInt n
-            , draw = n
-            , look = Nothing
-            , search = []
-            , discards = []
-            , moves = []
-            , anyDiscards = 0
-            , actions = []
+            , actions =
+                [ { kind = "reveal", card = "", count = n, from = "stack_top", to = "", name = "", pile = "" }
+                , { kind = "put", card = "", count = 1, from = "", to = "hand", name = "", pile = "" }
+                ]
             , optional = False
             , once = False
-            , supporter = False
-            , attach = False
+            , limits = []
             , when = []
-            , consumes = Nothing
             , repeat = 1
             }
 
@@ -1223,7 +1389,9 @@ drawOddsWithFacts input =
                 , decklist = input.decklist
                 , player = input.player
                 , events = [ drawEvent n ]
-                , goals = [ { card = target, atLeast = k, atMost = Just k, zone = "total", depth = 0 } ]
+                , limits = []
+                , piles = []
+                , goals = [ { card = target, atLeast = k, atMost = Just k, zone = "hand", depth = 0 } ]
                 , includeHand = False
                 , facts = input.facts
                 }

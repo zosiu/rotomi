@@ -1,0 +1,1103 @@
+{
+ "deck_size": 31,
+ "hand": [
+  {
+   "card": "Crispin"
+  }
+ ],
+ "prizes": 3,
+ "limits": [
+  {
+   "name": "need",
+   "max": 1
+  },
+  {
+   "name": "disrupted",
+   "max": 1
+  },
+  {
+   "name": "win",
+   "max": 1
+  }
+ ],
+ "copies": [
+  {
+   "card": "Basic Fire Energy",
+   "count": 4
+  },
+  {
+   "card": "Energy Switch",
+   "count": 3
+  },
+  {
+   "card": "Judge",
+   "count": 2
+  },
+  {
+   "card": "Lillie's Determination",
+   "count": 2
+  },
+  {
+   "card": "Unfair Stamp",
+   "count": 1
+  },
+  {
+   "card": "Special Red Card",
+   "count": 1
+  },
+  {
+   "card": "Basic Lightning Energy",
+   "count": 3
+  }
+ ],
+ "in_deck": [
+  {
+   "card": "Basic Fire Energy",
+   "count": 1
+  },
+  {
+   "card": "Unfair Stamp",
+   "count": 1
+  }
+ ],
+ "not_in_bottom": [
+  {
+   "card": "Basic Fire Energy",
+   "depth": 4
+  },
+  {
+   "card": "Energy Switch",
+   "depth": 4
+  },
+  {
+   "card": "Judge",
+   "depth": 4
+  },
+  {
+   "card": "Lillie's Determination",
+   "depth": 4
+  },
+  {
+   "card": "Unfair Stamp",
+   "depth": 4
+  },
+  {
+   "card": "Special Red Card",
+   "depth": 4
+  },
+  {
+   "card": "Basic Lightning Energy",
+   "depth": 4
+  }
+ ],
+ "alternatives": [
+  {
+   "label": "NOW: Lillie's before Errand",
+   "events": [
+    {
+     "label": "Flip showed Lillie's + Energy Switch + Lantern; Lantern fetches Fire + Lightning",
+     "actions": [
+      {
+       "do": "move",
+       "card": "Lillie's Determination",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Basic Lightning Energy",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "shuffle_stack"
+      }
+     ]
+    },
+    {
+     "label": "GF1",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES1",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC1",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Lillie's now",
+     "when": [
+      {
+       "card": "Lillie's Determination",
+       "zone": "hand"
+      }
+     ],
+     "optional": false,
+     "limits": [
+      {
+       "name": "supporter",
+       "max": 1
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Lillie's Determination",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 6
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ]
+    },
+    {
+     "label": "GF2",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES2",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC2",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Stampa",
+     "when": [
+      {
+       "card": "Unfair Stamp",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Unfair Stamp",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 5
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Errand",
+     "actions": [
+      {
+       "do": "reveal",
+       "count": 2
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ]
+    },
+    {
+     "label": "GF3",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES3",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC3",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Stampb",
+     "when": [
+      {
+       "card": "Unfair Stamp",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Unfair Stamp",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 5
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "GF4",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES4",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC4",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "check",
+     "when": [
+      {
+       "card": "need",
+       "atMost": 0,
+       "zone": "limit_left"
+      },
+      {
+       "card": "disrupted",
+       "atMost": 0,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "change_limit",
+       "name": "win",
+       "by": -1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "HOLD: Errand first, then choose",
+   "events": [
+    {
+     "label": "Flip showed Lillie's + Energy Switch + Lantern; Lantern fetches Fire + Lightning",
+     "actions": [
+      {
+       "do": "move",
+       "card": "Lillie's Determination",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "move",
+       "card": "Basic Lightning Energy",
+       "from": "stack",
+       "to": "hand"
+      },
+      {
+       "do": "shuffle_stack"
+      }
+     ]
+    },
+    {
+     "label": "GF1",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES1",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC1",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Stampa",
+     "when": [
+      {
+       "card": "Unfair Stamp",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Unfair Stamp",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 5
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Errand",
+     "actions": [
+      {
+       "do": "reveal",
+       "count": 2
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ]
+    },
+    {
+     "label": "GF2",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES2",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC2",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Judge",
+     "when": [
+      {
+       "card": "Judge",
+       "zone": "hand"
+      }
+     ],
+     "optional": true,
+     "limits": [
+      {
+       "name": "supporter",
+       "max": 1
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Judge",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 4
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ]
+    },
+    {
+     "label": "Lillie's",
+     "when": [
+      {
+       "card": "Lillie's Determination",
+       "zone": "hand"
+      }
+     ],
+     "optional": true,
+     "limits": [
+      {
+       "name": "supporter",
+       "max": 1
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Lillie's Determination",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 6
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ]
+    },
+    {
+     "label": "GF3",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES3",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC3",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "Stampb",
+     "when": [
+      {
+       "card": "Unfair Stamp",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Unfair Stamp",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      },
+      {
+       "do": "shuffle_into_stack",
+       "pile": "hand"
+      },
+      {
+       "do": "reveal",
+       "count": 5
+      },
+      {
+       "do": "put",
+       "to": "hand"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "GF4",
+     "when": [
+      {
+       "card": "Basic Fire Energy",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Basic Fire Energy",
+       "from": "hand",
+       "to": "board"
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "ES4",
+     "when": [
+      {
+       "card": "Energy Switch",
+       "zone": "hand"
+      },
+      {
+       "card": "Basic Fire Energy",
+       "zone": "board"
+      },
+      {
+       "card": "need",
+       "atLeast": 1,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Energy Switch",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "need",
+       "by": -1
+      }
+     ],
+     "once": true
+    },
+    {
+     "label": "SRC4",
+     "when": [
+      {
+       "card": "Special Red Card",
+       "zone": "hand"
+      }
+     ],
+     "actions": [
+      {
+       "do": "move",
+       "card": "Special Red Card",
+       "from": "hand",
+       "to": "discard"
+      },
+      {
+       "do": "change_limit",
+       "name": "disrupted",
+       "by": -1
+      }
+     ],
+     "optional": true,
+     "once": true
+    },
+    {
+     "label": "check",
+     "when": [
+      {
+       "card": "need",
+       "atMost": 0,
+       "zone": "limit_left"
+      },
+      {
+       "card": "disrupted",
+       "atMost": 0,
+       "zone": "limit_left"
+      }
+     ],
+     "actions": [
+      {
+       "do": "change_limit",
+       "name": "win",
+       "by": -1
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "card": "win",
+   "atMost": 0,
+   "zone": "limit_left"
+  }
+ ]
+}

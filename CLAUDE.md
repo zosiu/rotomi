@@ -14,4 +14,13 @@ For any question about a Pokémon TCG situation, call the rotomi tools. Do not a
 - Your first `draw_chain` call has at most 4 actions and at most one hand reset (`shuffle_hand`); split a big turn into parts and combine them in the answer.
 - Keep each `draw_chain` call small: one question per call (order, playbook after a reveal, `cases` for unknowns like Prize configurations), certain things as starting facts, only choices that matter. A run that says "Too many states" is not retried: split it.
 
+- Never run chains outside the MCP tools: not `scripts/run-chain.js`, not your own script or file generator, not the Elm engine directly. Those skip `check_only`, the `verdict`, `modelled` and the example comparison, so their numbers cannot be checked. If the input feels too big to send, use `draw_chain` with `extends: "<example name>"` and send only what differs; if the engine refuses (20 events per line, 8 names, too many states), split the question. Say so if a chain cannot be run through the tool; do not work around it.
+- Before building a `draw_chain` model, call the tool `get_patterns` (not a resource read: it may be unavailable) and start from the closest chain it lists (`get_patterns {example}` gives the full input) (each lists the numbers it gave when checked). Adapt it; say what you changed.
+- When you compare situations, first reproduce a number you already have in the new encoding. A scenario with strictly more help that comes out lower is a model error until tested. A gap under about 2 points is not a recommendation.
+- `not_in_bottom` / `not_in_top`: one depth for all entries, and list every card the chain names when the stretch is known to hold none of them. Never drop a card the question needs to make a model fit: split the question.
+- Before a big `draw_chain` (more than 4 actions or 6 names), run it once with `check_only: true`: fix its warnings and, when it says "large", split the question before the real run.
+- When the answer's `modelled.closestExample` lists `differences`, a gap to that example's verified numbers must be traced to one of them (change one at a time, or run the example unchanged first); never explain a gap by hand. If its `baseline` says DIFFERS, say so.
+- State your assumptions: from the answer's `modelled` block, say how each card's text was modelled and where it differs from what the user described (simplified or left-out effects, assumed unknowns).
+- Report from the answer's `verdict` block: its method per line (exact, bounded, refined, simulated), the margin, whether the winner is clear, and every warning, as they stand.
+
 The server's own instructions and `mcp/README.md` have the details.

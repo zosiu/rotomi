@@ -66,11 +66,26 @@ for (const run of wanted) {
   const engineS = [...jobs.values()].reduce((n, j) => n + (j.engineSeconds || 0), 0);
   console.log(`time: inside tool calls ${mmss(toolMs)}, between calls (model thinking) ${mmss(gapMs)}, engine jobs ${mmss(engineS * 1000)} (jobs can overlap)`);
 
+  // How the draw_chain answers were got: followed exactly, with the least likely states left out (bounded), those sampled (refined),
+  // the whole chain sampled (simulated), or refused as too big.
+  {
+    const hows = {};
+    const add = (k) => (hows[k] = (hows[k] || 0) + 1);
+    for (const c of calls.filter((x) => x.tool === "draw_chain")) {
+      const j = c.job ? jobs.get(c.job) : undefined;
+      const src = j || c;
+      if (c.outcome !== "ok" || src.status === "error") add("refused");
+      else if (src.alternatives) src.alternatives.forEach((x) => add(x.how || "exact?"));
+      else if (src.how) add(src.how);
+    }
+    if (Object.keys(hows).length) console.log(`chain answers: ${Object.entries(hows).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+  }
+
   console.log("\n  #  at     tool          ms     result");
   for (const c of calls) {
     const j = c.job ? jobs.get(c.job) : undefined;
     const sh = c.shape;
-    const shape = sh ? ` [ev ${sh.events ?? "-"} ord ${sh.choose_order ?? "-"} alt ${sh.alternatives ?? "-"} cases ${sh.cases ?? "-"} act ${sh.actions} reset ${sh.handResets}]` : "";
+    const shape = sh ? ` [ev ${sh.events ?? "-"} ord ${sh.choose_order ?? "-"} alt ${sh.alternatives ?? "-"} cases ${sh.cases ?? "-"} act ${sh.actions} reset ${sh.handResets}${sh.piles ? ` piles ${sh.piles}` : ""}${sh.cardNames !== undefined ? ` names ${sh.cardNames}` : ""}${sh.simulate ? ` simulate ${sh.simulate}` : ""}]` : "";
     const out = c.outcome !== "ok" ? `${c.outcome.toUpperCase()}: ${clip(c.error || "", 110)}` : summary(c, j);
     console.log(`${String(c.n).padStart(3)}  ${mmss(time(c) - start).padEnd(6)} ${c.tool.padEnd(13)} ${String(c.ms).padStart(6)} ${out}${shape}${j ? `  job ${j.engineSeconds}s ${j.status}${j.size ? ` ${(j.size.states / 1000).toFixed(0)}k states ${(j.size.transitions / 1000).toFixed(0)}k trans` : ""}${j.error ? `: ${clip(j.error, 90)}` : ""}` : c.job ? "  job (unfinished)" : ""}`);
   }
@@ -79,10 +94,27 @@ for (const run of wanted) {
     const src = j || c;
     if (src.weighted !== undefined) return `weighted ${pct(src.weighted)}${src.cases ? ` cases ${src.cases.map((x) => pct(x.p)).join("/")}` : ""}`;
     if (src.cases) return `cases ${src.cases.map((x) => `${clip(x.label, 18)} ${pct(x.p)}`).join(" | ")}`;
-    if (src.alternatives) return `alts ${src.alternatives.map((x) => `${clip(x.label, 18)} ${pct(x.goals?.[0])}`).join(" | ")}`;
-    if (src.goals) return `goals ${src.goals.map(pct).join(" / ")}${src.playbookActions ? ` playbook ${src.playbookActions} actions` : ""}`;
+    const q = (x) => (x.how && x.how !== "exact" ? ` <${x.how}${x.range ? ` ${pct(x.range[0])}-${pct(x.range[1])}` : ""}${x.lostMass ? ` left out ${pct(x.lostMass)}` : ""}${x.standardError ? ` ±${pct(x.standardError)}` : ""}>` : "");
+    if (src.alternatives) return `alts ${src.alternatives.map((x) => `${clip(x.label, 18)} ${pct(x.goals?.[0])}${q(x)}`).join(" | ")}`;
+    if (src.goals) return `goals ${src.goals.map(pct).join(" / ")}${q(src)}${src.playbookActions ? ` playbook ${src.playbookActions} actions` : ""}`;
     if (c.status === "running") return "running (job started)";
     return `${c.resultChars ?? 0} chars`;
+  }
+
+  // Habits the checklist asks for: read the patterns/examples, dry-run big chains, compare with the closest verified example.
+  {
+    const isChain = (c) => c.tool === "draw_chain" && c.outcome === "ok";
+    const readPatterns = calls.some((c) => c.tool === "get_patterns" || /^resource:(patterns|examples|example-)/.test(c.tool));
+    const chains = calls.filter((c) => c.tool === "draw_chain");
+    const big = (c) => c.shape && !c.args?.check_only && (c.shape.actions > 4 || (c.shape.cardNames || []).length > 6);
+    const firstBig = chains.findIndex(big);
+    const dryBefore = firstBig >= 0 ? chains.slice(0, firstBig).some((c) => c.args?.check_only) : undefined;
+    const checked = calls.filter((c) => isChain(c) && c.closestExample);
+    const baselines = checked.map((c) => c.baseline).filter(Boolean);
+    console.log("\n  HABITS");
+    console.log(`  read patterns/examples: ${readPatterns ? "yes" : "NO"}`);
+    console.log(`  dry run (check_only) before the first big chain: ${dryBefore === undefined ? "no big chain" : dryBefore ? "yes" : "NO"}   (${chains.filter((c) => c.args?.check_only).length} dry runs)`);
+    console.log(`  closest verified example: ${[...new Set(checked.map((c) => `${c.closestExample} (${c.exampleDifferences} differences)`))].join(", ") || "none"}${baselines.length ? `; baseline ${baselines.join("/")}` : ""}`);
   }
 
   // Failures, with what was asked.
@@ -104,6 +136,11 @@ for (const run of wanted) {
     console.log("\n  WARNINGS (count, text)");
     for (const [w, n] of ws) console.log(`  ${String(n).padStart(3)}  ${clip(w, 200)}`);
   }
+
+  // Which action kinds Claude uses in draw_chain requests (shows whether the generic vocabulary is picked up, and which parts are unused).
+  const kindCount = {};
+  for (const c of calls) for (const [k, n] of Object.entries(c.shape?.actionKinds || {})) kindCount[k] = (kindCount[k] || 0) + n;
+  if (Object.keys(kindCount).length) console.log(`\n  ACTION KINDS: ${Object.entries(kindCount).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ")}`);
 
   // Repeats: the same error again, or the same call shape tried several times.
   const errs = {};

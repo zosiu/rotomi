@@ -66,11 +66,16 @@ function summariseResult(value) {
     if (x && Array.isArray(x.warnings)) for (const w of x.warnings) warnings.add(String(w).slice(0, 240));
   };
   const goals = (x) => (Array.isArray(x?.goals) ? x.goals.map((g) => g.probability) : undefined);
+  // How the numbers were got: exact, bounded (least likely states left out), refined (those sampled) or simulated (whole chain sampled).
+  const how = (x) => (x?.simulated === true ? "simulated" : x?.refined ? "refined" : x?.bounded ? "bounded" : x?.simulated === false ? "exact" : undefined);
+  const range = (x) => (Array.isArray(x?.goals) && x.goals[0] && x.goals[0].atMost !== undefined ? [x.goals[0].floor ?? x.goals[0].probability, x.goals[0].atMost] : undefined);
+  const quality = (x) => ({ ...(how(x) ? { how: how(x) } : {}), ...(x?.lostMass ? { lostMass: x.lostMass } : {}), ...(x?.standardError ? { standardError: x.standardError } : {}), ...(range(x) ? { range: range(x) } : {}), ...(x?.exactFailure ? { exactFailure: String(x.exactFailure).slice(0, 160) } : {}) });
   try {
     collect(value);
     if (goals(value)) out.goals = goals(value);
+    Object.assign(out, quality(value));
     if (Array.isArray(value?.alternatives)) {
-      out.alternatives = value.alternatives.map((a) => ({ label: a.label, goals: goals(a) }));
+      out.alternatives = value.alternatives.map((a) => ({ label: a.label, goals: goals(a), ...quality(a) }));
       value.alternatives.forEach(collect);
       if (value.best) out.best = value.best.label;
     }
@@ -79,9 +84,9 @@ function summariseResult(value) {
       value.cases.forEach(collect);
       if (value.summary?.weightedProbability !== undefined) out.weighted = value.summary.weightedProbability;
     }
-    if (value?.size) out.size = { states: value.size.states, transitions: value.size.transitions };
+    if (value?.size?.states !== undefined) out.size = { states: value.size.states, transitions: value.size.transitions };
     if (Array.isArray(value?.alternatives)) {
-      const sizes = value.alternatives.map((a) => a.size).filter(Boolean);
+      const sizes = value.alternatives.map((a) => a.size).filter((x) => x && x.states !== undefined);
       if (sizes.length) out.size = { states: Math.max(...sizes.map((x) => x.states)), transitions: Math.max(...sizes.map((x) => x.transitions)) };
     }
     if (Array.isArray(value?.playbookSummary)) out.playbookActions = value.playbookSummary.length;
@@ -93,10 +98,23 @@ function summariseResult(value) {
 
 // What a draw_chain request looks like (the size drivers), without reading the whole input.
 function chainShape(a = {}) {
-  const countActions = (events) => (events || []).reduce((n, e) => n + (e.actions ? e.actions.length : 0) + (e.draw ? 1 : 0) + (e.search ? 1 : 0) + (e.discards ? 1 : 0) + (e.moves ? 1 : 0) + (e.look ? 1 : 0), 0);
+  const countActions = (events) => (events || []).reduce((n, e) => n + (e.actions ? e.actions.length : 0), 0);
   const resets = (events) => (events || []).filter((e) => (e.actions || []).some((x) => x.do === "shuffle_hand")).length;
   const lines = [a.events, a.choose_order, ...(a.alternatives || []).map((x) => x.events)].filter(Boolean);
-  const facts = Object.keys(a).filter((k) => ["prized", "in_deck", "not_in_deck", "not_prized", "in_top", "in_bottom", "not_in_top", "not_in_bottom", "known_top", "known_bottom", "copies", "prizes"].includes(k));
+  // Which action kinds the request uses (generic vocabulary: reveal, put, move, ...) and how many distinct card names it mentions
+  // (an upper bound for the engine's 6 tracked names: it keeps only names the events, goals and facts read).
+  const kinds = {};
+  const names = new Set();
+  const walk = (x, key) => {
+    if (Array.isArray(x)) return x.forEach((y) => walk(y, key));
+    if (x && typeof x === "object") {
+      if (typeof x.do === "string") kinds[x.do] = (kinds[x.do] || 0) + 1;
+      return Object.entries(x).forEach(([k, v]) => walk(v, k));
+    }
+    if (typeof x === "string" && key === "card") x.split("|").forEach((n) => names.add(n.trim().toLowerCase()));
+  };
+  [a.events, a.choose_order, a.alternatives, a.cases, a.goals, a.piles].forEach((x) => walk(x, ""));
+  const facts = [...Object.keys(a), ...Object.keys(a.facts && typeof a.facts === "object" ? a.facts : {})].filter((k) => ["prized", "in_deck", "not_in_deck", "not_prized", "in_top", "in_bottom", "not_in_top", "not_in_bottom", "known_top", "known_bottom", "copies", "prizes"].includes(k));
   return {
     link: a.link ? true : false,
     events: a.events?.length,
@@ -107,6 +125,14 @@ function chainShape(a = {}) {
     actions: Math.max(0, ...lines.map(countActions)),
     handResets: Math.max(0, ...lines.map(resets)),
     facts,
+    piles: a.piles?.length,
+    actionKinds: kinds,
+    cardNames: names.size,
+    simulate: a.simulate,
+    samples: a.samples,
+    exactTransitions: a.exact_transitions,
+    maxBoundsWidth: a.max_bounds_width,
+    limits: lines.reduce((n, l) => n + l.filter((e) => e.limits && e.limits.length).length, 0),
     decklistLines: a.decklist ? String(a.decklist).split("\n").filter((l) => l.trim()).length : 0,
   };
 }

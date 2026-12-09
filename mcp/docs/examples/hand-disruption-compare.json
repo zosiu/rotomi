@@ -1,0 +1,509 @@
+{
+  "deck_size": 32,
+  "hand": [
+    {
+      "card": "Crispin"
+    },
+    {
+      "card": "Lillie's Determination"
+    }
+  ],
+  "goals": [
+    {
+      "card": "Crispin|Energy Switch|Unfair Stamp",
+      "atLeast": 2,
+      "zone": "discard"
+    }
+  ],
+  "facts": {
+    "prizes": 3,
+    "in_deck": [
+      {
+        "card": "Unfair Stamp"
+      },
+      {
+        "card": "Basic Fire Energy"
+      }
+    ],
+    "not_in_bottom": [
+      {
+        "card": "Basic Fire Energy",
+        "depth": 4
+      },
+      {
+        "card": "Energy Switch",
+        "depth": 4
+      },
+      {
+        "card": "Unfair Stamp",
+        "depth": 4
+      },
+      {
+        "card": "Lillie's Determination",
+        "depth": 4
+      }
+    ],
+    "copies": [
+      {
+        "card": "Basic Fire Energy",
+        "count": 4
+      },
+      {
+        "card": "Energy Switch",
+        "count": 3
+      },
+      {
+        "card": "Unfair Stamp",
+        "count": 1
+      },
+      {
+        "card": "Crispin",
+        "count": 1
+      },
+      {
+        "card": "Lillie's Determination",
+        "count": 1
+      }
+    ]
+  },
+  "alternatives": [
+    {
+      "label": "Lillie now",
+      "events": [
+        {
+          "label": "Errand other card",
+          "actions": [
+            {
+              "do": "reveal",
+              "count": 1
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ]
+        },
+        {
+          "label": "Flame1",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES1",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        },
+        {
+          "label": "Lillie NOW",
+          "actions": [
+            {
+              "do": "move",
+              "card": "Lillie's Determination",
+              "from": "hand",
+              "to": "discard"
+            },
+            {
+              "do": "shuffle_into_stack",
+              "pile": "hand"
+            },
+            {
+              "do": "reveal",
+              "count": 6
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ],
+          "limits": [
+            {
+              "name": "supporter",
+              "max": 1
+            }
+          ]
+        },
+        {
+          "label": "Flip the Script",
+          "actions": [
+            {
+              "do": "reveal",
+              "count": 3
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ]
+        },
+        {
+          "label": "Flame2",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES2",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        },
+        {
+          "label": "StampA",
+          "actions": [
+            {
+              "do": "move",
+              "card": "Unfair Stamp",
+              "from": "hand",
+              "to": "discard"
+            },
+            {
+              "do": "shuffle_into_stack",
+              "pile": "hand"
+            },
+            {
+              "do": "reveal",
+              "count": 5
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ],
+          "optional": true
+        },
+        {
+          "label": "Flame3",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES3",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Lillie after Flip the Script",
+      "events": [
+        {
+          "label": "Errand other card",
+          "actions": [
+            {
+              "do": "reveal",
+              "count": 1
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ]
+        },
+        {
+          "label": "Flame1",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES1",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        },
+        {
+          "label": "Flip the Script",
+          "actions": [
+            {
+              "do": "reveal",
+              "count": 3
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ]
+        },
+        {
+          "label": "Flame2",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES2",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        },
+        {
+          "label": "Lillie LATER",
+          "actions": [
+            {
+              "do": "move",
+              "card": "Lillie's Determination",
+              "from": "hand",
+              "to": "discard"
+            },
+            {
+              "do": "shuffle_into_stack",
+              "pile": "hand"
+            },
+            {
+              "do": "reveal",
+              "count": 6
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ],
+          "limits": [
+            {
+              "name": "supporter",
+              "max": 1
+            }
+          ]
+        },
+        {
+          "label": "StampA",
+          "actions": [
+            {
+              "do": "move",
+              "card": "Unfair Stamp",
+              "from": "hand",
+              "to": "discard"
+            },
+            {
+              "do": "shuffle_into_stack",
+              "pile": "hand"
+            },
+            {
+              "do": "reveal",
+              "count": 5
+            },
+            {
+              "do": "put",
+              "to": "hand"
+            }
+          ],
+          "optional": true
+        },
+        {
+          "label": "Flame3",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1
+            },
+            {
+              "card": "Basic Fire Energy",
+              "atMost": 0,
+              "zone": "board"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Basic Fire Energy",
+              "from": "hand",
+              "to": "board"
+            }
+          ]
+        },
+        {
+          "label": "ES3",
+          "when": [
+            {
+              "card": "Basic Fire Energy",
+              "atLeast": 1,
+              "zone": "board"
+            },
+            {
+              "card": "Energy Switch",
+              "atMost": 0,
+              "zone": "discard"
+            }
+          ],
+          "actions": [
+            {
+              "do": "move",
+              "card": "Energy Switch",
+              "from": "hand",
+              "to": "discard"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

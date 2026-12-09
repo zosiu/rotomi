@@ -24,6 +24,7 @@ Kinds about cards and documents (no replay): `cardLines`, `parseCards`,
 
 import Action
 import BoardImage
+import Chain
 import CardBrief
 import CardSource
 import Dict
@@ -2187,55 +2188,72 @@ chain scene req =
                         Decode.map4 (\card atLeast zone depth -> { card = card, atLeast = atLeast, atMost = atMost, zone = zone, depth = depth })
                             (or "card" Decode.string "")
                             (or "atLeast" Decode.int (if atMost == Nothing then 1 else 0))
-                            (or "zone" Decode.string "")
+                            (or "zone" (Decode.oneOf [ Decode.string, Decode.list Decode.string |> Decode.map (String.join "+") ]) "hand")
                             (or "depth" Decode.int 1)
                     )
 
         action =
-            Decode.map5 (\kind card count from to -> { kind = kind, card = card, count = count, from = from, to = to })
-                (Decode.field "do" Decode.string)
-                (or "card" Decode.string "")
-                (or "count" Decode.int 1)
-                (or "from" Decode.string "")
-                (or "to" Decode.string "")
+            Decode.succeed (\kind card count from to name pile -> { kind = kind, card = card, count = count, from = from, to = to, name = name, pile = pile })
+                |> andMap (Decode.field "do" Decode.string)
+                |> andMap (or "card" Decode.string "")
+                |> andMap (Decode.oneOf [ Decode.field "count" Decode.int, Decode.field "by" Decode.int, Decode.succeed 1 ])
+                |> andMap (or "from" Decode.string "")
+                |> andMap (or "to" Decode.string "")
+                |> andMap (or "name" Decode.string "")
+                |> andMap (or "pile" Decode.string "")
 
         fetch =
             Decode.map2 (\card count -> { card = card, count = count })
                 (Decode.field "card" Decode.string)
                 (or "count" Decode.int 1)
 
-        fetches name =
-            or name (Decode.list fetch) []
+        pileDecoder =
+            Decode.map2 (\name cards -> { name = name, cards = cards })
+                (Decode.field "name" Decode.string)
+                (or "cards" (Decode.list fetch) [])
 
-        look =
-            Decode.map3 (\count take rest -> { count = count, take = take, rest = rest })
-                (Decode.field "count" Decode.int)
-                (fetches "take")
-                (or "rest" Decode.string "shuffle")
+        limit =
+            Decode.map2 (\name max -> { name = name, max = max })
+                (Decode.field "name" Decode.string)
+                (or "max" Decode.int 1)
 
         event =
-            Decode.succeed (\label draw look_ search discards moves anyDiscards actions optional when consumes repeat once supporter attach -> { label = label, draw = draw, look = look_, search = search, discards = discards, moves = moves, anyDiscards = anyDiscards, actions = actions, optional = optional, when = when, consumes = consumes, repeat = repeat, once = once, supporter = supporter, attach = attach })
+            Decode.succeed (\label actions optional when repeat once limits -> { label = label, actions = actions, optional = optional, when = when, repeat = repeat, once = once, limits = limits })
                 |> andMap (or "label" Decode.string "")
-                |> andMap (or "draw" Decode.int 0)
-                |> andMap (or "look" (Decode.nullable look) Nothing)
-                |> andMap (fetches "search")
-                |> andMap (fetches "discards")
-                |> andMap (fetches "moves")
-                |> andMap (or "anyDiscards" Decode.int 0)
                 |> andMap (or "actions" (Decode.list action) [])
                 |> andMap (or "optional" Decode.bool False)
                 |> andMap (or "when" (Decode.list need) [])
-                |> andMap (or "consumes" (Decode.nullable Decode.string) Nothing)
                 |> andMap (or "repeat" Decode.int 1)
                 |> andMap (or "once" Decode.bool False)
-                |> andMap (or "supporter" Decode.bool False)
-                |> andMap (or "attach" Decode.bool False)
+                |> andMap (or "limits" (Decode.list limit) [])
 
         alternative =
             Decode.map2 Tuple.pair (or "label" Decode.string "") (Decode.field "events" (Decode.list event))
 
         facts =
             factsOf req
+
+        -- What to do when a chain is too big to follow exactly: estimate by sampling ("auto"), refuse ("never"), or always estimate.
+        options =
+            { simulate =
+                case param req "simulate" Decode.string "auto" of
+                    "never" ->
+                        Chain.Never
+
+                    "always" ->
+                        Chain.Always
+
+                    "bounds" ->
+                        Chain.Bounds
+
+                    _ ->
+                        Chain.Auto
+            , samples = param req "samples" Decode.int Chain.defaultOptions.samples
+            , seed = param req "seed" Decode.int Chain.defaultOptions.seed
+            , exactTransitions = param req "exact_transitions" Decode.int 3000000
+            , maxBoundsWidth = param req "max_bounds_width" Decode.float Chain.defaultOptions.maxBoundsWidth
+            , project = param req "project" Decode.bool True
+            }
 
         alternatives =
             param req "alternatives" (Decode.list alternative) []
@@ -2267,7 +2285,7 @@ chain scene req =
                         chains
                             |> List.map
                                 (\( label, events ) ->
-                                    Odds.chainOdds { position = base.position, decklist = base.decklist, player = base.player, events = events, goals = base.goals, includeHand = base.includeHand, facts = facts }
+                                    Odds.chainOddsWith options { position = base.position, decklist = base.decklist, player = base.player, events = events, limits = param req "limits" (Decode.list limit) [], piles = param req "piles" (Decode.list pileDecoder) [], goals = base.goals, includeHand = base.includeHand, facts = facts }
                                         |> Result.map (\r -> ( label, r ))
                                 )
 
@@ -2291,7 +2309,7 @@ chain scene req =
 
 
 {-| Several ways to play it side by side, and which gives the first goal the best chance. -}
-alternativesAnswer : ( String, Value ) -> List ( String, { fields : List ( String, Value ), objective : Float } ) -> Value
+alternativesAnswer : ( String, Value ) -> List ( String, { fields : List ( String, Value ), objective : Float, how : String } ) -> Value
 alternativesAnswer positionField many =
     let
         best =
@@ -2300,17 +2318,28 @@ alternativesAnswer positionField many =
                     Nothing -> Just ( label, r.objective )) Nothing
     in
     Encode.object
-        [ positionField
-        , ( "alternatives", Encode.list (\( label, r ) -> Encode.object (( "label", Encode.string label ) :: r.fields)) many )
-        , ( "best"
-          , case best of
-                Just ( label, chance ) ->
-                    Encode.object [ ( "label", Encode.string label ), ( "chanceOfFirstGoal", Encode.float chance ) ]
+        ([ positionField
+         , ( "alternatives", Encode.list (\( label, r ) -> Encode.object (( "label", Encode.string label ) :: r.fields)) many )
+         ]
+            ++ (if List.any (\( _, r ) -> r.how == "simulated") many && List.length many > 1 then
+                    [ ( "comparisonWarning"
+                      , Encode.string "At least one alternative is `simulated` (a whole-chain estimate). Its choices are made by noisy playouts, so its chance can sit several points BELOW the best play (measured gaps of 1 to 4 points on Judge / Lillie's / Stamp chains) although its standardError is small, while the other alternatives may be exact or bounded. Do not rank alternatives by a difference smaller than about 5 points here: split the question or simplify the chain until every alternative is exact or bounded, then compare."
+                      )
+                    ]
 
-                Nothing ->
-                    Encode.null
-          )
-        ]
+                else
+                    []
+               )
+            ++ [ ( "best"
+                 , case best of
+                    Just ( label, chance ) ->
+                        Encode.object [ ( "label", Encode.string label ), ( "chanceOfFirstGoal", Encode.float chance ) ]
+
+                    Nothing ->
+                        Encode.null
+                 )
+               ]
+        )
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b

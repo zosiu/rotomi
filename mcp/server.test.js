@@ -9,6 +9,8 @@ const path = require("path");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
 
+const { modern } = require("./legacy-chain.js");
+
 const MATCH = "replay_fixtures/match_875c8c29.txt";
 const DUMMY = "replay_fixtures/dummy_layout.txt";
 
@@ -39,7 +41,7 @@ test.after(async () => {
 });
 
 async function call(name, args) {
-  const result = await client.callTool({ name, arguments: args });
+  const result = await client.callTool({ name, arguments: name === "draw_chain" || name === "check_plan" ? modern(args) : args });
   return { error: result.isError === true, text: result.content.map((c) => c.text).join("\n") };
 }
 
@@ -47,7 +49,7 @@ test("the tools are all there", async () => {
   const { tools } = await client.listTools();
   assert.deepStrictEqual(
     tools.map((t) => t.name).sort(),
-    ["chain_job", "check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "solve_choices", "timeline"]
+    ["chain_job", "check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_patterns", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "solve_choices", "timeline"]
   );
 });
 
@@ -444,6 +446,23 @@ test("the usage log records every call with run, number, outcome, and a chain's 
   assert.ok(job && job.status === "done" && job.size.states > 0 && job.goals.length === 1, JSON.stringify(job));
 });
 
+test("a hand card the chain never names still goes back into the deck with a hand reset", async () => {
+  // Deck 8 with 2 copies of E, a hand of Foo + Bar (named nowhere else), a reset, then a draw of 3: the deck is 10 cards
+  // (1 - C(8,3)/C(10,3) = 0.5333), and no probability may be lost (it was 0.3 when the unnamed cards disappeared).
+  const r = await call("draw_chain", {
+    deck_size: 8,
+    hand: [{ card: "Foo" }, { card: "Bar" }],
+    copies: [{ card: "E", count: 2 }],
+    events: [
+      { label: "reset", actions: [{ do: "shuffle_hand" }] },
+      { label: "draw", actions: [{ do: "reveal", count: 3 }, { do: "rest", to: "hand" }] },
+    ],
+    goals: [{ card: "E", atLeast: 1 }],
+  });
+  assert.ok(!r.error, r.text);
+  assert.strictEqual(JSON.parse(r.text).goals[0].probability, 0.5333);
+});
+
 fixtureTest("odds_state lists the Stadium in play, so a copy of its output is complete", async () => {
   const link = "replay_fixtures/dr_001.txt";
   let found = null;
@@ -633,9 +652,9 @@ test("draw_chain choose_order: a long playbook is cut to the likely rows, with a
     goals: [{ card: `${F}|${L}`, atLeast: 5, zone: "total" }],
     choose_order: [
       { label: "Roar", when: [{ card: "Mega Rayquaza ex", zone: "board" }], actions: [{ do: "reveal", count: 4 }, { do: "choose", options: [take(F), take(L)] }] },
-      { label: "Flip", consumes: "Flip the Script", draw: 3 },
-      { label: "Errand", consumes: "Run Errand", draw: 2 },
-      { label: "Crispin", consumes: "Crispin", actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
+      { label: "Flip", discards: [{ card: "Flip the Script" }], draw: 3 },
+      { label: "Errand", discards: [{ card: "Run Errand" }], draw: 2 },
+      { label: "Crispin", discards: [{ card: "Crispin" }], actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
     ],
   };
   const short = JSON.parse((await call("draw_chain", args)).text);
@@ -661,7 +680,7 @@ test("draw_chain: a long calculation returns a job to poll, and can be cancelled
   );
   try {
     const run = async (name, args) => {
-      const r = await slow.callTool({ name, arguments: args });
+      const r = await slow.callTool({ name, arguments: name === "draw_chain" ? modern(args) : args });
       return { error: r.isError === true, text: r.content.map((c) => c.text).join("\n") };
     };
     const F = "Basic Fire Energy";
@@ -677,9 +696,9 @@ test("draw_chain: a long calculation returns a job to poll, and can be cancelled
       choose_order: [
         roar("Roar"),
         roar("Roar2"),
-        { label: "Flip", consumes: "Flip the Script", draw: 3 },
-        { label: "Errand", consumes: "Run Errand", draw: 2 },
-        { label: "Crispin", consumes: "Crispin", actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
+        { label: "Flip", discards: [{ card: "Flip the Script" }], draw: 3 },
+        { label: "Errand", discards: [{ card: "Run Errand" }], draw: 2 },
+        { label: "Crispin", discards: [{ card: "Crispin" }], actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
         { label: "Attach", once: true, actions: [{ do: "move", card: `${F}|${L}`, from: "hand", to: "board" }] },
       ],
     };
@@ -768,12 +787,311 @@ test("draw_chain: names always written together as A|B are merged, so 8 cards in
   assert.ok(Math.abs(r.goals[0].probability - 17 / 45) < 1e-3, JSON.stringify(r).slice(0, 300));
 });
 
-test("draw_chain: events flagged supporter (or attach) exclude each other, with no gates and no extra names", async () => {
+test("draw_chain: events that share a named limit stop at its max, with no gates and no extra names", async () => {
   const args = { deck_size: 10, copies: [{ card: "Basic Fire Energy" }], in_deck: [{ card: "Basic Fire Energy" }], goals: [{ card: "Basic Fire Energy", atLeast: 1, zone: "hand" }] };
   const chance = async (events) => JSON.parse((await call("draw_chain", { ...args, events })).text).goals[0].probability;
-  const supporter = (label) => ({ label, draw: 1, supporter: true });
+  const supporter = (label) => ({ label, draw: 1, limits: [{ name: "supporter", max: 1 }] });
   assert.ok(Math.abs((await chance([{ label: "A", draw: 1 }, { label: "B", draw: 1 }])) - 0.2) < 1e-3);
   assert.ok(Math.abs((await chance([supporter("Judge"), supporter("Lillie's")])) - 0.1) < 1e-3);
-  assert.ok(Math.abs((await chance([supporter("Judge"), { label: "Attach", draw: 1, attach: true }])) - 0.2) < 1e-3);
-  assert.ok(Math.abs((await chance([{ label: "A", draw: 1, attach: true }, { label: "B", draw: 1, attach: true }])) - 0.1) < 1e-3);
+  assert.ok(Math.abs((await chance([supporter("Judge"), { label: "Attach", draw: 1, limits: [{ name: "attach" }] }])) - 0.2) < 1e-3);
+  assert.ok(Math.abs((await chance([{ label: "A", draw: 1, limits: [{ name: "attach" }] }, { label: "B", draw: 1, limits: [{ name: "attach" }] }])) - 0.1) < 1e-3);
+  // Any name, any maximum: two uses allowed of "x" means both events happen; a third would not.
+  const x = (label) => ({ label, draw: 1, limits: [{ name: "x", max: 2 }] });
+  assert.ok(Math.abs((await chance([x("A"), x("B")])) - 0.2) < 1e-3);
+  // change_limit adds or takes away uses: one more use lets the second event happen; taking one away (or more) blocks it.
+  const one = (label) => ({ label, draw: 1, limits: [{ name: "x", max: 1 }] });
+  const change = (by) => ({ label: "change", actions: [{ do: "change_limit", name: "x", by }] });
+  assert.ok(Math.abs((await chance([one("A"), one("B")])) - 0.1) < 1e-3);
+  assert.ok(Math.abs((await chance([change(1), one("A"), one("B")])) - 0.2) < 1e-3);
+  assert.ok(Math.abs((await chance([one("A"), change(-1), one("B")])) - 0.1) < 1e-3);
+  // limits declared on the call start at their max (here 2, so both happen), and `limit_left` can gate an event on what is left.
+  const declared = JSON.parse((await call("draw_chain", { ...args, limits: [{ name: "x", max: 2 }], events: [one("A"), one("B")] })).text).goals[0].probability;
+  assert.ok(Math.abs(declared - 0.2) < 1e-3, "the declared start (2) wins over the max of the events (1)");
+  const gated = JSON.parse((await call("draw_chain", { ...args, events: [one("A"), { label: "B", draw: 1, when: [{ card: "x", zone: "limit_left", atLeast: 1 }] }] })).text);
+  assert.ok(Math.abs(gated.goals[0].probability - 0.1) < 1e-3, "nothing is left after A, so B waits for it");
+});
+
+// Sampling instead of refusing: a chain too big to follow exactly is estimated, unless `simulate: "never"`.
+const resetChain = {
+  deck_size: 8,
+  hand: [{ card: "Foo" }, { card: "Bar" }],
+  copies: [{ card: "E", count: 2 }],
+  events: [
+    { label: "reset", actions: [{ do: "shuffle_hand" }] },
+    { label: "draw", actions: [{ do: "reveal", count: 3 }, { do: "rest", to: "hand" }] },
+  ],
+  goals: [{ card: "E", atLeast: 1 }],
+};
+
+test("simulate: exact is the default for a chain that fits, and says so", async () => {
+  const r = JSON.parse((await call("draw_chain", resetChain)).text);
+  assert.strictEqual(r.simulated, false);
+  assert.strictEqual(r.goals[0].probability, 0.5333);
+});
+
+test("simulate: always estimates, within its own error of the exact answer, with the same seed giving the same estimate", async () => {
+  const a = JSON.parse((await call("draw_chain", { ...resetChain, simulate: "always", samples: 5000 })).text);
+  const b = JSON.parse((await call("draw_chain", { ...resetChain, simulate: "always", samples: 5000 })).text);
+  assert.strictEqual(a.simulated, true);
+  assert.strictEqual(a.samples, 5000);
+  assert.ok(a.standardError > 0 && a.standardError < 0.01, String(a.standardError));
+  assert.ok(Math.abs(a.goals[0].probability - 0.5333) < 4 * a.standardError + 1e-4, JSON.stringify(a.goals));
+  assert.deepStrictEqual(a.goals, b.goals);
+  assert.strictEqual(a.exactFailure, null);
+  assert.match(a.method, /ESTIMATE/);
+});
+
+test("simulate: auto leaves the least likely states out when the budget is small, and estimates when the bounds are too far apart; never refuses nothing and stays exact", async () => {
+  const wide = {
+    deck_size: 40,
+    copies: [{ card: "E", count: 4 }, { card: "F", count: 4 }, { card: "G", count: 4 }],
+    events: [
+      { label: "first", actions: [{ do: "reveal", count: 6 }, { do: "rest", to: "hand" }] },
+      { label: "second", actions: [{ do: "reveal", count: 6 }, { do: "rest", to: "hand" }] },
+    ],
+    goals: [{ card: "E", atLeast: 2 }],
+  };
+  const exact = JSON.parse((await call("draw_chain", { ...wide, simulate: "never" })).text);
+  assert.strictEqual(exact.simulated, false);
+  assert.ok(!exact.bounded);
+  // A budget of one transition: almost everything is left out, the bounds are far apart, so it falls back to sampling.
+  const auto = JSON.parse((await call("draw_chain", { ...wide, exact_transitions: 1, samples: 5000 })).text);
+  assert.strictEqual(auto.simulated, true);
+  assert.match(auto.exactFailure, /Too many states/);
+  assert.ok(Math.abs(auto.goals[0].probability - exact.goals[0].probability) < 4 * auto.standardError + 1e-4);
+  // `bounds` keeps the bounds however wide: they contain the exact answer.
+  const bounds = JSON.parse((await call("draw_chain", { ...wide, simulate: "bounds", exact_transitions: 1 })).text);
+  assert.strictEqual(bounds.bounded, true);
+  assert.ok(bounds.lostMass > 0.5);
+  assert.ok(bounds.goals[0].probability <= exact.goals[0].probability + 1e-4 && exact.goals[0].probability <= bounds.goals[0].atMost + 1e-4);
+});
+
+test("simulate: a choose_order is exact unless sampling is asked for outright", async () => {
+  const r = await call("draw_chain", {
+    deck_size: 20,
+    copies: [{ card: "E", count: 2 }],
+    choose_order: [{ label: "draw2", draw: 2 }, { label: "draw3", draw: 3 }],
+    goals: [{ card: "E", atLeast: 1 }],
+    exact_transitions: 1,
+  });
+  assert.ok(!r.error, r.text);
+  assert.notStrictEqual(JSON.parse(r.text).simulated, true);
+});
+
+test("the usage log says how a chain's numbers were got: exact, bounded, refined or sampled, with the left-out probability and the error", async () => {
+  const wide = {
+    deck_size: 40,
+    copies: [{ card: "E", count: 4 }, { card: "F", count: 4 }, { card: "G", count: 4 }],
+    events: [
+      { label: "first", actions: [{ do: "reveal", count: 6 }, { do: "rest", to: "hand" }] },
+      { label: "second", actions: [{ do: "reveal", count: 6 }, { do: "rest", to: "hand" }] },
+    ],
+    goals: [{ card: "E", atLeast: 2 }],
+  };
+  await call("draw_chain", wide);
+  await call("draw_chain", { ...wide, simulate: "bounds", exact_transitions: 8 });
+  await call("draw_chain", { ...wide, exact_transitions: 1, samples: 300 });
+  const lines = fs.readFileSync(path.join(outDir, "usage-log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const jobs = lines.filter((l) => l.event === "job").slice(-3);
+  assert.deepStrictEqual(jobs.map((j) => j.how), ["exact", "bounded", "simulated"]);
+  assert.ok(jobs[1].lostMass > 0 && Array.isArray(jobs[1].range) && jobs[1].range[0] <= jobs[1].range[1], JSON.stringify(jobs[1]));
+  assert.ok(jobs[2].standardError > 0 && /Too many states/.test(jobs[2].exactFailure), JSON.stringify(jobs[2]));
+  const calls = lines.filter((l) => l.event === "call" && l.tool === "draw_chain").slice(-3);
+  assert.strictEqual(calls[1].shape.simulate, "bounds");
+  assert.strictEqual(calls[1].shape.exactTransitions, 8);
+});
+
+test("draw_chain in the generic vocabulary: a declared pile, zone lists, size: and moved:", async () => {
+  // Lost Zone is a pile of the caller's own: two Fire Energy start in it; the chain moves one to the hand, then one card to the board.
+  const args = {
+    deck_size: 10,
+    hand: [{ card: "Cyrano" }],
+    copies: [{ card: "Basic Fire Energy", count: 1 }],
+    in_deck: [{ card: "Basic Fire Energy", count: 1 }],
+    piles: [{ name: "lost", cards: [{ card: "Basic Fire Energy", count: 2 }] }],
+    events: [
+      { label: "recover", actions: [{ do: "move", card: "Basic Fire Energy", from: "lost", to: "hand" }] },
+      { label: "attach", actions: [{ do: "move", card: "Basic Fire Energy", from: "hand", to: "board" }] },
+    ],
+    goals: [
+      { card: "Basic Fire Energy", atLeast: 1, zone: "moved:board" },
+      { atLeast: 1, zone: "size:lost" },
+      { card: "Basic Fire Energy", atLeast: 2, zone: ["lost", "moved:board"] },
+    ],
+  };
+  const r = await call("draw_chain", args);
+  assert.ok(!r.error, r.text.slice(0, 300));
+  const result = JSON.parse(r.text);
+  assert.deepStrictEqual(result.goals.map((g) => g.probability), [1, 1, 1]);
+  assert.deepStrictEqual(result.events.map((e) => e.probabilityItHappens), [1, 1]);
+});
+
+test("draw_chain warns about a reveal nobody places, and about multi-use limits with cards put into play but no change_limit", async () => {
+  const base = { deck_size: 10, hand: [{ card: "Metang" }], copies: [{ card: "Basic Fire Energy", count: 2 }], in_deck: [{ card: "Basic Fire Energy", count: 2 }], goals: [{ card: "Basic Fire Energy", atLeast: 1, zone: "hand" }] };
+  const ask = async (events, extra = {}) => JSON.parse((await call("draw_chain", { ...base, events, ...extra })).text);
+  const looked = await ask([{ label: "look", actions: [{ do: "reveal", count: 2 }] }]);
+  assert.ok((looked.warnings || []).some((w) => w.includes("reveal cards but never place them") && w.includes("look")));
+  const placed = await ask([{ label: "draw", actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] }]);
+  assert.ok(!(placed.warnings || []).some((w) => w.includes("never place")));
+  const bench = [{ label: "bench", actions: [{ do: "move", card: "Metang", from: "hand", to: "board" }] }, { label: "use", limits: [{ name: "mm", max: 3 }], actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] }];
+  const warned = await ask(bench);
+  assert.ok((warned.warnings || []).some((w) => w.includes("change_limit")));
+  const fixed = await ask([{ ...bench[0], actions: [...bench[0].actions, { do: "change_limit", name: "mm", by: 1 }] }, bench[1]]);
+  assert.ok(!(fixed.warnings || []).some((w) => w.includes("change_limit")));
+});
+
+test("draw_chain goals can read a limit (zone limit_left): a counter used as a win flag, no 'no copy' warning for the limit's name", async () => {
+  const args = {
+    deck_size: 10,
+    hand: [{ card: "A" }],
+    copies: [{ card: "B", count: 3 }],
+    limits: [{ name: "win", max: 1 }],
+    events: [
+      { label: "draw", actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] },
+      { label: "check", when: [{ card: "B", zone: "hand" }], actions: [{ do: "change_limit", name: "win", by: -1 }] },
+    ],
+  };
+  const spent = JSON.parse((await call("draw_chain", { ...args, goals: [{ card: "win", atMost: 0, zone: "limit_left" }] })).text);
+  assert.ok(Math.abs(spent.goals[0].probability - 0.3) < 1e-9, JSON.stringify(spent.goals));
+  const left = JSON.parse((await call("draw_chain", { ...args, goals: [{ card: "win", atLeast: 1, zone: "limit_left" }] })).text);
+  assert.ok(Math.abs(left.goals[0].probability - 0.7) < 1e-9, JSON.stringify(left.goals));
+  assert.ok(!(spent.warnings || []).some((w) => w.includes("No copy")), JSON.stringify(spent.warnings));
+});
+
+test("draw_chain with alternatives keeps each decision to its 12 likeliest situations, and says how many were left out", async () => {
+  const args = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  const result = JSON.parse((await call("draw_chain", args)).text);
+  const decisions = result.alternatives.flatMap((a) => a.decisions || []);
+  assert.ok(decisions.length > 0);
+  assert.ok(decisions.every((d) => d.situations.length <= 12), JSON.stringify(decisions.map((d) => d.situations.length)));
+  assert.ok(decisions.some((d) => d.situationsNotShown > 0), "at least one decision had more than 12 situations");
+  const full = JSON.parse((await call("draw_chain", { ...args, detail: true })).text);
+  assert.ok(full.alternatives.flatMap((a) => a.decisions || []).some((d) => d.situations.length > 12));
+});
+
+test("draw_chain: not_in_bottom is felt by the draws before the stretch, also when the chain names a card the fact leaves out (exact values by enumeration)", async () => {
+  const base = { deck_size: 30, hand: [{ card: "Crispin" }], prizes: 3, copies: [{ card: "Judge", count: 2 }, { card: "Basic Lightning Energy", count: 3 }], not_in_bottom: [{ card: "Judge", depth: 4 }], events: [{ label: "draw", actions: [{ do: "reveal", count: 8 }, { do: "put", to: "hand" }] }] };
+  const ask = async (extra) => JSON.parse((await call("draw_chain", { ...base, ...extra })).text);
+  const judge = { card: "Judge", atLeast: 1, zone: "hand" };
+  const light = { card: "Basic Lightning Energy", atLeast: 1, zone: "hand" };
+  const alone = await ask({ goals: [judge] });
+  const both = await ask({ goals: [judge, light] });
+  const sure = await ask({ goals: [judge, light], in_deck: [{ card: "Judge", count: 1 }] });
+  assert.ok(Math.abs(alone.goals[0].probability - 14 / 29) < 1e-3, JSON.stringify(alone.goals));
+  assert.ok(Math.abs(both.goals[0].probability - 14 / 29) < 1e-3, JSON.stringify(both.goals));
+  assert.ok(Math.abs(both.goals[1].probability - 0.5746) < 1e-3, JSON.stringify(both.goals));
+  assert.ok(Math.abs(sure.goals[0].probability - 0.50549) < 1e-3 && Math.abs(sure.goals[1].probability - 0.57283) < 1e-3, JSON.stringify(sure.goals));
+});
+
+test("draw_chain warns about not_in_bottom entries with different depths (approximate), and not about one depth", async () => {
+  const base = { deck_size: 30, hand: [{ card: "Crispin" }], copies: [{ card: "Judge", count: 2 }, { card: "Basic Lightning Energy", count: 3 }], events: [{ label: "draw", actions: [{ do: "reveal", count: 8 }, { do: "put", to: "hand" }] }], goals: [{ card: "Judge", atLeast: 1, zone: "hand" }] };
+  const mixed = JSON.parse((await call("draw_chain", { ...base, not_in_bottom: [{ card: "Judge", depth: 4 }, { card: "Basic Lightning Energy", depth: 2 }] })).text);
+  assert.ok((mixed.warnings || []).some((w) => w.includes("not_in_bottom") && w.includes("different depths")), JSON.stringify(mixed.warnings));
+  const one = JSON.parse((await call("draw_chain", { ...base, not_in_bottom: [{ card: "Judge", depth: 4 }, { card: "Basic Lightning Energy", depth: 4 }] })).text);
+  assert.ok(!(one.warnings || []).some((w) => w.includes("not_in_bottom")), JSON.stringify(one.warnings));
+});
+
+test("draw_chain flags a first goal that is certain or impossible in every alternative", async () => {
+  const base = { deck_size: 10, hand: [{ card: "A" }], copies: [{ card: "B", count: 3 }], events: [{ label: "draw", actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] }] };
+  const certain = JSON.parse((await call("draw_chain", { ...base, goals: [{ card: "B", atLeast: 0, zone: "hand" }] })).text);
+  assert.ok((certain.warnings || []).some((w) => w.includes("cannot tell the choices apart")), JSON.stringify(certain.warnings));
+  const normal = JSON.parse((await call("draw_chain", { ...base, goals: [{ card: "B", atLeast: 1, zone: "hand" }] })).text);
+  assert.ok(!(normal.warnings || []).some((w) => w.includes("cannot tell the choices apart")), JSON.stringify(normal.warnings));
+});
+
+test("draw_chain answers carry a verdict block: method per line, margin, whether the winner is clear, every warning", async () => {
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  const result = JSON.parse((await call("draw_chain", args)).text);
+  const v = result.verdict;
+  assert.ok(v && v.lines.length === 2 && v.allExact === true && v.winnerClear === true, JSON.stringify(v));
+  assert.strictEqual(v.best, "Lillie now");
+  assert.ok(v.marginPoints > 5, String(v.marginPoints));
+  assert.ok(v.lines.every((l) => l.how === "exact" && /%$/.test(l.chance)));
+  assert.ok((v.warnings || []).length === (result.alternatives.flatMap((a) => a.warnings || []).filter((w, i, all) => all.indexOf(w) === i).length), "the verdict carries the warnings in full");
+});
+
+test("draw_chain check_only: a dry run gives validity, size class and preview goals in seconds; refused for cases and choose_order", async () => {
+  const small = JSON.parse((await call("draw_chain", { deck_size: 10, hand: [{ card: "A" }], copies: [{ card: "B", count: 3 }], events: [{ label: "draw", actions: [{ do: "reveal", count: 2 }, { do: "put", to: "hand" }] }], goals: [{ card: "B", atLeast: 1, zone: "hand" }], check_only: true })).text);
+  assert.strictEqual(small.checkOnly, true);
+  assert.strictEqual(small.size.class, "small");
+  assert.ok(small.previewGoals, JSON.stringify(small));
+  const big = JSON.parse((await call("draw_chain", { ...JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8")), check_only: true })).text);
+  assert.ok(["medium", "large"].includes(big.size.class), JSON.stringify(big.size));
+  assert.ok(big.size.probabilityLeftOutAtPreview > 0);
+  const refused = await client.callTool({ name: "draw_chain", arguments: modern({ deck_size: 10, hand: [{ card: "A" }], copies: [{ card: "B", count: 3 }], goals: [{ card: "B", atLeast: 1, zone: "hand" }], cases: [{ label: "x" }], check_only: true }) });
+  assert.ok(refused.isError || /check_only/.test(refused.content[0].text), refused.content[0].text);
+});
+
+test("draw_chain answers carry `modelled`: the events, goals and start as typed, for the answer to state its assumptions", async () => {
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  const result = JSON.parse((await call("draw_chain", args)).text);
+  const m = result.modelled;
+  assert.ok(m && m.alternatives.length === 2 && m.goals.length >= 1 && m.start.deck_size === args.deck_size, JSON.stringify(m).slice(0, 300));
+  assert.ok(m.alternatives[0].events.some((e) => e.startsWith("Lillie NOW") && e.includes("shuffle_into_stack")), m.alternatives[0].events.join("\n"));
+  assert.ok(result.verdict.note.includes("modelled"));
+});
+
+test("get_patterns gives the patterns with the example list, one example's full input, and names the examples when it is wrong", async () => {
+  const all = await call("get_patterns", {});
+  assert.ok(all.text.includes("win flag") && all.text.includes("hand-disruption-compare"));
+  const one = JSON.parse((await call("get_patterns", { example: "hand-disruption-compare" })).text);
+  assert.ok(one.alternatives && one.deck_size);
+  const bad = await client.callTool({ name: "get_patterns", arguments: { example: "nope" } });
+  assert.ok(bad.isError && bad.content[0].text.includes("hand-disruption-compare"), bad.content[0].text);
+});
+
+test("draw_chain compares with the closest verified example: unchanged matches its numbers, a changed start lists exactly what differs", async () => {
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  const same = JSON.parse((await call("draw_chain", args)).text);
+  assert.strictEqual(same.modelled.closestExample.name, "hand-disruption-compare");
+  assert.strictEqual(same.modelled.closestExample.baseline, "matches the verified numbers");
+  assert.deepStrictEqual(Object.keys(same).slice(0, 2), ["verdict", "modelled"], "verdict and modelled come first");
+  const changed = JSON.parse((await call("draw_chain", { ...args, deck_size: args.deck_size - 1 })).text);
+  const c = changed.modelled.closestExample;
+  assert.strictEqual(c.name, "hand-disruption-compare");
+  assert.strictEqual(c.differenceCount, 1, JSON.stringify(c.differences));
+  assert.ok(c.differences[0].startsWith("deck_size"), c.differences[0]);
+  assert.ok(!c.baseline);
+});
+
+test("draw_chain verdict names the baseline line (hold / do nothing) and what the best line gains over it", async () => {
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  args.alternatives[1].label = "HOLD: after Flip the Script";
+  const v = JSON.parse((await call("draw_chain", args)).text).verdict;
+  assert.strictEqual(v.baseline, "HOLD: after Flip the Script");
+  assert.strictEqual(v.best, "Lillie now");
+  assert.ok(Math.abs(v.gainOverBaselinePoints - 8.7) < 0.2, JSON.stringify(v));
+});
+
+test("check_only adds model checks: a goal nobody can reach, an unused hand card, an event naming an unknown card", async () => {
+  const r = JSON.parse((await call("draw_chain", { deck_size: 10, hand: [{ card: "Idle" }], copies: [{ card: "B", count: 3 }], events: [{ label: "e", actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] }, { label: "f", when: [{ card: "Ghost", atLeast: 1 }], actions: [{ do: "move", card: "Ghost", from: "hand", to: "discard" }] }], goals: [{ card: "Nowhere", atLeast: 1, zone: "hand" }], check_only: true })).text);
+  const text = (r.modelChecks || []).join("\n");
+  assert.ok(text.includes('Goal names "Nowhere"') && text.includes('Hand card "Idle"') && text.includes('"Ghost"'), text);
+  const clean = JSON.parse((await call("draw_chain", { deck_size: 10, hand: [{ card: "A" }], copies: [{ card: "B", count: 3 }], events: [{ label: "d", actions: [{ do: "reveal", count: 1 }, { do: "put", to: "hand" }] }], goals: [{ card: "B", atLeast: 1, zone: "hand" }], check_only: true })).text);
+  assert.ok((clean.modelChecks || []).every((m) => m.includes('Hand card "A"')), JSON.stringify(clean.modelChecks));
+});
+
+test("draw_chain extends: an example plus changed fields; its own numbers when unchanged, and the diff when one field changes", async () => {
+  const same = JSON.parse((await call("draw_chain", { extends: "hand-disruption-compare" })).text);
+  assert.strictEqual(same.modelled.closestExample.baseline, "matches the verified numbers");
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, "docs", "examples", "hand-disruption-compare.json"), "utf8"));
+  const moved = JSON.parse((await call("draw_chain", { extends: "hand-disruption-compare", deck_size: args.deck_size - 1 })).text);
+  assert.deepStrictEqual(moved.modelled.closestExample.differences.map((d) => d.split(":")[0]), ["deck_size"]);
+  const bad = await client.callTool({ name: "draw_chain", arguments: { extends: "nope" } });
+  assert.ok(bad.isError && bad.content[0].text.includes("hand-disruption-compare"));
+});
+
+test("the patterns and the verified examples are resources, and every listed example file exists and runs as JSON", async () => {
+  const listed = (await client.listResources()).resources.map((r) => r.uri);
+  assert.ok(listed.includes("rotomi://patterns") && listed.includes("rotomi://examples"), listed.join(","));
+  const patterns = await client.readResource({ uri: "rotomi://patterns" });
+  assert.ok(patterns.contents[0].text.includes("win flag"));
+  const index = JSON.parse((await client.readResource({ uri: "rotomi://examples" })).contents[0].text);
+  assert.ok(index.length >= 4);
+  for (const ex of index) {
+    assert.ok(listed.includes(`rotomi://examples/${ex.name}`), ex.name);
+    const body = JSON.parse((await client.readResource({ uri: `rotomi://examples/${ex.name}` })).contents[0].text);
+    assert.ok(body.alternatives || body.events, ex.name);
+    assert.ok(ex.verified && ex.verified.length > 0, `${ex.name} says what it gave when checked`);
+  }
 });

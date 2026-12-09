@@ -8,12 +8,12 @@ import Test exposing (Test, describe, test)
 
 event : List Action -> Event
 event actions =
-    { label = "", when = [], consumes = [], actions = actions, optional = False, once = False, slots = [] }
+    { label = "", when = [], actions = actions, optional = False, once = False, limits = [] }
 
 
 draw : Int -> Event
 draw n =
-    event [ Reveal FromTop n, Rest PHand ]
+    event [ Reveal FromTop n, Rest (PPile "hand") ]
 
 
 move : String -> Place -> Place -> Action
@@ -28,12 +28,17 @@ need name zone atLeast =
 
 inHand : String -> Int -> Condition
 inHand name atLeast =
-    need name InHand atLeast
+    need name (InPile "hand") atLeast
 
 
 close : Float -> Float -> Expect.Expectation
 close expected actual =
     Expect.within (Expect.Absolute 1.0e-9) expected actual
+
+
+defaultOff : Chain.Options
+defaultOff =
+    Chain.defaultOptions
 
 
 noFacts : Chain.Region
@@ -51,8 +56,13 @@ setup =
 
 
 run : Setup -> List Event -> List Condition -> Result String Chain.Result_
-run s events goals =
-    Chain.run
+run =
+    runWith Chain.defaultOptions
+
+
+runWith : Chain.Options -> Setup -> List Event -> List Condition -> Result String Chain.Result_
+runWith options s events goals =
+    Chain.runWith options
         { pool = s.pool
         , prizes = s.prizes
         , unseen = Dict.fromList s.unseen
@@ -62,10 +72,12 @@ run s events goals =
         , bottom = s.bottom
         , topRegion = s.topRegion
         , bottomRegion = s.bottomRegion
-        , hand = Dict.fromList s.hand
-        , board = Dict.fromList s.board
-        , discard = Dict.empty
-        , handSize = s.handSize
+        , piles =
+            Dict.fromList
+                [ ( "hand", { counts = Dict.fromList s.hand, size = s.handSize } )
+                , ( "board", { counts = Dict.fromList s.board, size = List.sum (List.map Tuple.second s.board) } )
+                ]
+        , limits = Dict.empty
         , events = events
         , goals = goals
         , labels = Dict.empty
@@ -90,7 +102,33 @@ fired result =
 suite : Test
 suite =
     describe "Chain"
-        [ test "one plain draw is the hypergeometric: at least 1 of 4 in the top 7 of 60" <|
+        [ test "states that differ only in what no later event or goal reads are one state, with the same answers" <|
+            \_ ->
+                let
+                    -- `b` is only read by the second event; after it, hands that held a `b` are the same as hands that did not.
+                    events =
+                        [ draw 4, { label = "", when = [ inHand "b" 1 ], actions = [ move "b" (PPile "hand") (PPile "discard"), Reveal FromTop 1, Rest (PPile "hand") ], optional = False, once = False, limits = [] }, draw 3 ]
+
+                    start =
+                        { setup | pool = 30, unseen = [ ( "a", 3 ), ( "b", 3 ) ] }
+
+                    on =
+                        runWith Chain.defaultOptions start events [ inHand "a" 2 ]
+
+                    off =
+                        runWith { defaultOff | project = False } start events [ inHand "a" 2 ]
+                in
+                case ( on, off ) of
+                    ( Ok a, Ok b ) ->
+                        Expect.all
+                            [ \_ -> close (List.head b.goals |> Maybe.withDefault -1) (List.head a.goals |> Maybe.withDefault -2)
+                            , \_ -> Expect.lessThan b.totalStates a.totalStates
+                            ]
+                            ()
+
+                    _ ->
+                        Expect.fail "both runs should finish"
+        , test "one plain draw is the hypergeometric: at least 1 of 4 in the top 7 of 60" <|
             \_ ->
                 let
                     r =
@@ -101,19 +139,27 @@ suite =
             \_ ->
                 let
                     r =
-                        run { setup | pool = 4, unseen = [ ( "a", 2 ) ] } [ draw 1, { label = "", when = [ inHand "a" 1 ], consumes = [], actions = [ Reveal FromTop 1, Rest PHand ], optional = False, once = False, slots = [] } ] [ inHand "a" 2 ]
+                        run { setup | pool = 4, unseen = [ ( "a", 2 ) ] } [ draw 1, { label = "", when = [ inHand "a" 1 ], actions = [ Reveal FromTop 1, Rest (PPile "hand") ], optional = False, once = False, limits = [] } ] [ inHand "a" 2 ]
                 in
                 Expect.all [ \_ -> close 0.5 (fired r |> List.drop 1 |> List.head |> Maybe.withDefault -1), \_ -> close (1 / 6) (goal r 0) ] ()
         , test "the pool shrinks: one copy in a pool of 3, two single draws find it with probability 2/3" <|
             \_ ->
                 close (2 / 3) (goal (run { setup | pool = 3, unseen = [ ( "a", 1 ) ] } [ draw 1, draw 1 ] [ inHand "a" 1 ]) 0)
-        , test "using up a copy: one copy in hand allows the event once, not twice" <|
+        , test "changing a limit: a spent use can be given back, an extra use added, and uses taken away (never below none)" <|
             \_ ->
                 let
                     use =
-                        { label = "", when = [], consumes = [ "a" ], actions = [ Reveal FromTop 1, Rest PHand ], optional = False, once = False, slots = [] }
+                        { label = "", when = [], actions = [ Reveal FromTop 1, Rest (PPile "hand") ], optional = False, once = False, limits = [ { name = "x", max = 1 } ] }
+
+                    change by =
+                        event [ ChangeLimit "x" by ]
+
+                    fires events =
+                        fired (run { setup | pool = 10, unseen = [ ( "a", 0 ) ] } events [ inHand "a" 1 ])
                 in
-                Expect.equal [ 1, 0 ] (fired (run { setup | pool = 10, unseen = [ ( "a", 0 ) ], hand = [ ( "a", 1 ) ], handSize = 1 } [ use, use ] [ inHand "a" 1 ]))
+                Expect.equal
+                    [ [ 1, 0 ], [ 1, 1, 1 ], [ 1, 1, 0 ], [ 1, 0 ] ]
+                    [ fires [ use, use ], fires [ change 1, use, use ], fires [ use, change -1, use ], fires [ change -5, use ] ]
         , test "once: an event with the same label happens at most once" <|
             \_ ->
                 let
@@ -131,7 +177,7 @@ suite =
                         draw 1
 
                     free =
-                        { base | label = "Free", optional = True, once = True, slots = [] }
+                        { base | label = "Free", optional = True, once = True, limits = [] }
 
                     r =
                         run { setup | pool = 10, unseen = [ ( "a", 3 ) ] } [ free, free ] [ inHand "a" 0 ]
@@ -139,21 +185,20 @@ suite =
                 Expect.equal [ 1, 0 ] (fired r)
         , test "a search finds the card unless every copy is a Prize card" <|
             \_ ->
-                close 0.8 (goal (run { setup | pool = 10, prizes = 2, unseen = [ ( "a", 1 ) ] } [ event [ move "a" PDeck PHand ] ] [ inHand "a" 1 ]) 0)
+                close 0.8 (goal (run { setup | pool = 10, prizes = 2, unseen = [ ( "a", 1 ) ] } [ event [ move "a" PStack (PPile "hand") ] ] [ inHand "a" 1 ]) 0)
         , test "with two copies the search fails only if both are prized: 1 - C(2,2)/C(10,2)" <|
             \_ ->
-                close (1 - 1 / 45) (goal (run { setup | pool = 10, prizes = 2, unseen = [ ( "a", 2 ) ] } [ event [ move "a" PDeck PHand ] ] [ inHand "a" 1 ]) 0)
+                close (1 - 1 / 45) (goal (run { setup | pool = 10, prizes = 2, unseen = [ ( "a", 2 ) ] } [ event [ move "a" PStack (PPile "hand") ] ] [ inHand "a" 1 ]) 0)
         , test "Ultra Ball: play it, discard 2 other cards, search a card, the deck is one smaller for the next draw" <|
             \_ ->
                 let
                     ultraBall =
                         { label = ""
-                        , when = [ inHand "ultra" 1, { names = [], atLeast = 3, atMost = Nothing, zone = HandSizeZ, depth = 0 } ]
-                        , consumes = []
-                        , actions = [ move "ultra" PHand PDiscard, DiscardAny 2, move "ray" PDeck PHand ]
+                        , when = [ inHand "ultra" 1, { names = [], atLeast = 3, atMost = Nothing, zone = (SizeOf "hand"), depth = 0 } ]
+                        , actions = [ move "ultra" (PPile "hand") (PPile "discard"), RemoveAny "hand" 2, move "ray" PStack (PPile "hand") ]
                         , optional = False
                         , once = False
-                        , slots = []
+                        , limits = []
                         }
 
                     r =
@@ -165,24 +210,24 @@ suite =
             \_ ->
                 let
                     costly =
-                        { label = "", when = [ { names = [], atLeast = 3, atMost = Nothing, zone = HandSizeZ, depth = 0 } ], consumes = [], actions = [ DiscardAny 2, move "ray" PDeck PHand ], optional = False, once = False, slots = [] }
+                        { label = "", when = [ { names = [], atLeast = 3, atMost = Nothing, zone = (SizeOf "hand"), depth = 0 } ], actions = [ RemoveAny "hand" 2, move "ray" PStack (PPile "hand") ], optional = False, once = False, limits = [] }
                 in
                 Expect.equal [ 0 ] (fired (run { setup | pool = 10, unseen = [ ( "ray", 1 ) ], handSize = 2 } [ costly ] [ inHand "ray" 1 ]))
         , test "the board starts from the position and grows with what the chain puts there: 4 attached + 3 = 7" <|
             \_ ->
                 let
                     attach =
-                        event [ move "e" PHand PBoard ]
+                        event [ move "e" (PPile "hand") (PPile "board") ]
 
                     r =
-                        run { setup | pool = 10, hand = [ ( "e", 3 ) ], handSize = 3, board = [ ( "e", 4 ) ] } [ attach, attach, attach ] [ need "e" OnBoard 7, need "e" OnBoard 8 ]
+                        run { setup | pool = 10, hand = [ ( "e", 3 ) ], handSize = 3, board = [ ( "e", 4 ) ] } [ attach, attach, attach ] [ need "e" (InPile "board") 7, need "e" (InPile "board") 8 ]
                 in
                 Expect.equal ( 1, 0 ) ( goal r 0, goal r 1 )
         , test "look at the top 4 and take a card: 2 of 10 copies, found with probability 2/3" <|
             \_ ->
                 let
                     look =
-                        event [ Reveal FromTop 4, move "a" PRevealed PHand, Rest PDeck ]
+                        event [ Reveal FromTop 4, move "a" PRevealed (PPile "hand"), Rest PStack ]
 
                     r =
                         run { setup | pool = 10, unseen = [ ( "a", 2 ) ] } [ look ] [ inHand "a" 1, inHand "a" 2 ]
@@ -193,18 +238,18 @@ suite =
                 let
                     -- everything in the deck is looked at; the card we follow goes to one end, the rest to the other
                     placed to =
-                        event [ Reveal FromTop 3, move "a" PRevealed to, Rest (if to == PTop then PBottom else PTop) ]
+                        event [ Reveal FromTop 3, move "a" PRevealed to, Rest (if to == PStackTop then PStackBottom else PStackTop) ]
 
                     afterDrawing n to =
                         run { setup | pool = 3, unseen = [ ( "a", 1 ) ] } [ placed to, draw n ] [ inHand "a" 1 ] |> (\r -> goal r 0)
                 in
-                Expect.equal [ 1, 0, 0, 1 ] [ afterDrawing 1 PTop, afterDrawing 1 PBottom, afterDrawing 2 PBottom, afterDrawing 3 PBottom ]
+                Expect.equal [ 1, 0, 0, 1 ] [ afterDrawing 1 PStackTop, afterDrawing 1 PStackBottom, afterDrawing 2 PStackBottom, afterDrawing 3 PStackBottom ]
         , test "a shuffle forgets where the cards were put: the card is anywhere again (1 of 3)" <|
             \_ ->
                 let
                     r =
                         run { setup | pool = 3, unseen = [ ( "a", 1 ) ] }
-                            [ event [ Reveal FromTop 3, move "a" PRevealed PBottom, Rest PTop ], event [ Shuffle ], draw 1 ]
+                            [ event [ Reveal FromTop 3, move "a" PRevealed PStackBottom, Rest PStackTop ], event [ Shuffle ], draw 1 ]
                             [ inHand "a" 1 ]
                 in
                 close (1 / 3) (goal r 0)
@@ -212,7 +257,7 @@ suite =
             \_ ->
                 let
                     judge =
-                        event [ ShuffleHand, Reveal FromTop 4, Rest PHand ]
+                        event [ (ShuffleIntoStack "hand"), Reveal FromTop 4, Rest (PPile "hand") ]
 
                     held =
                         run { setup | pool = 9, hand = [ ( "a", 1 ) ], handSize = 1 } [ judge ] [ inHand "a" 1 ] |> (\r -> goal r 0)
@@ -220,35 +265,36 @@ suite =
                     -- the Roar put "b" on the bottom; after the hand reset it is among the 10 cards again (draw 10: certain)
                     forgotten =
                         run { setup | pool = 3, unseen = [ ( "b", 1 ) ], hand = [ ( "a", 1 ) ], handSize = 1 }
-                            [ event [ Reveal FromTop 3, move "b" PRevealed PBottom, Rest PTop ], event [ ShuffleHand, Reveal FromTop 1, Rest PHand ] ]
+                            [ event [ Reveal FromTop 3, move "b" PRevealed PStackBottom, Rest PStackTop ], event [ (ShuffleIntoStack "hand"), Reveal FromTop 1, Rest (PPile "hand") ] ]
                             [ inHand "b" 1 ]
                             |> (\r -> goal r 0)
                 in
                 Expect.all [ \_ -> close 0.4 held, \_ -> close 0.25 forgotten ] ()
-        , test "events that use the same turn slot (one Supporter, one attachment) never both happen" <|
+        , test "events that count against the same named limit stop at its maximum; other names do not interfere" <|
             \_ ->
                 let
-                    inSlot slot e =
-                        { e | slots = [ slot ] }
+                    limited name max e =
+                        { e | limits = [ { name = name, max = max } ] }
 
                     chance events =
                         run { setup | pool = 10, unseen = [ ( "a", 1 ) ] } events [ inHand "a" 1 ] |> (\r -> goal r 0)
                 in
                 Expect.all
                     [ \_ -> close 0.2 (chance [ draw 1, draw 1 ])
-                    , \_ -> close 0.1 (chance [ inSlot "supporter" (draw 1), inSlot "supporter" (draw 1) ])
-                    , \_ -> close 0.2 (chance [ inSlot "supporter" (draw 1), inSlot "attach" (draw 1) ])
+                    , \_ -> close 0.1 (chance [ limited "x" 1 (draw 1), limited "x" 1 (draw 1) ])
+                    , \_ -> close 0.2 (chance [ limited "x" 1 (draw 1), limited "y" 1 (draw 1) ])
+                    , \_ -> close 0.2 (chance [ limited "x" 2 (draw 1), limited "x" 2 (draw 1), limited "x" 2 (draw 1) ])
                     ]
                     ()
-        , test "names that are always used together are merged: 8 names in 4 pairs fit under the limit of 6, with the same chance" <|
+        , test "names that are always used together are merged: 8 names in 4 pairs fit under the limit, with the same chance" <|
             \_ ->
                 let
                     pair x y =
-                        { names = [ x, y ], atLeast = 1, atMost = Nothing, zone = InHand, depth = 0 }
+                        { names = [ x, y ], atLeast = 1, atMost = Nothing, zone = (InPile "hand"), depth = 0 }
 
                     r =
                         run { setup | pool = 10, unseen = [ ( "a", 1 ), ( "b", 1 ), ( "c", 1 ), ( "d", 1 ), ( "e", 1 ), ( "f", 1 ), ( "g", 1 ), ( "h", 1 ) ] }
-                            [ draw 2, { label = "", when = [ pair "c" "d", pair "e" "f", pair "g" "h" ], consumes = [], actions = [], optional = False, once = False, slots = [] } ]
+                            [ draw 2, { label = "", when = [ pair "c" "d", pair "e" "f", pair "g" "h" ], actions = [], optional = False, once = False, limits = [] } ]
                             [ pair "a" "b" ]
 
                     apart =
@@ -263,18 +309,18 @@ suite =
 
                     ( _, Err message ) ->
                         Expect.fail message
-        , test "names that are used apart are not merged (7 names, one of them also asked alone)" <|
+        , test "names that are used apart are not merged (9 names)" <|
             \_ ->
                 let
                     one x =
-                        { names = [ x ], atLeast = 1, atMost = Nothing, zone = InHand, depth = 0 }
+                        { names = [ x ], atLeast = 1, atMost = Nothing, zone = (InPile "hand"), depth = 0 }
 
                     names7 =
-                        [ "a", "b", "c", "d", "e", "f", "g" ]
+                        [ "a", "b", "c", "d", "e", "f", "g", "h", "i" ]
                 in
                 case run { setup | pool = 10, unseen = List.map (\k -> ( k, 1 )) names7 } [ draw 2 ] (List.map one names7) of
                     Err message ->
-                        Expect.equal True (String.contains "more than 6" message)
+                        Expect.equal True (String.contains "more than 8" message)
 
                     Ok _ ->
                         Expect.fail "expected the names error"
@@ -282,16 +328,16 @@ suite =
             \_ ->
                 let
                     onTop depth =
-                        { names = [ "a" ], atLeast = 1, atMost = Nothing, zone = TopOf, depth = depth }
+                        { names = [ "a" ], atLeast = 1, atMost = Nothing, zone = StackTop, depth = depth }
 
                     atBottom =
-                        { names = [ "a" ], atLeast = 1, atMost = Nothing, zone = BottomOf, depth = 1 }
+                        { names = [ "a" ], atLeast = 1, atMost = Nothing, zone = StackBottom, depth = 1 }
 
                     unknown =
                         run { setup | pool = 10, unseen = [ ( "a", 1 ) ] } [ draw 0 ] [ onTop 3 ]
 
                     putOnBottom =
-                        run { setup | pool = 10, unseen = [ ( "a", 1 ) ] } [ event [ Reveal FromTop 10, move "a" PRevealed PBottom, Rest PTop ] ] [ atBottom, onTop 9, onTop 10 ]
+                        run { setup | pool = 10, unseen = [ ( "a", 1 ) ] } [ event [ Reveal FromTop 10, move "a" PRevealed PStackBottom, Rest PStackTop ] ] [ atBottom, onTop 9, onTop 10 ]
                 in
                 Expect.all
                     [ \_ -> close 0.3 (goal unknown 0)
@@ -304,16 +350,16 @@ suite =
             \_ ->
                 let
                     roar =
-                        event [ Reveal FromTop 4, move "e" PRevealed PBoard, Rest PBottom ]
+                        event [ Reveal FromTop 4, move "e" PRevealed (PPile "board"), Rest PStackBottom ]
 
                     poffin =
-                        { roar | label = "poffin", actions = [ Shuffle ], optional = True, once = False, slots = [] }
+                        { roar | label = "poffin", actions = [ Shuffle ], optional = True, once = False, limits = [] }
 
                     both =
-                        run { setup | pool = 10, unseen = [ ( "e", 2 ) ] } [ roar, poffin, roar ] [ need "e" OnBoard 2 ]
+                        run { setup | pool = 10, unseen = [ ( "e", 2 ) ] } [ roar, poffin, roar ] [ need "e" (InPile "board") 2 ]
 
                     never =
-                        run { setup | pool = 10, unseen = [ ( "e", 2 ) ] } [ roar, roar ] [ need "e" OnBoard 2 ]
+                        run { setup | pool = 10, unseen = [ ( "e", 2 ) ] } [ roar, roar ] [ need "e" (InPile "board") 2 ]
 
                     played =
                         case both of
@@ -333,23 +379,22 @@ suite =
             \_ ->
                 let
                     roar =
-                        event [ Reveal FromTop 4, move "e" PRevealed PBoard, Rest PBottom ]
+                        event [ Reveal FromTop 4, move "e" PRevealed (PPile "board"), Rest PStackBottom ]
 
                     ultra =
                         { label = "ultra"
-                        , when = [ inHand "ultra" 1, { names = [], atLeast = 3, atMost = Nothing, zone = HandSizeZ, depth = 0 } ]
-                        , consumes = []
-                        , actions = [ move "ultra" PHand PDiscard, DiscardAny 2, move "mon" PDeck PHand, Shuffle ]
+                        , when = [ inHand "ultra" 1, { names = [], atLeast = 3, atMost = Nothing, zone = (SizeOf "hand"), depth = 0 } ]
+                        , actions = [ move "ultra" (PPile "hand") (PPile "discard"), RemoveAny "hand" 2, move "mon" PStack (PPile "hand"), Shuffle ]
                         , optional = True
                         , once = False
-                        , slots = []
+                        , limits = []
                         }
 
                     s =
                         { setup | pool = 10, unseen = [ ( "e", 2 ), ( "mon", 1 ) ], hand = [ ( "ultra", 1 ) ], handSize = 3 }
 
                     go events =
-                        goal (run s events [ need "e" OnBoard 2 ]) 0
+                        goal (run s events [ need "e" (InPile "board") 2 ]) 0
                 in
                 Expect.all
                     [ \_ -> close (70 / 126 * 0.8) (go [ ultra, roar, roar ])
@@ -364,7 +409,7 @@ suite =
                         { setup | pool = 16, prizes = 6, unseen = [ ( "mon", 1 ) ] }
 
                     search =
-                        event [ move "mon" PDeck PHand ]
+                        event [ move "mon" PStack (PPile "hand") ]
 
                     sureSearch =
                         run { s | sure = [ ( "mon", 1 ) ] } [ search ] [ inHand "mon" 1 ]
@@ -376,10 +421,10 @@ suite =
                         run { s | sure = [ ( "mon", 1 ) ] } [ draw 1 ] [ inHand "mon" 1 ]
 
                     prizeTake =
-                        run { s | sure = [ ( "mon", 1 ) ] } [ event [ Prize 2, Rest PHand ] ] [ inHand "mon" 1 ]
+                        run { s | sure = [ ( "mon", 1 ) ] } [ event [ RevealHidden 2, Rest (PPile "hand") ] ] [ inHand "mon" 1 ]
 
                     prizeTakeUnknown =
-                        run s [ event [ Prize 2, Rest PHand ] ] [ inHand "mon" 1 ]
+                        run s [ event [ RevealHidden 2, Rest (PPile "hand") ] ] [ inHand "mon" 1 ]
                 in
                 Expect.all
                     [ \_ -> close 1 (goal sureSearch 0)
@@ -393,10 +438,10 @@ suite =
             \_ ->
                 let
                     ticket =
-                        event [ Prize 2, Rest PBottom, Reveal FromTop 2, Rest PPrize ]
+                        event [ RevealHidden 2, Rest PStackBottom, Reveal FromTop 2, Rest PHidden ]
 
                     takeAll =
-                        event [ Prize 2, Rest PHand ]
+                        event [ RevealHidden 2, Rest (PPile "hand") ]
 
                     s =
                         { setup | pool = 6, prizes = 2, unseen = [ ( "e", 1 ) ] }
@@ -411,7 +456,7 @@ suite =
 
                     -- And the old Prize cards are now at the bottom of a 6 card deck, not prized any more.
                     bottomDraw =
-                        run { s | sure = [ ( "e", 1 ) ] } [ ticket, event [ Reveal FromBottom 2, Rest PHand ] ] [ inHand "e" 1 ]
+                        run { s | sure = [ ( "e", 1 ) ] } [ ticket, event [ Reveal FromBottom 2, Rest (PPile "hand") ] ] [ inHand "e" 1 ]
                 in
                 Expect.all
                     [ \_ -> close (1 / 3) (goal unknown 0)
@@ -423,17 +468,17 @@ suite =
             \_ ->
                 let
                     ticket =
-                        event [ Prize 2, Rest PBottom, Reveal FromTop 2, Rest PPrize ]
+                        event [ RevealHidden 2, Rest PStackBottom, Reveal FromTop 2, Rest PHidden ]
 
                     -- Deck of 3 with y on top, 1 unknown Prize card, and x a known Prize card (not in the pool).
                     s =
                         { setup | pool = 4, prizes = 1, unseen = [ ( "y", 1 ) ], prized = [ ( "x", 1 ) ], top = [ "y" ] }
 
                     prizeY =
-                        run s [ ticket, event [ Prize 2, Rest PHand ] ] [ inHand "y" 1 ]
+                        run s [ ticket, event [ RevealHidden 2, Rest (PPile "hand") ] ] [ inHand "y" 1 ]
 
                     bottomX =
-                        run s [ ticket, event [ Reveal FromBottom 2, Rest PHand ] ] [ inHand "x" 1 ]
+                        run s [ ticket, event [ Reveal FromBottom 2, Rest (PPile "hand") ] ] [ inHand "x" 1 ]
                 in
                 Expect.all [ \_ -> close 1 (goal prizeY 0), \_ -> close 1 (goal bottomX 0) ] ()
         , test "facts about a stretch of the deck: X is in the top 3, or none of the top 3 is X" <|
@@ -456,7 +501,7 @@ suite =
                     , \_ -> close 1 (goal (run yTop3 [ draw 3 ] [ inHand "y" 1 ]) 0)
                     , \_ -> close 0 (goal (run noETop3 [ draw 3 ] [ inHand "e" 1 ]) 0)
                     , \_ -> close (2 / 7) (goal (run noETop3 [ draw 4 ] [ inHand "e" 1 ]) 0)
-                    , \_ -> close 1 (goal (run yBottom2 [ event [ Reveal FromBottom 2, Rest PHand ] ] [ inHand "y" 1 ]) 0)
+                    , \_ -> close 1 (goal (run yBottom2 [ event [ Reveal FromBottom 2, Rest (PPile "hand") ] ] [ inHand "y" 1 ]) 0)
                     , \_ -> close 0 (goal (run yBottom2 [ draw 8 ] [ inHand "y" 1 ]) 0)
                     ]
                     ()
@@ -472,18 +517,18 @@ suite =
                         }
 
                     top2 =
-                        event [ Reveal FromTop 2, Rest PHand ]
+                        event [ Reveal FromTop 2, Rest (PPile "hand") ]
 
                     r =
-                        run s [ top2 ] [ inHand "x" 1, inHand "y" 1, need "x" InHand 1 ]
+                        run s [ top2 ] [ inHand "x" 1, inHand "y" 1, need "x" (InPile "hand") 1 ]
                 in
                 Expect.all
                     [ \_ -> close (2 / 3) (goal r 0)
                     , \_ -> close (1 / 3) (goal r 1)
-                    , \_ -> close 1 (goal (run s [ event [ Reveal FromTop 3, Rest PHand ] ] [ inHand "x" 1 ]) 0)
-                    , \_ -> close 1 (goal (run s [ event [ Reveal FromTop 5, Rest PHand ] ] [ inHand "y" 1 ]) 0)
-                    , \_ -> close 1 (goal (run s [ event [ Reveal FromBottom 6, Rest PHand ] ] [ inHand "z" 1 ]) 0)
-                    , \_ -> close 0 (goal (run s [ event [ Reveal FromTop 6, Rest PHand ] ] [ inHand "z" 1 ]) 0)
+                    , \_ -> close 1 (goal (run s [ event [ Reveal FromTop 3, Rest (PPile "hand") ] ] [ inHand "x" 1 ]) 0)
+                    , \_ -> close 1 (goal (run s [ event [ Reveal FromTop 5, Rest (PPile "hand") ] ] [ inHand "y" 1 ]) 0)
+                    , \_ -> close 1 (goal (run s [ event [ Reveal FromBottom 6, Rest (PPile "hand") ] ] [ inHand "z" 1 ]) 0)
+                    , \_ -> close 0 (goal (run s [ event [ Reveal FromTop 6, Rest (PPile "hand") ] ] [ inHand "z" 1 ]) 0)
                     ]
                     ()
         , test "X in the top 5 but not in the top 3 can only be 4th or 5th" <|
@@ -493,7 +538,7 @@ suite =
                         { setup | pool = 10, unseen = [ ( "x", 1 ) ], topRegion = { has = [ ( "x", 5 ) ], forbid = [ ( "x", 3 ) ] } }
 
                     after n =
-                        goal (run s [ event [ Reveal FromTop n, Rest PHand ] ] [ inHand "x" 1 ]) 0
+                        goal (run s [ event [ Reveal FromTop n, Rest (PPile "hand") ] ] [ inHand "x" 1 ]) 0
                 in
                 Expect.all [ \_ -> close 0 (after 3), \_ -> close 0.5 (after 4), \_ -> close 1 (after 5) ] ()
         , test "an impossible set of facts is an error" <|
@@ -504,50 +549,50 @@ suite =
             \_ ->
                 Expect.equal ( True, True )
                     ( run { setup | pool = 0 } [ draw 1 ] [ inHand "a" 1 ] |> isErr
-                    , run setup [ draw 1 ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f", "g" ]) |> isErr
+                    , run setup [ draw 1 ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f", "g", "h", "i" ]) |> isErr
                     )
         , test "a pick after a reveal sees what was revealed: Lightning is taken whenever it is there (1 of 4 each, 2 revealed)" <|
             \_ ->
                 let
                     pending =
-                        need "" Pending 1
+                        need "" OfferPending 1
 
                     take name label =
-                        { label = label, when = [ pending, need name InRevealed 1 ], consumes = [], actions = [ Release, move name PRevealed PBoard, Rest PBottom ], optional = True, once = False, slots = [] }
+                        { label = label, when = [ pending, need name InRevealed 1 ], actions = [ CloseOffer, move name PRevealed (PPile "board"), Rest PStackBottom ], optional = True, once = False, limits = [] }
 
                     look =
-                        { label = "look", when = [], consumes = [], actions = [ Reveal FromTop 2, Hold ], optional = False, once = False, slots = [] }
+                        { label = "look", when = [], actions = [ Reveal FromTop 2, OfferRevealed ], optional = False, once = False, limits = [] }
 
                     none =
-                        { label = "none", when = [ pending ], consumes = [], actions = [ Release ], optional = False, once = False, slots = [] }
+                        { label = "none", when = [ pending ], actions = [ CloseOffer ], optional = False, once = False, limits = [] }
 
                     r =
-                        run { setup | pool = 4, unseen = [ ( "fire", 1 ), ( "lightning", 1 ) ] } [ look, take "fire" "fire", take "lightning" "lightning", none ] [ need "lightning" OnBoard 1 ]
+                        run { setup | pool = 4, unseen = [ ( "fire", 1 ), ( "lightning", 1 ) ] } [ look, take "fire" "fire", take "lightning" "lightning", none ] [ need "lightning" (InPile "board") 1 ]
                 in
                 -- the first listed option is Fire: it is only worth playing when Lightning is not there; the policy skips it otherwise
                 close 0.5 (goal r 0)
         , test "the too-many-names error says which names were counted" <|
             \_ ->
-                case run setup [ draw 1 ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f", "g" ]) of
+                case run setup [ draw 1 ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f", "g", "h", "i" ]) of
                     Err message ->
-                        Expect.all [ \m -> Expect.equal True (String.contains "a, b, c, d, e, f, g" m), \m -> Expect.equal True (String.contains "any_discards" m) ] message
+                        Expect.all [ \m -> Expect.equal True (String.contains "a, b, c, d, e, f, g" m), \m -> Expect.equal True (String.contains "remove_any" m) ] message
 
                     Ok _ ->
                         Expect.fail "expected the error"
-        , test "a Pokémon only tested as in play (zone board) does not count towards the 6 names" <|
+        , test "a Pokémon only tested as in play (zone board) does not count towards the name limit" <|
             \_ ->
                 let
                     needsBoard =
-                        { label = "", when = [ need "ray" OnBoard 1 ], consumes = [], actions = [ Reveal FromTop 1, Rest PHand ], optional = False, once = False, slots = [] }
+                        { label = "", when = [ need "ray" (InPile "board") 1 ], actions = [ Reveal FromTop 1, Rest (PPile "hand") ], optional = False, once = False, limits = [] }
                 in
-                run { setup | board = [ ( "ray", 1 ) ] } [ needsBoard ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f" ])
+                run { setup | board = [ ( "ray", 1 ) ] } [ needsBoard ] (List.map (\n -> inHand n 1) [ "a", "b", "c", "d", "e", "f", "g", "h" ])
                     |> isErr
                     |> Expect.equal False
         , test "an in-play condition on a card that is not in play stops the event" <|
             \_ ->
                 let
                     needsBoard =
-                        { label = "", when = [ need "ray" OnBoard 1 ], consumes = [], actions = [ Reveal FromTop 1, Rest PHand ], optional = False, once = False, slots = [] }
+                        { label = "", when = [ need "ray" (InPile "board") 1 ], actions = [ Reveal FromTop 1, Rest (PPile "hand") ], optional = False, once = False, limits = [] }
                 in
                 fired (run setup [ needsBoard ] [ inHand "a" 1 ])
                     |> Expect.equal [ 0 ]

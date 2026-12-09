@@ -1,0 +1,71 @@
+[
+  {
+    "name": "supporter-between-draws",
+    "title": "Supporter before or after the draws: Errand showed Judge (no Special Red Card)",
+    "file": "judge-between-draws.json",
+    "answers": "Is it better to play Judge between Run Errand and Flip the Script, or hold it? Situation 1, Kangaskhan needs one more Energy, disruption = Judge or Unfair Stamp. Opening: Ultra Ball for the second Mega Rayquaza ex, Ruler's Roar shows no Energy, Lightning attached, Crispin left in hand (deck 32, 3 Prizes).",
+    "verified": "NOW (Judge before Flip) 35.87%, HOLD (Flip first, then choose) 42.91%; both exact; the ES probability-0 warning is genuine. Start hand: Crispin only (Ultra Ball played, Latias and Switch discarded)",
+    "baseline": {
+      "percent": {
+        "NOW: Judge between draws": 35.87,
+        "HOLD: Flip first, then choose": 42.91
+      },
+      "tolerancePoints": 0.1
+    }
+  },
+  {
+    "name": "supporter-between-draws-red-card",
+    "title": "The same, with Special Red Card as a third disruption (7 names)",
+    "file": "judge-between-draws-src.json",
+    "answers": "As supporter-between-draws, plus Special Red Card (an Item: no Supporter slot, only spends `disrupted`). NOW may play any of Judge, Lillie's, Crispin between the draws.",
+    "verified": "NOW 40.61% (exact), HOLD 51.45% (bounded, nothing left out); about 2 minutes, 1.5 GB. Start hand: Crispin only; two independent Claude runs gave 40.2-40.6% / 51.4-51.5%",
+    "baseline": {
+      "percent": {
+        "NOW: Supporter between draws (any of Judge, Lillie, Crispin)": 40.61,
+        "HOLD: Flip first, then choose": 51.45
+      },
+      "tolerancePoints": 0.5
+    }
+  },
+  {
+    "name": "lantern-after-flip",
+    "title": "Flip showed Lillie's + Adventure Lantern + Energy Switch, Errand still to come (situation 5)",
+    "file": "situation5-lantern.json",
+    "answers": "Play Lillie's now (after Lantern, Golden Flame and Energy Switch) or hold it until after Run Errand. Lantern fetches a Fire and a Lightning Energy and shuffles the deck, which undoes the buried cards. Crispin stays in hand as an unread card.",
+    "verified": "NOW (Lillie's before Errand) 45.53%, HOLD 51.97%; an independent model by Claude gave 45.8% and 52.0%",
+    "baseline": {
+      "percent": {
+        "NOW: Lillie's before Errand": 45.53,
+        "HOLD: Errand first, then choose": 51.97
+      },
+      "tolerancePoints": 0.1
+    }
+  },
+  {
+    "name": "hand-disruption-energy",
+    "title": "Hand disruption plus Energy: when to play Lillie's Determination",
+    "file": "hand-disruption.json",
+    "answers": "Goal: at least 2 of Crispin, Energy Switch, Unfair Stamp in the discard pile, with Errand, Flame, Switch and Stamp as events. A smaller, older example; the compare file runs two timings of Lillie's.",
+    "verified": "15.14% (exact)",
+    "baseline": {
+      "percent": {
+        "(this chain)": 15.14
+      },
+      "tolerancePoints": 0.1
+    }
+  },
+  {
+    "name": "hand-disruption-compare",
+    "title": "Hand disruption plus Energy: Lillie's now or after Flip the Script",
+    "file": "hand-disruption-compare.json",
+    "answers": "The same question as hand-disruption-energy, as two alternatives.",
+    "verified": "Lillie's now 15.14%, after Flip the Script 6.43%; both exact",
+    "baseline": {
+      "percent": {
+        "Lillie now": 15.14,
+        "Lillie after Flip the Script": 6.43
+      },
+      "tolerancePoints": 0.1
+    }
+  }
+]

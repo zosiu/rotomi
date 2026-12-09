@@ -33,7 +33,7 @@ const jobs = createJobs({
       ...(job.status === "done" ? summariseResult(job.result) : {}),
     }),
 });
-const CHAIN_WAIT_MS = Number(process.env.ROTOMI_CHAIN_WAIT_MS ?? 20000);
+const CHAIN_WAIT_MS = Number(process.env.ROTOMI_CHAIN_WAIT_MS ?? 45000);
 const cards = createCards(bridge);
 
 const langSchema = z.enum(["en", "de", "es", "fr", "it", "ptbr"]).optional().describe("Card text language (default en)");
@@ -83,7 +83,7 @@ const TUTORING_NOTE =
   "for example that they have the Supporter or Energy their next turn needs.";
 
 const INSTRUCTIONS = [
-  "rotomi reads Pokémon TCG replays AND works out exact odds and best sequencing for any card situation. A replay link is NOT needed for odds: whenever the user asks which line to play, what the chances are of hitting something, whether to use a card before or after another, or how to sequence searches, draws, shuffles and Prize effects, use draw_chain (and draw_odds for plain draw chances) EVEN WITH NO LINK. Describe the situation in words instead: deck_size, hand, in_play, discard, and facts (prizes, prized, in_deck, in_top, known_top, copies, ...). Translate each card's text into events (read it with lookup_card; never guess what a card does, and if the printing found lacks the Ability or attack the user named, ask the user which printing they mean), put each route in `alternatives`, and compare their chances. Do not estimate such odds by hand.",
+  "rotomi reads Pokémon TCG replays AND works out exact odds (bounds or a labelled estimate when a chain is too big to follow completely) and best sequencing for any card situation. A replay link is NOT needed for odds: whenever the user asks which line to play, what the chances are of hitting something, whether to use a card before or after another, or how to sequence searches, draws, shuffles and Prize effects, use draw_chain (and draw_odds for plain draw chances) EVEN WITH NO LINK. Describe the situation in words instead: deck_size, hand, in_play, discard, and facts (prizes, prized, in_deck, in_top, known_top, copies, ...). Translate each card's text into events (read it with lookup_card; never guess what a card does, and if the printing found lacks the Ability or attack the user named, ask the user which printing they mean), put each route in `alternatives`, and compare their chances. Do not estimate such odds by hand.",
   "Typical workflow for a question about a game position in a replay:",
   "0. For a whole game: timeline (highlights_only for a summary), search_log to find a moment, get_log for a turn's full text; positions `section.group` feed describe_position. To review a turn or a few steps (what each step changed: card moves, damage, hand/deck counts) use review_range; with with_options it also lists what was possible before each move, to compare with what was played.",
   "1. describe_position with the viewer link: board, hands, log lines and card text of every card in play. ALWAYS pass the player's `decklist` too when the user gave it or you know it: with it the tool also tells you which unseen cards are known to be in the deck (not Prized) because they were seen earlier and shuffled back, and the chance of every other unseen card being Prized (`prizeReading`). Without a decklist you get none of that and would have to work it out by hand. Its `tutoring` lists cards a player took from their deck BY CHOICE (search effects): treat that as strong information about what they hold, and when predicting or judging the opponent's plays assume they have what they searched for unless the hand was disrupted later.",
@@ -91,7 +91,7 @@ const INSTRUCTIONS = [
   "3. lookup_card only for cards that are not in the position's cardText.",
   "4. For \"what are my chances of drawing X\" use draw_odds with the player's decklist; report its warnings.",
   "5. When the person wants to SEE the board (\"show me the board\", \"picture of this position\"), call render_position: it saves an SVG picture and returns its path. Give them that path as a markdown link. Do not open a browser or the viewer for this, and you do not need the picture yourself (describe_position has the data). When you suggest a different play (for example while reviewing a turn), you can show its result with render_position and `changes`, taking the position before the play as section/group; one picture per alternative, labelled. Never write a modified copy of the log to draw an alternative: `changes` is the way.",
-  "6. BEFORE you suggest any alternative play (\"what could I have done differently\"), call legal_actions at that step: suggest only options it lists (or Tier 2 things you have checked in the card text, which it does not cover). Then read get_rules (\"Turn structure\" and \"Attacking\") and check every suggestion against it and against the position's `turnRules` (the first turns have limits: the player who goes first cannot play a Supporter or attack on their first turn, and nobody evolves on their own first turn). Also check the Energy attachment limit, Bench size, and that the card is really in hand. Never suggest a play the rules forbid; if you are unsure card text allows it, say so. Whenever you propose a LINE of several moves in one turn (a turn plan), run it through check_plan before presenting it (with no replay, describe the turn yourself: active, bench with attached Energy, hand, discard, stadium, turn_number, going_first and what the turn already used; the same check runs on that state): that is where plans break (two Supporters, two Energy attachments, a move after the attack). One Supporter per turn means exactly one across the whole line. When the line depends on chance (draws, searches), also work out its odds with draw_chain: read each card's text, translate it into events (draw, search, discard, move, consume), and report the probability with the assumptions you made. Do not approximate by hand what draw_chain computes exactly. For any odds question, call odds_state first (pool, hand, board, discard, unseen copies and the facts the log shows), add the facts you know from card effects (cards put on top or bottom, \"a Pokémon is in the top 6\", copies known in the deck or the Prize cards), and pass them as `facts` to draw_odds, draw_chain or check_plan.odds. The log never shows face-down Prize cards: if the user says which cards they know are prized (\"I checked my Prizes early and saw X, Y, Z\"), pass them as `prized`, and take other things the user remembers (a card put on the bottom, what they saw on top) as facts too.",
+  "6. BEFORE you suggest any alternative play (\"what could I have done differently\"), call legal_actions at that step: suggest only options it lists (or Tier 2 things you have checked in the card text, which it does not cover). Then read get_rules (\"Turn structure\" and \"Attacking\") and check every suggestion against it and against the position's `turnRules` (the first turns have limits: the player who goes first cannot play a Supporter or attack on their first turn, and nobody evolves on their own first turn). Also check the Energy attachment limit, Bench size, and that the card is really in hand. Never suggest a play the rules forbid; if you are unsure card text allows it, say so. Whenever you propose a LINE of several moves in one turn (a turn plan), run it through check_plan before presenting it (with no replay, describe the turn yourself: active, bench with attached Energy, hand, discard, stadium, turn_number, going_first and what the turn already used; the same check runs on that state): that is where plans break (two Supporters, two Energy attachments, a move after the attack). One Supporter per turn means exactly one across the whole line. When the line depends on chance (draws, searches), also work out its odds with draw_chain: read each card's text, translate it into events (draw, search, discard, move, limits), and report the probability with the assumptions you made. Do not approximate by hand what draw_chain computes exactly. For any odds question, call odds_state first (pool, hand, board, discard, unseen copies and the facts the log shows), add the facts you know from card effects (cards put on top or bottom, \"a Pokémon is in the top 6\", copies known in the deck or the Prize cards), and pass them as `facts` to draw_odds, draw_chain or check_plan.odds. The log never shows face-down Prize cards: if the user says which cards they know are prized (\"I checked my Prizes early and saw X, Y, Z\"), pass them as `prized`, and take other things the user remembers (a card put on the bottom, what they saw on top) as facts too.",
   "When you mention a moment of the game, link it: answers carry a viewer link (or a template with {section} and {group}) so the person can open that exact step. Write them as markdown links, e.g. [turn 7, step 4](url). Do not invent links.",
   "Replays are the recorder's view (red): the opponent's hand and both deck orders are unknown. State your assumptions, quote card text instead of recalling it, and treat `inferred` moves, `ambiguities` and `problems` as uncertain.",
 ].join("\n");
@@ -100,6 +100,12 @@ const server = new McpServer({ name: "rotomi", version: "0.1.0" }, { instruction
 
 // Every tool call is logged (input, outcome, time, warnings): see mcp/usage-log.js and `npm run usage`.
 let clientLogged = false;
+const registerResource = server.registerResource.bind(server);
+server.registerResource = (name, uri, config, handler) =>
+  registerResource(name, uri, config, async (...a) => {
+    usage.write({ event: "call", ...usage.begin(), tool: `resource:${name}`, args: { uri: String(a[0]?.href || uri) }, outcome: "ok", ms: 0 });
+    return handler(...a);
+  });
 const registerTool = server.registerTool.bind(server);
 server.registerTool = (name, config, handler) =>
   registerTool(name, config, async (...handlerArgs) => {
@@ -146,6 +152,60 @@ server.registerResource(
   "rotomi://reading-the-log",
   { title: "Reading rotomi's output", description: "What is known, inferred or unknown in a position", mimeType: "text/markdown" },
   async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: readDoc("reading-the-log.md") }] })
+);
+
+server.registerResource(
+  "patterns",
+  "rotomi://patterns",
+  { title: "draw_chain patterns", description: "Verified building blocks for draw_chain (a shown card as an event, free actions, Supporter limit, hand shuffles, counters and a win flag, facts about buried cards, size). Read before building a chain", mimeType: "text/markdown" },
+  async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: readDoc("patterns.md") }] })
+);
+
+// Verified example chains: mcp/docs/examples/index.json lists them with what each answers and the numbers they gave when checked.
+const examplesDir = path.join(__dirname, "docs", "examples");
+const exampleIndex = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(examplesDir, "index.json"), "utf8"));
+  } catch {
+    return [];
+  }
+};
+server.registerResource(
+  "examples",
+  "rotomi://examples",
+  { title: "Verified draw_chain examples", description: "Finished draw_chain inputs for questions that came up (Supporter before or after the draws, Lantern, hand disruption), with the numbers they gave when checked. Start from one and adapt it", mimeType: "application/json" },
+  async (uri) => ({ contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(exampleIndex(), null, 1) }] })
+);
+for (const ex of exampleIndex()) {
+  server.registerResource(
+    `example-${ex.name}`,
+    `rotomi://examples/${ex.name}`,
+    { title: ex.title, description: ex.answers, mimeType: "application/json" },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: "application/json", text: fs.readFileSync(path.join(examplesDir, ex.file), "utf8") }] })
+  );
+}
+
+server.registerTool(
+  "get_patterns",
+  {
+    description:
+      "Verified building blocks for draw_chain and finished example chains (same content as the resources rotomi://patterns and rotomi://examples, as a tool because not every client can read resources). " +
+      "Call it BEFORE building a draw_chain model: without `example` you get the patterns plus the list of examples with the numbers they gave when checked; with `example` (a name from that list) you get that example's full draw_chain input to start from and adapt.",
+    inputSchema: { example: z.string().optional().describe("Name of an example from the list, e.g. 'hand-disruption-compare'") },
+  },
+  async ({ example }) => {
+    try {
+      const index = exampleIndex();
+      if (example) {
+        const ex = index.find((e) => e.name === example);
+        if (!ex) return failed(new Error(`No example "${example}". Examples: ${index.map((e) => e.name).join(", ")}`));
+        return { content: [{ type: "text", text: fs.readFileSync(path.join(examplesDir, ex.file), "utf8") }] };
+      }
+      return { content: [{ type: "text", text: `${readDoc("patterns.md")}\n\n## Examples (call get_patterns with \`example\` for the full input)\n\n${JSON.stringify(index, null, 1)}` }] };
+    } catch (e) {
+      return failed(e);
+    }
+  }
 );
 
 server.registerTool(
@@ -361,7 +421,7 @@ const factShape = {
   in_top: z.array(located).optional().describe("FACTS: at least `count` copies of `card` are among the first `depth` cards of the deck. Any number of them with any depths (X in the top 3, Y in the top 5)"),
   in_bottom: z.array(located).optional().describe("FACTS: at least `count` copies of `card` are among the last `depth` cards of the deck"),
   not_in_top: z.array(located).optional().describe("FACTS: no copy of `card` is among the first `depth` cards (count not used)"),
-  not_in_bottom: z.array(located).optional().describe("FACTS: no copy of `card` is among the last `depth` cards"),
+  not_in_bottom: z.array(located).optional().describe("FACTS: no copy of `card` is among the last `depth` cards. Exact when all the entries share one depth; mixed depths are only approximate (the answer warns). Cards the chain names but you do not list may still be among those cards"),
   known_top: z.array(z.string()).optional().describe("FACTS: cards known to be at the top of the deck, one by one, first = the top card. Only when every card of that stretch is known"),
   known_bottom: z.array(z.string()).optional().describe("FACTS: cards known to be at the bottom of the deck, in order from the upper one down to the very bottom card"),
   copies: z.array(fetch).optional().describe("FACTS: exactly this many copies of `card` are unseen (not in play or the discard pile), overriding what the decklist says. With no decklist, the copies the other facts need are assumed and no more"),
@@ -501,62 +561,60 @@ server.registerTool(
 );
 
 const condition = z.object({
-  card: z.string().optional().describe("A card name, or A|B for any of several (not needed for handSize)"),
+  card: z.string().optional().describe("A card name, or A|B for any of several (for zone limit_left: the limit's name; not needed for size:<pile>)"),
   atLeast: z.number().int().min(0).optional().describe("Default 1, or 0 when only atMost is given ({card, atMost: 0} means none of it)"),
   atMost: z.number().int().min(0).optional(),
   zone: z
-    .enum(["hand", "board", "moved", "total", "unused", "discard", "handSize", "top", "bottom", "stacked", "revealed"])
+    .union([z.string(), z.array(z.string()).min(1)])
     .optional()
     .describe(
-      "hand: in the hand now; board: in play (what the position already has: Pokémon, evolutions, attached cards, plus what the chain put there: use it for \"N Energy in play\"); moved: only what the chain put on the board; total: hand + moved (default for goals); unused: total minus copies used up; discard: in the discard pile; handSize: cards in the hand; " +
-        "stacked: copies sitting in the known top / bottom blocks of the deck (cards the chain put there, e.g. \"is the other Energy among the 3 I put on the bottom?\"; use it in `when` to branch on what you saw). top / bottom (goals only): among the first `depth` cards of the top / bottom of the deck. Default for when: hand"
+      "WHERE the copies are counted (default hand). `<pile>`: in that pile now (a pile name you chose, or hand / board / discard; board is what is in play already plus what the chain put there); `moved:<pile>`: only what the chain moved INTO that pile (a goal on `moved:board` counts only what the chain attached or benched); `size:<pile>`: the number of cards in the pile, known or not (no `card`); " +
+        "stack_top / stack_bottom (goals only): among the first `depth` cards of that end of the stack; stacked: copies sitting in the known top / bottom blocks of the stack (cards the chain put there); revealed: among the cards just revealed (use it in `when` to branch on what you saw); offer_pending: 1 while revealed cards are on offer (see offer_revealed); limit_left: the uses left of the limit named in `card` (see change_limit). A list (or names joined with `+`) sums the zones: [hand, moved:board] is what a goal of \"in hand or newly attached\" counts"
     ),
-  depth: z.number().int().min(1).max(60).optional().describe("For zone top / bottom: how many cards from that end"),
+  depth: z.number().int().min(1).max(60).optional().describe("For zone stack_top / stack_bottom: how many cards from that end"),
 });
-const place = z.enum(["revealed", "hand", "board", "discard", "deck", "top", "bottom", "prize"]);
+// A goal says where it counts the copies: there is no default.
+const goalCondition = condition.extend({ zone: condition.shape.zone.unwrap() });
+const pilesSchema = z
+  .array(z.object({ name: z.string(), cards: z.array(z.object({ card: z.string(), count: z.number().int().min(1).optional() })).optional().describe("The known cards in it, each with its number of copies (default 1)") }))
+  .max(6)
+  .optional()
+  .describe("Extra named piles to start with (hand, board and discard exist already, from the position or from `hand` / `in_play` / `discard`): a Lost Zone, a second player's hand, a separate attacker. A pile's size is the number of cards listed; anything you move into a pile that is not declared starts it empty");
+const place = z.string().describe("A place: a pile name (hand, board, discard, or one you declared in `piles`), `revealed` (the cards just revealed), `stack` (the stack: the deck), `stack_top`, `stack_bottom` or `hidden` (the Prize cards)");
 const plainAction = z.object({
-  do: z.enum(["reveal", "prize", "move", "rest", "shuffle", "shuffle_hand", "discardAny"]),
-  from: z.string().optional().describe("reveal: top (default) or bottom. move: the place the card comes from (revealed, hand, board, discard, deck = search the deck)"),
-  to: place.optional().describe("move / rest: where it goes"),
+  do: z.enum(["reveal", "put", "move", "shuffle_stack", "shuffle_into_stack", "remove_any", "change_limit", "offer_revealed", "close_offer"]),
+  from: z.string().optional().describe("reveal: stack_top (default), stack_bottom or hidden. move: the place the cards come from"),
+  to: place.optional().describe("put / move: where it goes"),
   card: z.string().optional().describe("move: the card (A|B: first one present is taken)"),
-  count: z.number().int().min(1).max(20).optional().describe("reveal / prize: how many cards; move: how many copies (default 1); discardAny: how many other cards"),
+  count: z.number().int().min(1).max(20).optional().describe("reveal / remove_any: how many cards; move: how many copies (default 1)"),
+  pile: z.string().optional().describe("shuffle_into_stack / remove_any: the pile"),
+  name: z.string().optional().describe("change_limit: the name of the limit (the same name an event carries in `limits`)"),
+  by: z.number().int().min(-20).max(20).optional().describe("change_limit: how many uses to add (negative: take away; the uses left never go below none)"),
 });
 // `choose` is the LAST action of an event: after what was revealed or looked at so far, the player picks ONE of the options, whichever
 // gives the first goal the best chance (the pick can see the cards revealed). It is written out as plain events by `expandChoices`.
 const action = plainAction.extend({
-  do: z.enum(["reveal", "prize", "move", "rest", "shuffle", "shuffle_hand", "discardAny", "choose"]),
+  do: z.enum(["reveal", "put", "move", "shuffle_stack", "shuffle_into_stack", "remove_any", "change_limit", "offer_revealed", "close_offer", "choose"]),
   options: z
-    .array(z.object({ label: z.string().describe("Shown in the answer, e.g. `take Fire`"), when: z.array(condition).optional().describe("Extra conditions for this option (zone `revealed` = among the cards just looked at). A move from `revealed` adds its own"), actions: z.array(plainAction).describe("What this pick does, e.g. move the Energy from revealed to board, then rest to bottom") }))
+    .array(z.object({ label: z.string().describe("Shown in the answer, e.g. `take Fire`"), when: z.array(condition).optional().describe("Extra conditions for this option (zone `revealed` = among the cards just revealed). A move from `revealed` adds its own"), actions: z.array(plainAction).describe("What this pick does, e.g. move the Energy from revealed to board, then put the rest on the stack_bottom") }))
     .min(2)
     .max(6)
     .optional()
-    .describe("choose: the picks to choose between. Each one's actions run after the actions before `choose`; put the shared tail (e.g. `rest`) in each option"),
+    .describe("choose: the picks to choose between. Each one's actions run after the actions before `choose`; put the shared tail (e.g. `put`) in each option"),
   otherwise: z.array(plainAction).optional().describe("choose: what happens when no option is played (the revealed cards go back on top by default)"),
 });
 
 const eventSchema = z.object({
   label: z.string().optional().describe("What it is, for the answer"),
   when: z.array(condition).optional().describe("All must hold for the event to happen"),
-  consumes: z.string().optional().describe("A card (`A|B` for any) one copy of which is used up each time the event happens; it needs one unused"),
-  actions: z.array(action).optional().describe("Plain state changes, in order"),
-  draw: z.number().int().min(0).max(20).optional().describe("Short form: draw this many random cards from the deck into the hand"),
-  look: z
-    .object({
-      count: z.number().int().min(1).max(20),
-      take: z.array(fetch).describe("What may be taken into the hand from the cards looked at, in order of preference"),
-      rest: z.enum(["shuffle", "bottom"]).optional().describe("Where the others go: shuffled in (default) or on the bottom"),
-    })
-    .optional()
-    .describe("Short form: look at the top cards, take some into the hand, put the rest back"),
-  search: z.array(fetch).optional().describe("Short form: search the deck for these cards into the hand"),
-  discards: z.array(fetch).optional().describe("Short form: named cards from the hand to the discard pile (the card played, a named cost). The hand must have them"),
-  moves: z.array(fetch).optional().describe("Short form: named cards from the hand into play (an Energy attached)"),
-  any_discards: z.number().int().min(0).max(10).optional().describe("Short form: other cards discarded from the hand; the hand must be big enough"),
+  actions: z.array(action).optional().describe("State changes, in order. A `move` out of a pile also needs those cards to be there (otherwise the event does not happen); `remove_any` needs that many cards in its pile"),
   optional: z.boolean().optional().describe("A CHOICE the player may make or skip (play Buddy-Buddy Poffin or not, use an optional Ability). The tool decides each time, from the state reached, whichever gives the FIRST goal the best chance, and reports the decision (decisions: situations, probability, bestToPlay, chanceIfPlayed, chanceIfSkipped). Events are in play order; an optional event skipped is simply not played."),
   repeat: z.number().int().min(1).max(10).optional().describe("Run the event up to this many times in a row (default 1)"),
   once: z.boolean().optional().describe("The event can happen at most once (events with the same label share the mark): one Supporter, one Ability use per Pokémon, a card that is played once. Without it an event can be repeated by listing it twice"),
-  supporter: z.boolean().optional().describe("The event plays a Supporter: only one Supporter event can happen per turn (any two events flagged supporter exclude each other). Use this instead of gating Supporters on one another with `when` conditions: it needs no extra card names"),
-  attach: z.boolean().optional().describe("The event is the turn's one manual Energy attachment from the hand (not an Ability or a card effect that attaches): only one event flagged attach can happen per turn"),
+  limits: z
+    .array(z.object({ name: z.string().describe("Any name you choose for the limit, e.g. 'supporter'. The tool gives it no meaning: it only counts the events that carry it"), max: z.number().int().min(1).optional().describe("How many events carrying this name can happen (default 1)") }))
+    .optional()
+    .describe("Named limits the event counts against: once `max` events with the same name have happened, no further event with that name can. This is how you write the game's per-turn rules without gating events on each other with `when` conditions (which needs extra card names). You translate the rule: the turn's one Supporter is `[{name: 'supporter', max: 1}]` on every event that plays one (Judge, Lillie's Determination, Crispin... any two of them exclude each other); the one manual Energy attachment from the hand is `[{name: 'attach', max: 1}]` (not an Ability or card effect that attaches); an Ability that may be used twice is `[{name: 'that-ability', max: 2}]`. An event can carry several limits and then counts against all of them"),
 });
 
 const chooseOrder = z
@@ -565,13 +623,13 @@ const chooseOrder = z
   .max(6)
   .optional()
   .describe(
-    "ACTIONS THE PLAYER MAY PLAY IN ANY ORDER, each at most once, choosing the next one from what has been revealed so far (Roar, Ultra Ball, Crispin, an attach...). The tool solves the best next action in every situation (backward induction on the first goal) and reports it in `decisions`, so you get a playbook: 'after Roar 1 shows 4 Energy do X, after 0 do Y'. Each needs a unique `label`; give conditions in `when` (Roar needs a Mega Rayquaza ex in play: when {card, zone:'board'}). Use it instead of trying orders one by one with `alternatives`; events in `events` run first, in order. At most 6 actions and 6 distinct card names in all"
+    "ACTIONS THE PLAYER MAY PLAY IN ANY ORDER, each at most once, choosing the next one from what has been revealed so far (Roar, Ultra Ball, Crispin, an attach...). The tool solves the best next action in every situation (backward induction on the first goal) and reports it in `decisions`, so you get a playbook: 'after Roar 1 shows 4 Energy do X, after 0 do Y'. Each needs a unique `label`; give conditions in `when` (Roar needs a Mega Rayquaza ex in play: when {card, zone:'board'}). Use it instead of trying orders one by one with `alternatives`; events in `events` run first, in order. At most 6 actions and 8 distinct card names in all"
   );
 
 // An event whose last action is `choose` becomes plain events the engine solves:
-//   the event itself (its actions, then `hold`: keep what is revealed for the pick),
-//   one optional event per option (needs the pick pending, starts with `release`), then one "(default)" event for no pick (the `otherwise` actions).
-// The optional events come in order and the best policy plays at most one: the first one it plays releases the pick.
+//   the event itself (its actions, then `offer_revealed`: keep what is revealed for the pick),
+//   one optional event per option (needs the offer pending, starts with `close_offer`), then one "(default)" event for no pick (the `otherwise` actions).
+// The optional events come in order and the best policy plays at most one: the first one it plays closes the offer.
 const DEFAULT_SUFFIX = " (default)";
 function expandChoices(e) {
   const actions = e.actions || [];
@@ -581,15 +639,15 @@ function expandChoices(e) {
   const last = actions[at];
   if (!last.options || last.options.length < 2) throw new Error("`choose` needs `options` (at least two).");
   const name = e.label || "event";
-  const pending = [{ zone: "pending", atLeast: 1 }];
+  const pending = [{ zone: "offer_pending", atLeast: 1 }];
   return [
-    { ...e, actions: [...actions.slice(0, at), { do: "hold" }] },
+    { ...e, actions: [...actions.slice(0, at), { do: "offer_revealed" }] },
     ...last.options.map((o) => {
       // An option that takes a named card from the cards looked at needs that card to be there.
       const takes = o.actions.filter((a) => a.do === "move" && (a.from || "") === "revealed" && a.card).map((a) => ({ card: a.card, zone: "revealed" }));
-      return { label: `${name}: ${o.label}`, optional: true, when: [...pending, ...takes, ...(o.when || [])], actions: [{ do: "release" }, ...o.actions] };
+      return { label: `${name}: ${o.label}`, optional: true, when: [...pending, ...takes, ...(o.when || [])], actions: [{ do: "close_offer" }, ...o.actions] };
     }),
-    { label: `${name}${DEFAULT_SUFFIX}`, when: pending, actions: [{ do: "release" }, ...(last.otherwise || [])] },
+    { label: `${name}${DEFAULT_SUFFIX}`, when: pending, actions: [{ do: "close_offer" }, ...(last.otherwise || [])] },
   ];
 }
 
@@ -635,8 +693,9 @@ const casesSummary = (rows) => {
   };
 };
 
-const chainRequest = ({ decklist = "", events, alternatives, choose_order, goals, include_hand, player, ...facts }) => {
-  const fix = (list) => list.flatMap(expandChoices).map(({ any_discards, ...e }) => given({ ...e, anyDiscards: any_discards }));
+// ROTOMI_PROJECT=0 turns off the engine's state projection (debugging only: it must never change an answer).
+const chainRequest = ({ decklist = "", events, alternatives, choose_order, limits, piles, goals, include_hand, player, simulate, samples, exact_transitions, max_bounds_width, ...facts }) => {
+  const fix = (list) => list.flatMap(expandChoices).map((e) => given({ ...e }));
   // Any order: the set, optional and once each, repeated as many times as there are actions: every order is one way through.
   // An action with a `choose` is played as a whole: only its first event is the optional, once one.
   const asPass = (e) => expandChoices(e).map((x, i) => (i === 0 ? { ...x, optional: true, once: true } : x));
@@ -646,7 +705,9 @@ const chainRequest = ({ decklist = "", events, alternatives, choose_order, goals
     decklist,
     ...given({ events: (events || choose_order) && fix(withPasses(events)), alternatives: alternatives && alternatives.map((a) => ({ label: a.label, events: fix(withPasses(a.events)) })) }),
     goals,
-    ...given({ includeHand: include_hand, player }),
+    ...given({ includeHand: include_hand, player, limits, piles }),
+    // A `choose_order` playbook needs the exact decisions: it is never estimated unless that is asked for outright.
+    ...given({ simulate: choose_order && simulate !== "always" ? "never" : simulate, samples, exact_transitions, max_bounds_width, project: process.env.ROTOMI_PROJECT === "0" ? false : undefined }),
     ...factsRequest(facts),
   };
 };
@@ -736,8 +797,203 @@ function finishChain(result, given_, options = {}) {
   const lists = [given_.events, ...(given_.alternatives || []).map((a) => a.events), given_.choose_order];
   for (const list of lists) for (const e of list || []) if (e.optional || list === given_.choose_order) optionalLabels.add(e.label);
   if (given_.choose_order) playbookOf(result, options);
-  else if (Array.isArray(result.decisions)) for (const d of result.decisions) d.situations = d.situations.slice(0, 12);
-  return flagImpossibleEvents(result, optionalLabels);
+  else if (!options.detail) {
+    // Each decision keeps its 12 most likely situations (they come sorted): with `alternatives` the decisions sit inside each
+    // alternative, and left whole they were 100 kB+ per alternative (answers of 300-400 kB).
+    for (const node of [result, ...(result.alternatives || [])]) {
+      if (!Array.isArray(node.decisions)) continue;
+      for (const d of node.decisions) {
+        if (d.situations.length > 12) d.situationsNotShown = d.situations.length - 12;
+        d.situations = d.situations.slice(0, 12);
+      }
+    }
+  }
+  flagCertainGoals(result);
+  flagImpossibleEvents(result, optionalLabels);
+  addVerdict(result);
+  return result;
+}
+
+// The answer in a few lines, to report as it stands: how each figure was got (exact, bounded, refined, simulated), the best line
+// and its margin, whether the ranges leave the winner in doubt, and every warning. Built last, so it sees the warnings added above.
+function addVerdict(result) {
+  const s = summariseResult(result);
+  const rows = (s.alternatives || (s.goals ? [{ label: "(this chain)", goals: s.goals, how: s.how, lostMass: s.lostMass, standardError: s.standardError, range: s.range }] : [])).filter((r) => r.goals && typeof r.goals[0] === "number");
+  if (!rows.length) return;
+  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  const low = (r) => (r.range ? r.range[0] : r.standardError ? r.goals[0] - 2 * r.standardError : r.goals[0]);
+  const high = (r) => (r.range ? r.range[1] : r.standardError ? r.goals[0] + 2 * r.standardError : r.goals[0]);
+  const lines = rows.map((r) => ({
+    label: r.label,
+    chance: pct(r.goals[0]),
+    how: r.how || "exact",
+    ...(r.range ? { between: `${pct(r.range[0])} and ${pct(r.range[1])}` } : {}),
+    ...(r.standardError ? { standardError: `${(r.standardError * 100).toFixed(2)} points` } : {}),
+  }));
+  const sorted = [...rows].sort((a, b) => b.goals[0] - a.goals[0]);
+  const verdict = { lines, allExact: rows.every((r) => (r.how || "exact") === "exact") };
+  if (sorted.length > 1) {
+    verdict.best = sorted[0].label;
+    verdict.marginPoints = Math.round((sorted[0].goals[0] - sorted[1].goals[0]) * 1000) / 10;
+    verdict.winnerClear = low(sorted[0]) > high(sorted[1]);
+    // The line that does nothing special (labelled hold / do nothing / baseline / skip), when there is one: how much the best line gains over it.
+    const base = rows.find((r) => /\b(hold|do nothing|nothing|baseline|skip|without|no )/i.test(r.label || ""));
+    if (base) {
+      verdict.baseline = base.label;
+      if (base === sorted[0]) verdict.baselineIsBest = true;
+      else verdict.gainOverBaselinePoints = Math.round((sorted[0].goals[0] - base.goals[0]) * 1000) / 10;
+    }
+  }
+  const warnings = [...new Set([result, ...(result.alternatives || [])].flatMap((n) => (Array.isArray(n.warnings) ? n.warnings : [])))];
+  if (warnings.length) verdict.warnings = warnings;
+  verdict.note = "Report these lines as they stand: say `exact` only where how is exact, give the range for bounded or refined lines, quote every warning, and do not call a winner clear when winnerClear is false. Also state your assumptions: how each card's text was modelled (see `modelled`) and where that differs from what the user described.";
+  result.verdict = verdict;
+}
+
+// What was modelled, in one line per event, so the answer can state its assumptions and the user can compare them with the
+// situation they described (the engine only knows what was typed in: a card effect that was left out or simplified is invisible).
+function describeNeed(n) {
+  const bound = n.atLeast !== undefined ? `>=${n.atLeast}` : n.atMost !== undefined ? `<=${n.atMost}` : "";
+  return `${n.card}${bound ? " " + bound : ""}${n.zone ? " in " + n.zone : ""}`;
+}
+function describeAction(a) {
+  const { do: kind, ...rest } = a || {};
+  const bits = Object.entries(rest).map(([k, v]) => (typeof v === "object" ? `${k}=${JSON.stringify(v)}` : `${k}=${v}`));
+  return bits.length ? `${kind}(${bits.join(", ")})` : String(kind);
+}
+function describeEvents(events) {
+  return (events || []).map((e) => {
+    const flags = [e.optional ? "optional" : null, e.once ? "once" : null].filter(Boolean).join(", ");
+    const when = e.when && e.when.length ? ` when ${e.when.map(describeNeed).join(" and ")}` : "";
+    const limits = e.limits && e.limits.length ? ` limits ${e.limits.map((l) => `${l.name}<=${l.max}`).join(", ")}` : "";
+    return `${e.label || "(unnamed)"}${flags ? " [" + flags + "]" : ""}${when}${limits}: ${(e.actions || []).map(describeAction).join("; ")}`;
+  });
+}
+
+// ---- Checking a request against the verified examples -------------------------------------------------------------------------
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+const shortJson = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t === undefined ? "(none)" : t.length > 110 ? `${t.slice(0, 110)}…` : t; };
+const STRUCTURE_KEYS = new Set(["events", "alternatives", "goals", "link", "decklist", "detail", "max_rows", "check_only", "simulate", "exact_transitions", "seed", "include_hand", "player", "section", "group"]);
+function diffEventLists(yours = [], theirs = [], where) {
+  const out = [];
+  const by = (list) => new Map(list.map((e, i) => [e.label || `#${i + 1}`, e]));
+  const a = by(yours), b = by(theirs);
+  for (const [label, e] of a) {
+    if (!b.has(label)) out.push(`${where}: event "${label}" is not in the example`);
+    else if (canon(e) !== canon(b.get(label))) out.push(`${where}: event "${label}" differs (yours ${shortJson(e)} / example ${shortJson(b.get(label))})`);
+  }
+  for (const label of b.keys()) if (!a.has(label)) out.push(`${where}: example has event "${label}" which yours lacks`);
+  const orderA = [...a.keys()].filter((l) => b.has(l)).join("|"), orderB = [...b.keys()].filter((l) => a.has(l)).join("|");
+  if (orderA !== orderB) out.push(`${where}: the shared events are in a different order`);
+  return out;
+}
+function diffAgainstExample(req, ex) {
+  const out = [];
+  for (const k of new Set([...Object.keys(req), ...Object.keys(ex)])) {
+    if (STRUCTURE_KEYS.has(k)) continue;
+    if (canon(req[k]) !== canon(ex[k])) out.push(`${k}: yours ${shortJson(req[k])} / example ${shortJson(ex[k])}`);
+  }
+  if (canon(req.goals) !== canon(ex.goals)) out.push(`goals: yours ${shortJson(req.goals)} / example ${shortJson(ex.goals)}`);
+  const ra = req.alternatives, ea = ex.alternatives;
+  if (!!ra !== !!ea) out.push(ra ? "yours has alternatives, the example is a single chain" : "the example has alternatives, yours is a single chain");
+  else if (ra) {
+    if (ra.length !== ea.length) out.push(`alternatives: yours ${ra.length} / example ${ea.length}`);
+    for (let i = 0; i < Math.min(ra.length, ea.length); i++) out.push(...diffEventLists(ra[i].events, ea[i].events, `alternative ${i + 1} (${ra[i].label})`));
+  } else out.push(...diffEventLists(req.events, ex.events, "events"));
+  return out;
+}
+// Which verified example the request is closest to, what differs, and (when it IS the example) whether the numbers reproduce.
+function exampleCheck(request, verdict) {
+  let best;
+  for (const ex of exampleIndex()) {
+    let input;
+    try { input = JSON.parse(fs.readFileSync(path.join(examplesDir, ex.file), "utf8")); } catch { continue; }
+    const differences = diffAgainstExample(request, input);
+    if (!best || differences.length < best.differences.length) best = { ex, differences };
+  }
+  if (!best || best.differences.length > 40) return undefined;
+  const { ex, differences } = best;
+  const out = { name: ex.name, verified: ex.verified, differenceCount: differences.length };
+  if (differences.length === 0 && ex.baseline && verdict) {
+    const tol = ex.baseline.tolerancePoints ?? 0.1;
+    const wanted = ex.baseline.percent;
+    const wantedList = typeof wanted === "object" ? wanted : null;
+    const bad = [];
+    for (const l of verdict.lines) {
+      const exp = wantedList ? wantedList[l.label] : undefined;
+      const got = parseFloat(l.chance);
+      if (exp !== undefined && Math.abs(got - exp) > tol) bad.push(`${l.label}: got ${l.chance}, verified ${exp}%`);
+    }
+    out.baseline = bad.length ? `DIFFERS from the verified numbers (${bad.join("; ")}). Something in the build or the engine changed: say so, do not report these as the example's answer.` : "matches the verified numbers";
+  } else if (differences.length) {
+    out.differences = differences.slice(0, 15);
+    if (differences.length > 15) out.differencesNotShown = differences.length - 15;
+    out.note = "Only these differences from the closest verified example can explain a gap to its numbers (see `verified`). If a number differs from it, say which difference moved it, or run the example unchanged and change one thing at a time.";
+  }
+  return out;
+}
+
+// ---- Cheap sanity checks on the model, for check_only --------------------------------------------------------------------------
+function modelChecks(req) {
+  const names = (c) => String(c).split("|").map((x) => x.trim()).filter(Boolean);
+  const walk = (x, into) => {
+    if (Array.isArray(x)) x.forEach((y) => walk(y, into));
+    else if (x && typeof x === "object") {
+      if (typeof x.card === "string") names(x.card).forEach((n) => into.add(n));
+      for (const v of Object.values(x)) walk(v, into);
+    }
+  };
+  const known = new Set(), touched = new Set(), goalNames = new Set(), handNames = new Set();
+  for (const [k, v] of Object.entries(req)) if (!["events", "alternatives", "goals", "link", "decklist"].includes(k)) walk(v, known);
+  walk(req.hand, handNames);
+  const lists = [req.events, ...(req.alternatives || []).map((a) => a.events)].filter(Boolean);
+  lists.forEach((l) => walk(l, touched));
+  walk(req.goals, goalNames);
+  const out = [];
+  const counters = new Set();
+  for (const l of lists) for (const e of l) for (const lim of e.limits || []) counters.add(lim.name);
+  for (const g of goalNames) if (!touched.has(g) && !known.has(g) && !counters.has(g) && g !== "win") out.push(`Goal names "${g}", but no event moves it and nothing in the start state or facts mentions it: it can only be drawn if it is in \`copies\` or the pool. Check the spelling and whether the goal is reachable.`);
+  const reshuffles = JSON.stringify(lists).includes("shuffle");
+  for (const h of handNames) if (!touched.has(h) && !goalNames.has(h) && !reshuffles) out.push(`Hand card "${h}" is never used by an event or a goal: it plays no part in the model (fine if it truly cannot matter; say so in the assumptions).`);
+  for (const t of touched) if (!goalNames.has(t) && !known.has(t) && !counters.has(t) && !handNames.has(t) && t.length) out.push(`Events name "${t}", which is in no start state, copies or facts: events that need it will never fire unless it is drawn.`);
+  return [...new Set(out)];
+}
+
+function addModelled(result, { events, alternatives, choose_order, goals, deck_size, hand, in_play, discard, facts }) {
+  const modelled = {
+    note: "What was typed into the engine, nothing more. In the answer, say in a few lines how each card's text was modelled and where this differs from the situation the user described (simplified or left-out effects, assumed unknowns).",
+    ...(deck_size !== undefined ? { start: { deck_size, hand, in_play, discard } } : {}),
+    ...(facts && Object.keys(facts).length ? { facts } : {}),
+    ...(alternatives ? { alternatives: alternatives.map((a) => ({ label: a.label, events: describeEvents(a.events) })) } : {}),
+    ...(events ? { events: describeEvents(events) } : {}),
+    ...(choose_order ? { choose_order: describeEvents(choose_order) } : {}),
+    ...(goals ? { goals: goals.map(describeNeed) } : {}),
+  };
+  result.modelled = modelled;
+}
+
+// verdict and modelled first (a client that shows only the start of a long answer still sees them), then the example check.
+function finalise(done, input) {
+  addModelled(done, input);
+  const check = exampleCheck(input.request, done.verdict);
+  if (check) {
+    done.modelled.closestExample = check;
+    usage.annotate({ closestExample: check.name, exampleDifferences: check.differenceCount, ...(check.baseline ? { baseline: check.baseline.startsWith("matches") ? "matches" : "differs" } : {}) });
+  }
+  return Object.assign({ verdict: done.verdict, modelled: done.modelled }, done);
+}
+
+// A first goal that is exactly certain (or impossible) in EVERY alternative tells the reader nothing about the choice, and in
+// practice it meant the goal was mis-built (read as always true, or never reachable). Said once, on the result.
+function flagCertainGoals(result) {
+  const nodes = Array.isArray(result.alternatives) && result.alternatives.length ? result.alternatives : [result];
+  const firsts = nodes.map((n) => n.goals && n.goals[0] && n.goals[0].probability);
+  if (!firsts.every((p) => typeof p === "number")) return;
+  const exact = nodes.every((n) => n.simulated === false || n.simulated === undefined);
+  const allOne = firsts.every((p) => p >= 1 - 1e-9);
+  const allZero = firsts.every((p) => p <= 1e-9);
+  if (!exact || !(allOne || allZero)) return;
+  result.warnings = [...(result.warnings || []), `The first goal is ${allOne ? "certain (100%)" : "impossible (0%)"} in ${nodes.length > 1 ? "every alternative" : "this chain"}, so it cannot tell the choices apart. Check how the goal is built: its \`zone\`, \`atLeast\`/\`atMost\` (a limit counter is read with zone limit_left), and that the cards it names are the ones the events move. Do not report these percentages as an answer.`];
 }
 
 function flagImpossibleEvents(node, optionalLabels = new Set()) {
@@ -756,27 +1012,26 @@ server.registerTool(
   "draw_chain",
   {
     description:
-      "USE THIS for any Pokémon TCG question like \"which route should I take\", \"which gives me more chance of success\", \"what are my chances of hitting X this turn\", \"should I use A before B\", \"does it help to shuffle first\": exact odds and the best choices for a CHAIN of events where each one changes the state the next one sees. No replay link needed (without one, describe the situation with deck_size, hand, in_play, discard and facts); put each route in `alternatives`. Do not estimate such odds by hand, and if a figure comes back 0 or odd, read `warnings`, fix the input (usually a card with no `copies` / `in_deck`, or a `when` in the wrong zone) and run it again instead of simulating yourself.  \"how likely is it that this turn plays out as planned\" when cards are drawn, searched, put back, discarded or attached along the way. " +
-      "BUDGET (read before building the first call). Measured costs: up to 4 actions about 1 s, 5 actions a few seconds, 6 actions with a Roar-style `choose` about 20 s; a `choose_order` of 5 or more actions that contains a hand reset (shuffle_hand) can go over the limit (5 million states or 3 million transitions: the run then stops after about a minute with \"Too many states\", some such shapes fit in seconds, others do not); fixed `events` or `alternatives` with several hand resets are cheap (measured: 4 resets, 312k states, 25 s). WHEN A `choose_order` WOULD NEED 5 OR MORE ACTIONS AND ONE IS A HAND RESET (Judge, Lillie's, Stamp), do not write it as a `choose_order`: write the same decision as fixed `alternatives`, one per order or timing you want to compare, with the resets and the other plays as `optional: true` events in each (the tool still decides each optional event from what it has seen, and the Supporters are flagged `supporter` so only one is played). That shape is cheap even with several resets (a whole-turn model with Crispin, Judge, Lillie's and a Stamp dig ran in about 25 s), while the `choose_order` form of the same turn often fails after a minute. A run that fails with \"Too many states\" after about a minute is that shape: do not retry it, rewrite it this way. So your FIRST call has at most 4 actions and, if it uses `choose_order`, at most one hand reset: answer a big question in parts (the core of the turn first, then one call per Supporter or per extra route, then `cases` for the unknowns) and combine the parts in your answer. Do not start with the whole turn in one chain hoping it fits: a failed run wastes a minute and gives nothing. " +
+      "FIRST call get_patterns (verified building blocks, and a list of examples; get_patterns with `example` gives a full chain input) and pick the chain closest to yours: start from it and adapt it, instead of building the model from nothing. USE THIS for any Pokémon TCG question like \"which route should I take\", \"which gives me more chance of success\", \"what are my chances of hitting X this turn\", \"should I use A before B\", \"does it help to shuffle first\": exact odds and the best choices (for a chain too big to follow completely: bounds, or a labelled estimate, see BUDGET) for a CHAIN of events where each one changes the state the next one sees. No replay link needed (without one, describe the situation with deck_size, hand, in_play, discard and facts); put each route in `alternatives`. Do not estimate such odds by hand, and if a figure comes back 0 or odd, read `warnings`, fix the input (usually a card with no `copies` / `in_deck`, or a `when` in the wrong zone) and run it again instead of simulating yourself.  \"how likely is it that this turn plays out as planned\" when cards are drawn, searched, put back, discarded or attached along the way. " +
+      "BUDGET (read before building the first call). A CHAIN THAT DOES NOT FIT IS NO LONGER REFUSED (default `simulate: auto`): after 30 to 80 s you get a `bounded` answer (`probability` floor, `atMost` ceiling, `lostMass` the probability left out; measured on four oversized Judge/Lillie/Stamp turns: lost mass 1.4% to 8% at 3 million transitions) or, if the bounds are more than 0.1 apart, a `refined` answer (the left-out states sampled: an estimate with a small standard error, always between `floor` and `atMost`), or, if most of the probability had to be left out, a `simulated` estimate (the whole chain sampled, `standardError`, no `decisions`). Both say so in `method`; treat the gap as the honest uncertainty and still prefer splitting the question when the bounds are wide. `simulate: never` brings back the exact-or-refuse behaviour. Leave `simulate` out (do not try `never` for an exact figure, do not use `always` to tighten an estimate): a `simulated` answer is the weakest kind (its choices come from noisy playouts, so it can sit 1 to 4 points below the true best chance although its error bar is small), and alternatives must not be ranked by less than about 5 points when one of them is `simulated`. Measured costs: up to 4 actions about 1 s, 5 actions a few seconds, 6 actions with a Roar-style `choose` about 20 s; a `choose_order` of 5 or more actions that contains a hand reset (shuffle_into_stack of the hand) can go over the limit (5 million states or 3 million transitions: a `choose_order` is always exact, so it then stops after about 45 seconds with \"Too many states\"; some such shapes fit in seconds, others do not); fixed `events` or `alternatives` with several hand resets are cheap (measured: 4 resets, 312k states, 25 s). WHEN A `choose_order` WOULD NEED 5 OR MORE ACTIONS AND ONE IS A HAND RESET (Judge, Lillie's, Stamp), do not write it as a `choose_order`: write the same decision as fixed `alternatives`, one per order or timing you want to compare, with the resets and the other plays as `optional: true` events in each (the tool still decides each optional event from what it has seen, and the Supporters share one named limit, `limits: [{name: 'supporter', max: 1}]`, so only one is played). That shape is cheap even with several resets (a whole-turn model with Crispin, Judge, Lillie's and a Stamp dig ran in about 25 s), while the `choose_order` form of the same turn often fails after a minute. A `choose_order` run that fails with \"Too many states\" after about 45 seconds is that shape: do not retry it, rewrite it this way. So your FIRST call has at most 4 actions and, if it uses `choose_order`, at most one hand reset: answer a big question in parts (the core of the turn first, then one call per Supporter or per extra route, then `cases` for the unknowns) and combine the parts in your answer. Do not start with the whole turn in one chain hoping it fits: a chain that does not fit takes 30 to 80 s and gives bounds or an estimate instead of the exact chance, and a `choose_order` that does not fit gives nothing. TEMPLATE FOR \"SHOULD I PLAY JUDGE / LILLIE'S / STAMP NOW, OR AFTER MY DRAWS?\" (measured: 15 actions, 3 hand resets, 26k states, 10 s; the same question written as a choose_order was refused after a minute, four times; as one big chain it takes 30 to 80 s and gives bounds). Two `alternatives` with the SAME certain setup events. HOLD: the draws first (draw events, `[{do:'reveal',count:n},{do:'put',to:'hand'}]`, in the order you would really use them), then the hand-resets as `optional: true, limits: [{name: 'supporter', max: 1}]` events, each `{actions: [{do: 'move', card: <the Supporter>, from: 'hand', to: 'discard'}, {do: 'shuffle_into_stack', pile: 'hand'}, {do: 'reveal', count: N}, {do: 'put', to: 'hand'}]}`, and Stamp (not a Supporter) as a last `optional: true` event. PLAY NOW: the same, but the Supporter's reset event comes BEFORE the draws, NOT optional (it is the line being compared), still with `limits: [{name: 'supporter', max: 1}]`. Put what is known as `facts` (in_deck, not_in_bottom for a Roar that showed 4 cards, prizes) and the goal as one condition on the card that matters (`Judge|Unfair Stamp` at least 1 in the discard for 'a disruption was played'). Read each alternative's chance and the `decisions` of the HOLD line (which Supporter the best policy plays after which draws). Do not model: Supporters you will not play, coin flips, the attack. A card that sits in the hand but is named nowhere in the chain is fine (it is counted). " +
       "draw_odds answers for a fixed number of draws from the current pool; here the deck is a stack and every effect moves cards between places, so the odds of what follows change. " +
-      "YOU translate each card's text into plain state changes (read it with describe_position / lookup_card first; never guess what a card does). The state is: the deck (unseen cards in random order, plus any blocks the chain put on its top or bottom), the hand, the board (in play), the discard pile, and the cards just looked at (revealed). " +
+      "YOU translate each card's text into plain state changes (read it with describe_position / lookup_card first; never guess what a card does). The state is made of two kinds of containers. PILES: named bags of known cards with no order: `hand`, `board` (in play) and `discard` always exist, and you may declare more in `piles` ({name, cards:[{card,count}]}, e.g. a Lost Zone or a second player's hand), or just move cards into a new name. THE STACK: one ordered deck (the unseen cards in random order, plus any blocks the chain put on its top or bottom) with an optional HIDDEN part (the Prize cards: face down, so they may hold known and unknown cards). Plus `revealed`: the cards just revealed, before they are placed. A pile you never mention costs nothing; leave out what the question does not read. " +
       "Each event is a list of `actions`, in order: " +
-      "reveal (look at the top or bottom N cards of the deck: random, like a draw, or known where an earlier action put them); " +
-      "move (one card, named by `card`, from a place to another: revealed, hand, board, discard, deck; from the deck is a SEARCH, found unless every copy left is a Prize card; to may also be top or bottom of the deck, or deck = shuffled in); " +
-      "prize (turn over N Prize cards, the ones put there by `to: 'prize'` too, random among the unseen cards that are not known to be in the deck; then rest/move puts them in the hand: \"take 1 Prize card\" = [{do:'prize',count:1},{do:'rest',to:'hand'}]); " +
-      "rest (everything still revealed goes to a place: hand, board, discard, top, bottom, deck); shuffle (forgets everything put on the top or bottom: cards are anywhere in the deck again); shuffle_hand (the whole hand goes into the deck and the deck is shuffled: Judge, Lillie's Determination, Unfair Stamp); discardAny (N other cards leave the hand, assumed not to matter). " +
-      "Revealed cards you do not place go back on top. `when` conditions (copies of a card in a zone, atLeast / atMost, or hand size) decide whether the event happens at all (checked at that moment, zone defaults to hand: after an earlier event benched a Pokémon or attached an Energy, test zone 'board', e.g. {card:'Mega Rayquaza ex', zone:'board', atLeast:2} meaning the second copy is in play); `consumes` uses up one copy of a card (a once-per-copy Ability); `repeat` runs the event up to N times. " +
+      "reveal (count N, from stack_top (default) or stack_bottom: look at those cards: random, like a draw, or known where an earlier action put them; from hidden: turn over N cards of the hidden part, uniformly random among its cards, known ones included); " +
+      "put (to: where everything still revealed goes: a pile, stack (shuffled in), stack_top or stack_bottom (a block in the order revealed), hidden); " +
+      "move (one card named by `card` from a place to another: `from` a pile, revealed, stack (a SEARCH: found unless every copy left is hidden) or hidden; `to` a pile, stack_top, stack_bottom, stack (shuffled in) or hidden; a move out of a pile needs the card there, else the event does not happen); " +
+      "shuffle_stack (forgets everything put on the top or bottom: cards are anywhere in the stack again); shuffle_into_stack (pile: the whole pile goes into the stack and the stack is shuffled: Judge, Lillie's Determination, Unfair Stamp use pile hand); remove_any (pile, count: N unnamed cards leave the pile, assumed not to matter: Ultra Ball's 2 discards, with the cards that matter written as moves); change_limit (see limits). " +
+      "Revealed cards you do not place go back on top. `when` conditions (copies of a card in a zone, atLeast / atMost, or the size of a pile) decide whether the event happens at all (checked at that moment; zone defaults to hand: after an earlier event benched a Pokémon or attached an Energy, test zone `board`, e.g. {card:'Mega Rayquaza ex', zone:'board', atLeast:2} meaning the second copy is in play); `limits` count the uses of a rule or Ability (`change_limit` adds or takes uses away, zone `limit_left` reads what is left); `repeat` runs the event up to N times. " +
       "Cards put on the bottom or top are remembered, so later draws reach them in order (they matter once the unknown middle of the deck is used up), until a shuffle. " +
-      "TRANSLATING CARDS: read the card with lookup_card, then reduce it to the few things this tool tracks (deck order, hand, discard, board, revealed, Prizes). Almost every card is one of these, so do not call an effect \"not representable\" before trying; a card that changes none of the cards the goal reads (Boss's Orders, Switch, retreat, damage, an effect on the opponent's board) is simply left out of the chain. Recipes: DRAW N (Run Errand, Flip the Script, Lillie's after the shuffle): {draw:N}, once per Ability copy ({once:true} or consumes). SEARCH (Ultra Ball, Cyrano, Talon Hunt, Last-Ditch Catch, Adventure Lantern, Crispin): {search:[{card}]} or moves from 'deck'; ends with {do:'shuffle'}; Ultra Ball also {discards:[{card:'Ultra Ball'}], any_discards:2}; Adventure Lantern = {discards:[{card:'Adventure Lantern'}], actions:[move Basic Fire Energy deck\u2192hand, move Basic Lightning Energy deck\u2192hand, shuffle]}. ATTACH FROM HAND (the manual attachment, Golden Flame, Teal Dance): {moves:[{card}]} (hand\u2192board), {attach:true} on the manual one (one per turn); Golden Flame and Teal Dance are Abilities, not the manual attachment. CRISPIN takes TWO Basic Energy of different types out of the deck: one to hand and one attached, so write two moves from 'deck' (one to 'hand', one to 'board') and then {do:'shuffle'}; a single move leaves one Energy too many in the deck and understates how much Crispin thins it. ATTACH FROM DECK / TOP (Ruler's Roar): move \u2026 from 'deck' or 'revealed' to 'board'. LOOK AT THE TOP N (Roar, Fezandipiti-style looks): {do:'reveal',count:N}, then moves from 'revealed', then {do:'rest',to:'bottom'|'top'|'deck'} as the text says. DISCARD COST (Blowtorch's Energy, Ultra Ball's 2 cards): {discards:[{card}]} or any_discards. PLAY A POK\u00c9MON (bench Rayquaza to enable Roar): move the card hand\u2192board, and gate Roar on {card, zone:'board'}. ENERGY SWITCH / MOVING ENERGY BETWEEN POK\u00c9MON: the board is one pile, so a move changes nothing in the count; if the question is how many Energy sit on ONE Pok\u00e9mon, track that yourself with a marker (a card that stands for \"a Fire is now on the attacker\"): the Switch event is `when` [the Fire is on the other Pok\u00e9mon (marker), the Switch is in hand], discards the Switch, and moves the marker. HAND RESETS (Judge, Lillie's Determination, Unfair Stamp: shuffle the hand into the deck): {do:'shuffle_hand'} puts the whole hand back into the deck at random places and shuffles it (known top/bottom stacks dissolve too), then draw with {do:'reveal',count:N},{do:'rest',to:'hand'}; put the card played in `discards` (it runs first, so it is not shuffled in). Cards held before the reset are drawn again only by chance, so use it as a real choice: do everything that needs the hand first, or play it when the hand is worthless. OPPONENT-ONLY EFFECTS (Special Red Card, the opponent's draw): a marker move if the goal needs \"was played\", nothing otherwise. COIN FLIPS and damage: outside the chain; compute separately and multiply. Fixed limits to remember: at most 6 names and 6 actions; a card that is certain and not tested later does not need to be in the chain at all. " +
-      "KEEP A CHAIN SMALL: its cost grows multiplicatively with every action, choice and tracked name (5 actions: seconds; 6 actions with two choices: 20 s; one more: out of memory), and over 5 million states it stops with \"Too many states\". So do not model the whole turn in one call. (1) Split by question: one call for the order (plain `events` or `alternatives`), one for the playbook of the part that depends on what was revealed, one `cases` call for the unknowns (Prize configurations, deck size): each stays small and answers one thing. (2) Fold in what is certain: an attachment that always happens goes into in_play / hand, an Ultra Ball already played goes into the starting facts, a Roar already seen becomes `not_in_bottom` / `in_top` facts instead of events. (3) Keep only choices that can matter: where two options are equal for the goal use one fixed `move` with `A|B` (first present is taken) instead of `choose`; a `choose` with two real options is worth it, a third is rarely. (4) Merge actions that are always used together (two draw Abilities: one `draw`, unless something must happen between them), and drop an action whose card cannot change the goal. (5) Compare variants coarsely first (4 actions, `detail` off), read in the playbook which actions are never played, remove those, and only then add the detail you still need. (6) Read the answer's `states`: a few hundred thousand is fine; if a run reports \"Too many states\", do not retry the same request or raise limits: split it as above. (7) Supporters share ONE slot per turn (Crispin, Judge, Lillie's Determination, Cyrano, Boss's Orders...): they are alternatives, so run one call per Supporter on the shared core of the turn (the draws, the attachments, the Items), keep one hand reset per `choose_order` chain: flagging them supporter keeps the rules right, but each reset adds its own states (a shuffled-back deck and a draw of 4 to 6). Several resets in fixed `events` / `alternatives` (Judge, Lillie's, a Stamp dig as optional events) are fine and are how you compare when to play which. (8) The tool optimises the FIRST goal only and reports the other goals under that same policy: to weigh two aims (the Energy for an attack against a disruption card), run it once with each as the first goal and compare what each costs the other. (9) Weights for `cases` over Prize configurations: odds_state with the decklist gives them in its `prizeReading` (every unseen card with its chance of having at least one copy, or all copies, Prized, and `atLeastInDeck`); without a link, draw_odds gives them in its `prizes` field. Do not build chains for this, and say that is where the weights came from. " +
-      "MODELLING TRICKS. (1) A goal is ONE condition and goals are not combined: for \"X AND Y\" make an event, gated by `when` on what must already hold, that moves a marker card (the Item you play, say) to the board, and make the goal that marker (or a sum over A|B|C markers with atLeast 2, if the gates keep each part at most 1). (2) \"None of this card\" is {card, zone, atMost: 0} (atLeast then defaults to 0). (3) At most 6 actions and 6 distinct card names in all, counting names in facts and `when`: put what is certain into in_play (an Energy you will surely attach), merge names that only matter as a count (cards that are always written together as `A|B` in every condition, goal, move and consumes are merged into one name automatically, so write Special Red Card|Unfair Stamp, or two Energy types that only count, that way everywhere), or run one question per call. (4) One Supporter per turn: flag every Supporter event {supporter:true} (Crispin, Judge, Lillie's, Cyrano, Boss's Orders...) and the tool lets only one of them happen; likewise {attach:true} on the manual Energy attachment from the hand (Golden Flame, Teal Dance and card effects are NOT the manual attachment). No `when` gates, no extra names. (5) Whatever the chain cannot do (coin flips, damage, per-Pokémon Energy) is computed outside or tracked with a marker, and the answer says so. (6) `alternatives` compares FIXED orders: a line cannot react to what an earlier event revealed. When the right play depends on what a Roar or look showed (Crispin before or after the draws, depending on whether a disruption card went under the bottom), put the reveal first and mark the later action `optional` (or use `choose_order`) and read `decisions`: a rule found that way can beat both fixed orders. (7) Prize cards: run `cases` with `prized` / `prizes` per configuration (a card the log shows was shuffled back into the deck goes in `in_deck`) and report which configurations change the play, not only the chances. " +
+      "TRANSLATING CARDS: read the card with lookup_card, then reduce it to the few things this tool tracks (the stack, the piles, revealed, the hidden Prize part). Almost every card is one of these, so do not call an effect \"not representable\" before trying; a card that changes none of the cards the goal reads (Boss's Orders, Switch, retreat, damage, an effect on the opponent's board) is simply left out of the chain. Recipes (D = draw): DRAW N (Run Errand, Flip the Script, Lillie's after the shuffle): [{do:'reveal',count:N},{do:'put',to:'hand'}], once per Ability copy ({once:true}; with several copies a limit whose `max` is the number of copies, e.g. three Metang with Metal Maker = `limits: [{name: 'metal-maker', max: 3}]`, and a `change_limit` action (`{do: 'change_limit', name: 'metal-maker', by: 1}`, negative to take uses away) in the event that puts one more copy into play or takes one away). SEARCH (Ultra Ball, Cyrano, Talon Hunt, Last-Ditch Catch, Adventure Lantern, Crispin): `move` the card from `stack` to `hand`, then {do:'shuffle_stack'}; the card played is {do:'move', card:'Ultra Ball', from:'hand', to:'discard'} (first, so it is not in the hand any more), Ultra Ball also {do:'remove_any', pile:'hand', count:2}; Adventure Lantern = [move Adventure Lantern hand\u2192discard, move Basic Fire Energy stack\u2192hand, move Basic Lightning Energy stack\u2192hand, shuffle_stack]. ATTACH FROM HAND (the manual attachment, Golden Flame, Teal Dance): move the card hand\u2192board, `limits: [{name: 'attach', max: 1}]` on the manual one (one per turn); Golden Flame and Teal Dance are Abilities, not the manual attachment. CRISPIN takes TWO Basic Energy of different types out of the deck: one to hand and one attached, so write two moves from `stack` (one to 'hand', one to 'board') and then {do:'shuffle_stack'}; a single move leaves one Energy too many in the deck and understates how much Crispin thins it. ATTACH FROM DECK / TOP (Ruler's Roar): move \u2026 from `stack` or `revealed` to 'board'. LOOK AT THE TOP N (Roar, Fezandipiti-style looks): {do:'reveal',count:N}, then moves from `revealed`, then {do:'put',to:'stack_bottom'|'stack_top'|'stack'} as the text says. DISCARD COST (Blowtorch's Energy, Ultra Ball's 2 cards): move the named card hand\u2192discard, or remove_any for unnamed ones. PLAY A POK\u00c9MON (bench Rayquaza to enable Roar): move the card hand\u2192board, and gate Roar on {card, zone:'board'}. ENERGY SWITCH / MOVING ENERGY BETWEEN POK\u00c9MON: `board` is one pile, so a move changes nothing in the count; if the question is how many Energy sit on ONE Pok\u00e9mon, declare a pile for it (e.g. `attacker`) and move the Energy between piles. HAND RESETS (Judge, Lillie's Determination, Unfair Stamp: shuffle the hand into the deck): {do:'shuffle_into_stack', pile:'hand'} puts the whole hand back into the stack at random places and shuffles it (known top/bottom blocks dissolve too), then draw with {do:'reveal',count:N},{do:'put',to:'hand'}; move the card played to the discard first (it is not shuffled in). Cards held before the reset are drawn again only by chance, so use it as a real choice: do everything that needs the hand first, or play it when the hand is worthless. OPPONENT-ONLY EFFECTS (Special Red Card, the opponent's draw): a marker move if the goal needs \"was played\", nothing otherwise. COIN FLIPS and damage: outside the chain; compute separately and multiply. Fixed limits to remember: at most 8 names and 6 actions; a card that is certain and not tested later does not need to be in the chain at all. " +
+"KEEP A CHAIN SMALL: its cost grows multiplicatively with every action, choice and tracked name (5 actions: seconds; 6 actions with two choices: 20 s; one more: out of memory), and past the budget (see BUDGET) the answer is bounded or estimated instead of exact. So do not model the whole turn in one call. (1) Split by question: one call for the order (plain `events` or `alternatives`), one for the playbook of the part that depends on what was revealed, one `cases` call for the unknowns (Prize configurations, deck size): each stays small and answers one thing. (2) Fold in what is certain: an attachment that always happens goes into in_play / hand, an Ultra Ball already played goes into the starting facts, a Roar already seen becomes `not_in_bottom` / `in_top` facts instead of events. (3) Keep only choices that can matter: where two options are equal for the goal use one fixed `move` with `A|B` (first present is taken) instead of `choose`; a `choose` with two real options is worth it, a third is rarely. (4) Merge actions that are always used together (two draw Abilities: one reveal of the summed count, unless something must happen between them), and drop an action whose card cannot change the goal. (5) Compare variants coarsely first (4 actions, `detail` off), read in the playbook which actions are never played, remove those, and only then add the detail you still need. (6) Read `method` and `size`: exact with a few hundred thousand states is fine; if the answer is `bounded` with `lostMass` above about 5%, `refined` or `simulated`, the chain was too big: report the bounds or the estimate with its error as such, and split the question if you need an exact figure; do not retry the same request. (7) Supporters share ONE slot per turn (Crispin, Judge, Lillie's Determination, Cyrano, Boss's Orders...): they are alternatives, so run one call per Supporter on the shared core of the turn (the draws, the attachments, the Items), keep one hand reset per `choose_order` chain: giving them the same `limits` name keeps the rules right, but each reset adds its own states (a shuffled-back deck and a draw of 4 to 6). Several resets in fixed `events` / `alternatives` (Judge, Lillie's, a Stamp dig as optional events) are fine and are how you compare when to play which. (8) The tool optimises the FIRST goal only and reports the other goals under that same policy: to weigh two aims (the Energy for an attack against a disruption card), run it once with each as the first goal and compare what each costs the other. (9) Weights for `cases` over Prize configurations: odds_state with the decklist gives them in its `prizeReading` (every unseen card with its chance of having at least one copy, or all copies, Prized, and `atLeastInDeck`); without a link, draw_odds gives them in its `prizes` field. Do not build chains for this, and say that is where the weights came from. " +
+      "MODELLING TRICKS. (1) A goal is ONE condition and goals are not combined: for \"X AND Y\" make an event, gated by `when` on what must already hold, that moves a marker card (the Item you play, say) to the board, and make the goal that marker (or a sum over A|B|C markers with atLeast 2, if the gates keep each part at most 1). (2) \"None of this card\" is {card, zone, atMost: 0} (atLeast then defaults to 0). (3) At most 6 actions and 8 distinct card names in all, counting names in facts and `when`: put what is certain into in_play (an Energy you will surely attach), merge names that only matter as a count (cards that are always written together as `A|B` in every condition, goal and move are merged into one name automatically, so write Special Red Card|Unfair Stamp, or two Energy types that only count, that way everywhere), or run one question per call. (4) One Supporter per turn: give every Supporter event `limits: [{name: 'supporter', max: 1}]` (Crispin, Judge, Lillie's, Cyrano, Boss's Orders...) and the tool lets only one of them happen; likewise `limits: [{name: 'attach', max: 1}]` on the manual Energy attachment from the hand (Golden Flame, Teal Dance and card effects are NOT the manual attachment). The name is yours: the tool only counts the events that share it, so any once-per-turn or at-most-N rule is written the same way (an Ability that may be used twice: max 2; uses can be added or taken away later with a `change_limit` action, and the uses left read with a condition of zone `limit_left` and the limit's name as `card`). No `when` gates, no extra names. (5) Whatever the chain cannot do (coin flips, damage, per-Pokémon Energy) is computed outside or tracked with a marker, and the answer says so. (6) `alternatives` compares FIXED orders: a line cannot react to what an earlier event revealed. When the right play depends on what a Roar or look showed (Crispin before or after the draws, depending on whether a disruption card went under the bottom), put the reveal first and mark the later action `optional` (or use `choose_order`) and read `decisions`: a rule found that way can beat both fixed orders. (7) Prize cards: run `cases` with `prized` / `prizes` per configuration (a card the log shows was shuffled back into the deck goes in `in_deck`) and report which configurations change the play, not only the chances. " +
       "CHECK THE WARNINGS: when a link is given, start from odds_state WITH the player's decklist: it reads the board, the Stadium, the discard and the hand from the replay, and its `facts` already carry what the log proves (the Prize count, `in_deck` for copies seen earlier in the game that are now back in the deck, so not Prized): pass them on, and add only what the log cannot know (known top/bottom cards, what card effects did). Its `prizeReading` lists which cards can be Prized and with what chance: use it, do not work it out. Retyping the position is fine if it is complete: every card in play with its attached Energy and Tools, the Stadium, the whole discard pile, the hand. If the answer carries the warning \"The decklist minus the cards seen leaves N cards, but the game says ...\", something is missing or counted twice: fix the input and rerun, and do not report numbers from a run that carries it. " +
-      "Short forms for the common cases: `draw`, `look` {count, take, rest}, `search`, `discards`, `moves`, `any_discards` (they run before `actions`: costs, look, search, draw). " +
-      "Examples. Draw 2: {draw: 2}. Ultra Ball (play it, discard 2 other cards, search the deck for a Pokémon): {discards:[{card:'Ultra Ball'}], any_discards:2, search:[{card:'Mega Rayquaza ex'}]} (the cost conditions are added for you). " +
-      "'Look at the top 4, put 1 Energy into play, put the other 3 on the bottom': actions [{do:'reveal',count:4},{do:'move',card:'Basic Fire Energy|Basic Lightning Energy',from:'revealed',to:'board'},{do:'rest',to:'bottom'}]. " +
+      "Examples. Draw 2: {actions:[{do:'reveal',count:2},{do:'put',to:'hand'}]}. Ultra Ball (play it, discard 2 other cards, search the deck for a Pokémon): {actions:[{do:'move',card:'Ultra Ball',from:'hand',to:'discard'},{do:'remove_any',pile:'hand',count:2},{do:'move',card:'Mega Rayquaza ex',from:'stack',to:'hand'},{do:'shuffle_stack'}]} (a move out of a pile and a remove_any also need the cards to be there). "+
+      "'Look at the top 4, put 1 Energy into play, put the other 3 on the bottom': actions [{do:'reveal',count:4},{do:'move',card:'Basic Fire Energy|Basic Lightning Energy',from:'revealed',to:'board'},{do:'put',to:'stack_bottom'}]. " +
       "`goals` say what you want at the end (card, atLeast, zone; default total = hand + moved). A goal can also ask where a card is in the deck: {card:'Mega Rayquaza ex', zone:'top', depth:5} is the chance it is among the top 5 cards, zone 'bottom' the bottom ones. " +
-      "Prize place: `to: 'prize'` (rest / move) puts cards into the Prize zone, so Redeemable Ticket (put your Prize cards on the bottom, then the top of the deck as new Prize cards) is [{do:'prize',count:6},{do:'rest',to:'bottom'},{do:'reveal',count:6},{do:'rest',to:'prize'}]. Only the deck keeps an order; hand and Prize order do not matter. KNOWN FACTS: build the state from the log and the card effects, do not let the tool guess, and say every fact you know (none is derived from another): `prized`, `in_deck`, `not_in_deck`, `not_prized`, `known_top` / `known_bottom` (exact cards, in order), `in_top` / `in_bottom` / `not_in_top` / `not_in_bottom` (X among the first / last N cards, any number with any depths: X in the top 3, Y in the top 5, Z in the bottom 6), `copies` (how many copies are unseen), `prizes` (how many Prize cards are still unknown). Known prized cards stay in the Prize zone, so a Redeemable Ticket moves them. The decklist is optional: without it the copies the facts mention are all that are assumed to exist. Effects that give Prize cards use the `prize` action. For GENERAL SEQUENCING RULES (\"is it ever better to X before Y?\") judge by the cases, not by their probability: a rare situation (the reveal that shows 4 Energy) is as important as a common one, so include and check every case, extremes included, and report each rule with its condition, the gap in percentage points and what ignoring it costs; use `cases` to vary the unknowns (deck size, type split) in one call. CHOOSING THE ORDER: when the question is in what order to play several actions and what to do next depending on what was revealed, do NOT compare fixed orders by hand: give the actions as `choose_order` (each with a unique label, `once` is implied, conditions in `when`) and read the `playbook`: per situation, the action the best policy plays next, how likely the situation is and the chance after it. Read each card's text for where unplaced revealed cards go (Ruler's Roar puts them on the BOTTOM of the deck, not back in a shuffled deck: that is what makes the reveal informative; a shuffle later in the line dissolves it). SHUFFLES ARE NEVER IMPLIED: when a card's text says to shuffle the deck (Ultra Ball, Crispin and every other search), add `{do:'shuffle'}` as the last action of that event, in that order; without it cards the chain put on the top or bottom stay there and later draws and Roars see the wrong deck. Read each card's text for this. PICKING AFTER A REVEAL: when the text lets the player choose among the cards looked at (Ruler's Roar, Crispin: which Energy to take or attach), make `choose` the last action of the event with `options` [{label, actions}], e.g. [{label:'take Fire', actions:[move Fire revealed→board, rest→bottom]}, {label:'take Lightning', ...}]: the best pick is solved for every reveal and reported per situation. Do NOT give a fixed preference (`move card:'A|B'` takes the first one present) when the player really chooses. ADAPTIVE CHOICES: mark an event `optional: true` when the player may choose to play it depending on what has been seen (e.g. 3 cards put on the bottom: shuffle with Buddy-Buddy Poffin or not). The tool then solves the best policy (backward induction on the first goal) and reports `decisions`. Example, 10 cards in deck, 2 Energy, need 2 Ruler's Roar hits: events [roar, {label:'Poffin', optional:true, actions:[{do:'shuffle'}]}, roar] with roar = reveal 4, move Energy revealed→board, rest→bottom; the answer shows shuffle is right only when the other Energy was among the 3 buried cards. To compare orders (`roar first` vs `poffin first`) pass `alternatives`. " +
-      "WHICH POKÉMON HOLDS AN ENERGY is not tracked (the board is one pile of cards): do that bookkeeping yourself, as extra conditions the goal reads: count the Energy that must be on one Pokémon as separate `board` cards or marker cards moved by `when`-gated events, and say what you assumed. That is not a reason to leave this tool. If it errors or returns 0, read `warnings` and the error text (it lists the counted names), shrink the question (fewer names, `known_top` for what an earlier step revealed, `any_discards` for fodder, `cases` for sweeps) and run it again; never switch to a script of your own. A playbook row with `hopeless: true` is a branch where the goal cannot be reached, not an error. A long calculation returns {job, status:'running'} after about 20 seconds: call chain_job with the job id until it is done (never start the same question again; chain_job cancel:true stops one you no longer need). A choose_order answer shows the 20 most likely playbook rows and a `playbookSummary` per action; `max_rows` / `detail: true` give more (large). " +
+      "Hidden part (Prize cards): `to: 'hidden'` (put / move) puts cards into it and {do:'reveal', from:'hidden', count:N} turns N of them over, random among the hidden cards (known ones included, uniformly), then put / move places them: \"take 1 Prize card\" = [{do:'reveal',from:'hidden',count:1},{do:'put',to:'hand'}], and Redeemable Ticket (put your Prize cards on the bottom, then the top of the deck as new Prize cards) is [{do:'reveal',from:'hidden',count:6},{do:'put',to:'stack_bottom'},{do:'reveal',count:6},{do:'put',to:'hidden'}]. Only the stack keeps an order; piles and the hidden part do not. KNOWN FACTS: build the state from the log and the card effects, do not let the tool guess, and say every fact you know (none is derived from another): `prized`, `in_deck`, `not_in_deck`, `not_prized`, `known_top` / `known_bottom` (exact cards, in order), `in_top` / `in_bottom` / `not_in_top` / `not_in_bottom` (X among the first / last N cards, any number with any depths: X in the top 3, Y in the top 5, Z in the bottom 6), `copies` (how many copies are unseen), `prizes` (how many Prize cards are still unknown). Known prized cards stay in the hidden part, so a Redeemable Ticket moves them. The decklist is optional: without it the copies the facts mention are all that are assumed to exist. For GENERAL SEQUENCING RULES (\"is it ever better to X before Y?\") judge by the cases, not by their probability: a rare situation (the reveal that shows 4 Energy) is as important as a common one, so include and check every case, extremes included, and report each rule with its condition, the gap in percentage points and what ignoring it costs; use `cases` to vary the unknowns (deck size, type split) in one call. CHOOSING THE ORDER: when the question is in what order to play several actions and what to do next depending on what was revealed, do NOT compare fixed orders by hand: give the actions as `choose_order` (each with a unique label, `once` is implied, conditions in `when`) and read the `playbook`: per situation, the action the best policy plays next, how likely the situation is and the chance after it. Read each card's text for where unplaced revealed cards go (Ruler's Roar puts them on the BOTTOM of the deck, not back in a shuffled deck: that is what makes the reveal informative; a shuffle later in the line dissolves it). SHUFFLES ARE NEVER IMPLIED: when a card's text says to shuffle the deck (Ultra Ball, Crispin and every other search), add `{do:'shuffle_stack'}` as the last action of that event, in that order; without it cards the chain put on the top or bottom stay there and later draws and Roars see the wrong deck. Read each card's text for this. PICKING AFTER A REVEAL: when the text lets the player choose among the cards looked at (Ruler's Roar, Crispin: which Energy to take or attach), make `choose` the last action of the event with `options` [{label, actions}], e.g. [{label:'take Fire', actions:[move Fire revealed→board, put→stack_bottom]}, {label:'take Lightning', ...}]: the best pick is solved for every reveal and reported per situation. Do NOT give a fixed preference (`move card:'A|B'` takes the first one present) when the player really chooses. ADAPTIVE CHOICES: mark an event `optional: true` when the player may choose to play it depending on what has been seen (e.g. 3 cards put on the bottom: shuffle with Buddy-Buddy Poffin or not). The tool then solves the best policy (backward induction on the first goal) and reports `decisions`. Example, 10 cards in deck, 2 Energy, need 2 Ruler's Roar hits: events [roar, {label:'Poffin', optional:true, actions:[{do:'shuffle_stack'}]}, roar] with roar = reveal 4, move Energy revealed→board, put→stack_bottom; the answer shows shuffle is right only when the other Energy was among the 3 buried cards. To compare orders (`roar first` vs `poffin first`) pass `alternatives`. " +
+      "WHICH POKÉMON HOLDS AN ENERGY is not tracked (the board is one pile of cards): do that bookkeeping yourself, as extra conditions the goal reads: count the Energy that must be on one Pokémon as separate `board` cards or marker cards moved by `when`-gated events, and say what you assumed. That is not a reason to leave this tool. If it errors or returns 0, read `warnings` and the error text (it lists the counted names), shrink the question (fewer names, `known_top` for what an earlier step revealed, `remove_any` for fodder, `cases` for sweeps) and run it again; never switch to a script of your own. A playbook row with `hopeless: true` is a branch where the goal cannot be reached, not an error. A long calculation returns {job, status:'running'} after about 45 seconds: call chain_job with the job id until it is done (never start the same question again; chain_job cancel:true stops one you no longer need). A choose_order answer shows the 20 most likely playbook rows and a `playbookSummary` per action; `max_rows` / `detail: true` give more (large). " +
       "The answer gives each event's probability of happening, each goal's probability and expected copies, and the same warnings as draw_odds. For '7 Energy in play' use zone board (it already counts what is attached). Card names must be in the decklist; the known hand counts by default.",
     inputSchema: {
       link: z.string().optional().describe(linkOrSituation),
@@ -795,10 +1050,24 @@ server.registerTool(
         .min(2)
         .max(6)
         .optional()
-        .describe("Several lines to compare (e.g. roar first vs poffin first). Each is evaluated exactly (optional events inside each are still decided optimally); the answer lists each and `best`"),
+        .describe("Several lines to compare (e.g. roar first vs poffin first). Each is evaluated like a single `events` line (exactly when it fits, see `simulate`; optional events inside each are decided optimally); the answer lists each and `best`"),
+      simulate: z
+        .enum(["auto", "never", "always", "bounds"])
+        .optional()
+        .describe("LEAVE THIS OUT. The default `auto` is the right choice almost always. When the chain is too big to follow every state it follows the most likely states exactly within a budget (about 30 to 80 s; chains that fit are exact and fast) and leaves the least likely ones out: if few are left out the answer is `bounded` (`probability` is a floor, `atMost` the ceiling, `lostMass` the probability left out; best play is chosen over the followed states); if the bounds are further apart than 0.1 it REFINES them (the left-out states are sampled: `probability` is the best estimate, `floor` and `atMost` still hold as hard bounds, `standardError` is small); if more than half the probability had to be left out it samples the whole chain (`simulated: true`, no `decisions`). Measured on real Judge / Lillie's / Stamp chains: `auto` gave answers exact to 4 digits in 45 s where whole-chain sampling for 3 to 6 minutes was 1 to 4 points too low. Do NOT pass `never` to try for an exact figure first: a chain that does not fit is then refused after 40 to 80 s and you have lost the time (`bounded` with a small `lostMass` is as good as exact). Do NOT pass `always` to tighten an estimate: it is slower and its choices are made by noisy playouts, so its chance can sit several points BELOW the best play although its `standardError` is small (more `samples` do not fix that); it exists for diagnosis. `bounds`: like auto but never samples, however far apart the bounds are. A `choose_order` is always exact unless you pass `always`."),
+      limits: z
+        .array(z.object({ name: z.string(), max: z.number().int().min(0).max(50).describe("Uses available at the start") }))
+        .optional()
+        .describe("Named limits with their uses at the start, when no event carries the limit's name (an event's own `limits` entry also starts it, at the first `max` given). Change it later with a `change_limit` action; read it with a condition of zone `limit_left` and the limit's name as `card`"),
+      piles: pilesSchema,
+      exact_transitions: z.number().int().min(1).max(3000000).optional().describe("With simulate `auto` or `bounds`: how many transitions the run may build before it leaves the least likely states out (default 3,000,000, about 30 s; 300,000 is about 5 s and gives wide bounds on a chain that does not fit)"),
+      max_bounds_width: z.number().min(0).max(1).optional().describe("With simulate `auto`: how far apart the lower and upper chance of the first goal may be before the tool samples instead of giving bounds (default 0.1; 0 always samples when anything was left out, 1 never does)"),
+      samples: z.number().int().min(200).max(5000).optional().describe("Paths to sample when estimating (default 1500, at most 5000: each path costs milliseconds, so 20000 would take minutes; more paths shrink the standard error but not the shortfall of a `simulated` answer)"),
+      extends: z.string().optional().describe("Name of a verified example (see get_patterns). Its whole input is the starting point and every field you give here REPLACES the same field of the example (hand, deck_size, copies, goals, alternatives, ...). Use it instead of pasting a big chain: send only what differs. The answer's `modelled.closestExample` then lists the differences"),
+      check_only: z.boolean().optional().describe("DRY RUN: run the request with a small budget (a second or two) and return only whether it is valid, its size class (small / medium / large, with what to expect from the real run) and the warnings. Use it before a big chain: mistakes in the goal, the facts or the names show up in seconds instead of after a minute. Not for `cases` or `choose_order`"),
       detail: z.boolean().optional().describe("choose_order: return every playbook row and choice point (can be hundreds of thousands of characters). Default: the most likely rows plus a summary per action"),
       max_rows: z.number().int().min(1).max(500).optional().describe("choose_order: how many playbook rows and choice points to show (default 20)"),
-      goals: z.array(condition).min(1).max(10).describe("What you want in the end; probability that the condition holds"),
+      goals: z.array(goalCondition).min(1).max(10).optional().describe("What you want in the end; probability that the condition holds. Each says its `zone` (hand, or [hand, moved:board] for \"in hand or newly attached\", ...)"),
       include_hand: z.boolean().optional().describe("Count the known cards in hand (default true)"),
       ...factFields,
       player: z.string().optional().describe("`red` (default, the recorder), `blue`, or a player name"),
@@ -806,10 +1075,21 @@ server.registerTool(
       group: z.number().int().min(0).optional(),
     },
   },
-  async ({ cases, ...base }) => {
+  async ({ cases, check_only, extends: from, ...given_ }) => {
     try {
+      let base = given_;
+      if (from) {
+        const ex = exampleIndex().find((e) => e.name === from);
+        if (!ex) throw new Error(`No example "${from}". Examples: ${exampleIndex().map((e) => e.name).join(", ")}`);
+        base = { ...JSON.parse(fs.readFileSync(path.join(examplesDir, ex.file), "utf8")), ...given_ };
+        if (given_.events && !given_.alternatives) delete base.alternatives;
+        if (given_.alternatives && !given_.events) delete base.events;
+      }
+      if (!base.goals) throw new Error("Give `goals` (or `extends` an example that has them).");
+      if (check_only && (cases || base.choose_order)) throw new Error("`check_only` works on `events` or `alternatives`, not on `cases` or `choose_order` (a choose_order is always exact and cannot be previewed cheaply).");
       const job = jobs.start("draw_chain", async (job) => {
         const ask = (kind, request) => job.ask(pool, kind, request);
+        if (check_only) return { ...dryRunSummary(await chainOnce({ ...base, simulate: "bounds", exact_transitions: DRY_RUN_TRANSITIONS, detail: false }, ask), DRY_RUN_TRANSITIONS), ...(modelChecks(base).length ? { modelChecks: modelChecks(base) } : {}) };
         if (!cases) return chainOnce(base, ask);
         // Several situations at once: the same question with some inputs changed, condensed to what decides the order.
         const rows = await Promise.all(
@@ -838,13 +1118,37 @@ server.registerTool(
   }
 );
 
+// check_only: the same request run with a small budget (a second or two), to find mistakes and the size before the real run.
+const DRY_RUN_TRANSITIONS = 30000;
+function dryRunSummary(r, budget) {
+  const nodes = Array.isArray(r.alternatives) && r.alternatives.length ? r.alternatives : [r];
+  const lost = Math.max(...nodes.map((n) => n.lostMass || 0));
+  const exact = nodes.every((n) => !n.bounded && !n.refined && n.simulated !== true);
+  const states = Math.max(...nodes.map((n) => n.size?.states || 0));
+  const transitions = Math.max(...nodes.map((n) => n.size?.transitions || 0));
+  const warnings = [...new Set([r, ...nodes].flatMap((n) => (Array.isArray(n.warnings) ? n.warnings : [])))];
+  const size = exact
+    ? { class: "small", expect: "The real run is exact and takes about a second or a few seconds." }
+    : lost < 0.3
+      ? { class: "medium", expect: "The real run will probably take 10 to 60 seconds and is likely exact, or bounded with a small loss." }
+      : { class: "large", expect: "The real run will probably take 1 to 2 minutes and come back bounded (some probability left out); consider fewer names, fewer optional events or splitting the question." };
+  return {
+    checkOnly: true,
+    ok: true,
+    size: { ...size, previewBudgetTransitions: budget, previewStates: states, previewTransitions: transitions, probabilityLeftOutAtPreview: Math.round(lost * 10000) / 10000 },
+    warnings,
+    ...(exact ? { previewGoals: nodes.map((n) => ({ label: n.label, probability: n.goals?.[0]?.probability })), previewNote: "These are exact (the chain fit the small budget): the real run would give the same figures." } : {}),
+    note: "No errors: the request is valid. Warnings above come from a run with a small budget; an 'event with probability 0' warning is reliable only when the preview was exact. Fix what they say before the real run. Run the same request without check_only for the answer.",
+  };
+}
+
 // The answer of a finished job, or what to do while it runs.
 function jobAnswer(job) {
   if (job.status === "done") return text(job.result);
   if (job.status === "running") {
     return text({
       ...jobs.summary(job),
-      message: "Still calculating (long chains take a while). Call chain_job with this job id to wait for the answer (wait_seconds, up to 30) and poll until its status is done; the answer is also written to a file when ready. Do not start the same question again.",
+      message: "Still calculating (long chains take a while). Call chain_job with this job id to wait for the answer (wait_seconds, up to 55) and poll until its status is done; the answer is also written to a file when ready. Do not start the same question again.",
     });
   }
   return failed(new Error(job.status === "cancelled" ? "The calculation was cancelled." : job.error));
@@ -854,11 +1158,11 @@ server.registerTool(
   "chain_job",
   {
     description:
-      "The answer of a draw_chain that was still calculating (draw_chain returned `job` and status `running`). Waits up to `wait_seconds` (default 20) and returns the finished answer, or the status again if it is still running: call it again. " +
+      "The answer of a draw_chain that was still calculating (draw_chain returned `job` and status `running`). Waits up to `wait_seconds` (default 45, at most 55) and returns the finished answer, or the status again if it is still running: call it again. " +
       "Use `cancel: true` to stop a calculation that is no longer needed (or that was started with too many actions: shrink the question and run draw_chain again). Jobs are kept while the server runs.",
     inputSchema: {
       job: z.string().describe("The job id draw_chain returned"),
-      wait_seconds: z.number().min(0).max(30).optional().describe("How long to wait for it to finish (default 20)"),
+      wait_seconds: z.number().min(0).max(55).optional().describe("How long to wait for it to finish (default 45)"),
       cancel: z.boolean().optional().describe("Stop the calculation"),
     },
   },
@@ -875,7 +1179,7 @@ server.registerTool(
         await jobs.wait(job, 2000);
         return text(jobs.summary(job));
       }
-      await jobs.wait(job, (wait_seconds ?? 20) * 1000);
+      await jobs.wait(job, (wait_seconds ?? 45) * 1000);
       return jobAnswer(job);
     } catch (e) {
       return failed(e);
@@ -890,13 +1194,15 @@ async function chainOnce({ link, decklist = "", events, alternatives, goals, inc
       if (!link) {
         if (deck_size === undefined) throw new Error("Without a link, give deck_size (and hand, in_play, discard, facts) to describe the situation.");
         const result = await ask("chainFree", { ...chainRequest({ decklist, events, alternatives, choose_order: args_choose, goals, include_hand, player, ...facts }), ...situationRequest({ deck_size, hand, in_play, discard }) });
-        return finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
+        const done = finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
+        return finalise(done, { events, alternatives, choose_order: args_choose, goals, deck_size, hand, in_play, discard, facts, request: { ...facts, events, alternatives, goals, deck_size, hand, in_play, discard } });
       }
       const { linker, at, request } = await replayRequest(link, section, group);
       const asked = { ...request, ...at, ...chainRequest({ decklist, events, alternatives, choose_order: args_choose, goals, include_hand, player, ...facts }) };
       const result = await ask("chain", asked);
       if (linker) result.position.viewerLink = linker.to(result.position.section, result.position.group);
-      return finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
+      const done = finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
+      return finalise(done, { events, alternatives, choose_order: args_choose, goals, facts, request: { ...facts, events, alternatives, goals } });
     }
   }
 }
@@ -1164,8 +1470,9 @@ server.registerTool(
           decklist: z.string().optional().describe("Optional when facts say where the cards are"),
           events: z.array(eventSchema).min(1).max(20).optional().describe("The same line, translated into events (see draw_chain)"),
           alternatives: z.array(z.object({ label: z.string(), events: z.array(eventSchema).min(1).max(20) })).min(2).max(6).optional(),
-          goals: z.array(condition).min(1).max(10),
+          goals: z.array(goalCondition).min(1).max(10),
           include_hand: z.boolean().optional(),
+          piles: pilesSchema,
           player: z.string().optional(),
           ...factFields,
         })
