@@ -189,6 +189,10 @@
       })();
       // Windows draws flag emoji as two letters; show our own letters instead.
       if (/Windows/.test(navigator.userAgent)) document.documentElement.setAttribute("data-text-flags", "");
+      // The decklists the user pasted, kept per player name (never in the URL: too long).
+      function readDecklists() {
+        try { return localStorage.getItem("rotomi.decklists") || "{}"; } catch (e) { return "{}"; }
+      }
       (function () {
         const replayUrl = readReplayUrl(window.location.search);
         const app = Elm.Main.init({
@@ -201,7 +205,15 @@
             debug: readDebug(window.location.search),
             choices: readChoices(window.location.search),
             language: readLanguage(window.location.search),
+            decklists: readDecklists(),
           },
+        });
+        app.ports.saveDecklist.subscribe(function ({ player, text }) {
+          try {
+            const all = JSON.parse(readDecklists());
+            if (text.trim() === "") delete all[player]; else all[player] = text;
+            localStorage.setItem("rotomi.decklists", JSON.stringify(all));
+          } catch (e) {}
         });
         app.ports.pushUrl.subscribe(function ({ url, index, groupIndex, flipOpponent, choices, language }) {
           history.pushState({}, "", buildShareUrl(url, index, groupIndex, flipOpponent, choices, language) || window.location.pathname);
