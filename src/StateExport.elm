@@ -904,7 +904,14 @@ hypotheticalScene req =
             , deck = param req "deckSize" Decode.int 0
             , discardCount = List.length (cardsOf "discard")
             , discard = cardsOf "discard"
-            , prizesLeft = param req "prizesLeft" Decode.int 0
+            , prizesLeft =
+                -- The tools call it `prizes`; `prizesLeft` is the position field's own name.
+                case optionalParam req "prizesLeft" Decode.int of
+                    Just n ->
+                        n
+
+                    Nothing ->
+                        optionalParam req "prizes" Decode.int |> Maybe.withDefault 0
             , prizesTaken = []
             , buried = 0
             }
@@ -954,6 +961,33 @@ oddsState prepared req =
                                         )
                                     |> List.reverse
                                     |> List.take 1
+
+                    -- The most copies of each card the player could see at any step so far (in hand, play, discard, Stadium).
+                    everSeen =
+                        let
+                            conditions =
+                                Main.computeConditions prepared.players (List.map .enriched upTo)
+
+                            seenAt e =
+                                let
+                                    known =
+                                        e.known
+
+                                    players =
+                                        prepared.players
+
+                                    position =
+                                        { red = sideOf known conditions players.red Nothing known.hand.red known.piles.deckRed known.piles.discardRed known.discard.red known.piles.prizesRed known.piles.buriedRed
+                                        , blue = sideOf known conditions players.blue Nothing known.hand.blue known.piles.deckBlue known.piles.discardBlue known.discard.blue known.piles.prizesBlue known.piles.buriedBlue
+                                        , stadium = known.stadiumCard |> Maybe.map (\st -> { player = st.player, card = st.card, otherHalves = st.others })
+                                        }
+                                in
+                                Odds.seenCounts (Odds.chosenSide position player) position.stadium
+                        in
+                        upTo
+                            |> List.foldl
+                                (\e acc -> Dict.merge Dict.insert (\k a b -> Dict.insert k (max a b)) Dict.insert (seenAt e) acc Dict.empty)
+                                Dict.empty
                 in
                 Encode.object
                     (( "position"
@@ -963,7 +997,7 @@ oddsState prepared req =
                         , ( "sectionTitle", Encode.string (sectionTitle prepared.replay req.section) )
                         ]
                      )
-                        :: Odds.stateOf { position = moment.position, decklist = param req "decklist" Decode.string "", player = player, knownTop = knownTop }
+                        :: Odds.stateOf { position = moment.position, decklist = param req "decklist" Decode.string "", player = player, knownTop = knownTop, everSeen = everSeen }
                     )
             )
 
@@ -2145,13 +2179,17 @@ chain scene req =
         or name decoder fallback =
             Decode.oneOf [ Decode.field name decoder, Decode.succeed fallback ]
 
+        -- `atLeast` defaults to 1, or to 0 when only `atMost` is given ("none of this card": {atMost: 0}).
         need =
-            Decode.map5 (\card atLeast atMost zone depth -> { card = card, atLeast = atLeast, atMost = atMost, zone = zone, depth = depth })
-                (or "card" Decode.string "")
-                (or "atLeast" Decode.int 1)
-                (or "atMost" (Decode.nullable Decode.int) Nothing)
-                (or "zone" Decode.string "")
-                (or "depth" Decode.int 1)
+            or "atMost" (Decode.nullable Decode.int) Nothing
+                |> Decode.andThen
+                    (\atMost ->
+                        Decode.map4 (\card atLeast zone depth -> { card = card, atLeast = atLeast, atMost = atMost, zone = zone, depth = depth })
+                            (or "card" Decode.string "")
+                            (or "atLeast" Decode.int (if atMost == Nothing then 1 else 0))
+                            (or "zone" Decode.string "")
+                            (or "depth" Decode.int 1)
+                    )
 
         action =
             Decode.map5 (\kind card count from to -> { kind = kind, card = card, count = count, from = from, to = to })
@@ -2176,7 +2214,7 @@ chain scene req =
                 (or "rest" Decode.string "shuffle")
 
         event =
-            Decode.succeed (\label draw look_ search discards moves anyDiscards actions optional when consumes repeat once -> { label = label, draw = draw, look = look_, search = search, discards = discards, moves = moves, anyDiscards = anyDiscards, actions = actions, optional = optional, when = when, consumes = consumes, repeat = repeat, once = once })
+            Decode.succeed (\label draw look_ search discards moves anyDiscards actions optional when consumes repeat once supporter attach -> { label = label, draw = draw, look = look_, search = search, discards = discards, moves = moves, anyDiscards = anyDiscards, actions = actions, optional = optional, when = when, consumes = consumes, repeat = repeat, once = once, supporter = supporter, attach = attach })
                 |> andMap (or "label" Decode.string "")
                 |> andMap (or "draw" Decode.int 0)
                 |> andMap (or "look" (Decode.nullable look) Nothing)
@@ -2190,6 +2228,8 @@ chain scene req =
                 |> andMap (or "consumes" (Decode.nullable Decode.string) Nothing)
                 |> andMap (or "repeat" Decode.int 1)
                 |> andMap (or "once" Decode.bool False)
+                |> andMap (or "supporter" Decode.bool False)
+                |> andMap (or "attach" Decode.bool False)
 
         alternative =
             Decode.map2 Tuple.pair (or "label" Decode.string "") (Decode.field "events" (Decode.list event))

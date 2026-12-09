@@ -37,3 +37,6 @@ scripts/rules-audit-decisions.json
 
 # Card list saved once for scripts/rules-audit.js (refresh after a rotation)
 card_data/
+
+# Local chat transcripts
+conversation-dump.md

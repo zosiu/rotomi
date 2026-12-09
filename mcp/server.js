@@ -7,6 +7,8 @@ const { z } = require("zod");
 const fs = require("fs");
 const path = require("path");
 const { createBridge } = require("./elm-bridge.js");
+const { createPool, createJobs } = require("./jobs.js");
+const { createUsageLog, summariseResult, chainShape } = require("./usage-log.js");
 const { resolveLink } = require("./replay-source.js");
 const { createCards } = require("./cards.js");
 const { createLinker, linkHeader, HOW_TO_LINK } = require("./links.js");
@@ -16,6 +18,22 @@ const { cardPictures, energyIcons, save: savePicture } = require("./picture.js")
 // What the server does is in Elm (src/StateExport.elm): the game state, the readable views, the odds,
 // the what-if edits, the picture. This file speaks MCP, resolves links, looks cards up and saves files.
 const bridge = createBridge();
+// Chains can take a minute: they run in worker threads, as jobs. The call waits this long (milliseconds), then returns a job id for chain_job.
+const pool = createPool();
+const usage = createUsageLog();
+const jobs = createJobs({
+  onFinish: (job) =>
+    usage.write({
+      event: "job",
+      job: job.id,
+      tool: job.label,
+      status: job.status,
+      engineSeconds: Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 100) / 10,
+      ...(job.error ? { error: String(job.error).slice(0, 600) } : {}),
+      ...(job.status === "done" ? summariseResult(job.result) : {}),
+    }),
+});
+const CHAIN_WAIT_MS = Number(process.env.ROTOMI_CHAIN_WAIT_MS ?? 20000);
 const cards = createCards(bridge);
 
 const langSchema = z.enum(["en", "de", "es", "fr", "it", "ptbr"]).optional().describe("Card text language (default en)");
@@ -68,7 +86,7 @@ const INSTRUCTIONS = [
   "rotomi reads Pokémon TCG replays AND works out exact odds and best sequencing for any card situation. A replay link is NOT needed for odds: whenever the user asks which line to play, what the chances are of hitting something, whether to use a card before or after another, or how to sequence searches, draws, shuffles and Prize effects, use draw_chain (and draw_odds for plain draw chances) EVEN WITH NO LINK. Describe the situation in words instead: deck_size, hand, in_play, discard, and facts (prizes, prized, in_deck, in_top, known_top, copies, ...). Translate each card's text into events (read it with lookup_card; never guess what a card does, and if the printing found lacks the Ability or attack the user named, ask the user which printing they mean), put each route in `alternatives`, and compare their chances. Do not estimate such odds by hand.",
   "Typical workflow for a question about a game position in a replay:",
   "0. For a whole game: timeline (highlights_only for a summary), search_log to find a moment, get_log for a turn's full text; positions `section.group` feed describe_position. To review a turn or a few steps (what each step changed: card moves, damage, hand/deck counts) use review_range; with with_options it also lists what was possible before each move, to compare with what was played.",
-  "1. describe_position with the viewer link: board, hands, log lines and card text of every card in play. Its `tutoring` lists cards a player took from their deck BY CHOICE (search effects): treat that as strong information about what they hold, and when predicting or judging the opponent's plays assume they have what they searched for unless the hand was disrupted later.",
+  "1. describe_position with the viewer link: board, hands, log lines and card text of every card in play. ALWAYS pass the player's `decklist` too when the user gave it or you know it: with it the tool also tells you which unseen cards are known to be in the deck (not Prized) because they were seen earlier and shuffled back, and the chance of every other unseen card being Prized (`prizeReading`). Without a decklist you get none of that and would have to work it out by hand. Its `tutoring` lists cards a player took from their deck BY CHOICE (search effects): treat that as strong information about what they hold, and when predicting or judging the opponent's plays assume they have what they searched for unless the hand was disrupted later.",
   "2. get_rules (or the rotomi://rules resource) for rules you need; read rotomi://reading-the-log once to know what is known, inferred or unknown.",
   "3. lookup_card only for cards that are not in the position's cardText.",
   "4. For \"what are my chances of drawing X\" use draw_odds with the player's decklist; report its warnings.",
@@ -79,6 +97,42 @@ const INSTRUCTIONS = [
 ].join("\n");
 
 const server = new McpServer({ name: "rotomi", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+
+// Every tool call is logged (input, outcome, time, warnings): see mcp/usage-log.js and `npm run usage`.
+let clientLogged = false;
+const registerTool = server.registerTool.bind(server);
+server.registerTool = (name, config, handler) =>
+  registerTool(name, config, async (...handlerArgs) => {
+    const args = handlerArgs[0];
+    const started = Date.now();
+    const base = { event: "call", ...usage.begin(), tool: name, args, ...(name === "draw_chain" ? { shape: chainShape(args) } : {}) };
+    try {
+      if (!clientLogged) {
+        clientLogged = true;
+        usage.write({ event: "client", client: server.server.getClientVersion?.(), node: process.version, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("ROTOMI_"))) });
+      }
+      const { result, notes } = await usage.withNotes(() => handler(...handlerArgs));
+      const body = (result?.content || []).map((c) => c.text || "").join("\n");
+      let parsed;
+      try {
+        parsed = JSON.parse(body);
+      } catch {}
+      usage.write({
+        ...base,
+        ms: Date.now() - started,
+        outcome: result?.isError ? "error" : "ok",
+        ...(result?.isError ? { error: body.slice(0, 800) } : {}),
+        resultChars: body.length,
+        ...(parsed ? summariseResult(parsed) : {}),
+        ...(parsed?.job ? { job: parsed.job, status: parsed.status } : {}),
+        ...notes,
+      });
+      return result;
+    } catch (e) {
+      usage.write({ ...base, ms: Date.now() - started, outcome: "throw", error: String(e?.message || e).slice(0, 800) });
+      throw e;
+    }
+  });
 
 server.registerResource(
   "rules",
@@ -113,6 +167,55 @@ server.registerTool(
   }
 );
 
+// Which of the unseen cards can be among the Prize cards, from the pool alone: every unseen card is equally likely to be one of
+// them (the log shows no Prize card unless it was taken). Used by odds_state and describe_position so nobody has to work it out.
+function choose(n, k) {
+  if (k < 0 || k > n) return 0;
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+  return r;
+}
+function prizeReading(state) {
+  const unseen = state && state.unseenCopies;
+  const pool = state && state.pool;
+  if (!unseen || !pool || !pool.prizes) return undefined;
+  const inDeck = state.knownInDeck || {};
+  const n = pool.prizes;
+  const total = Object.values(unseen).reduce((a, b) => a + b, 0);
+  // A copy known to be in the deck cannot be a Prize card: the Prizes are among the other unseen cards.
+  const candidates = total - Object.values(inDeck).reduce((a, b) => a + b, 0);
+  if (candidates < n) return undefined;
+  const round = (x) => Math.round(x * 1000) / 1000;
+  const rows = Object.entries(unseen)
+    .filter(([, c]) => c > 0)
+    .map(([card, c]) => {
+      const known = inDeck[card] || 0;
+      const k = c - known; // copies that could be Prized
+      const row = {
+        card,
+        unseen: c,
+        ...(known ? { knownInDeck: known } : {}),
+        // At most `n` copies can be Prized, so at least this many are certainly in the deck (or the hidden hand).
+        atLeastInDeck: c - Math.min(k, n),
+        atLeastOneInPrizes: k > 0 ? round(1 - choose(candidates - k, n) / choose(candidates, n)) : 0,
+        allCopiesInPrizes: known ? 0 : round(c <= n ? choose(candidates - c, n - c) / choose(candidates, n) : 0),
+      };
+      return row;
+    })
+    .sort((a, b) => b.atLeastOneInPrizes - a.atLeastOneInPrizes || a.card.localeCompare(b.card));
+  const knownNames = Object.entries(inDeck).map(([card, c]) => `${card} x${c}`);
+  return {
+    note:
+      `${n} of the ${candidates} unseen cards that could be Prized are the Prize cards; the other ${total - n} unseen cards are the deck${pool.hiddenHand ? " and the hidden hand" : ""}. ` +
+      (knownNames.length
+        ? `KNOWN NOT PRIZED (in the deck): ${knownNames.join(", ")}. They were seen earlier in the game (hand, play or discard) and are not visible now, so they were shuffled back into the deck; Prize cards are set aside before the game and never seen. They are already in \`facts.in_deck\` of odds_state: pass them on. `
+        : "No unseen card is known to be in the deck. ") +
+      "Every other unseen card can be Prized; the chances are what they are with nothing more known (say `prized` / `not_prized` / `in_deck` in the facts when a card effect proves one). Use them as the weights of Prize configurations.",
+    ...(knownNames.length ? { knownNotPrized: inDeck } : {}),
+    cards: rows,
+  };
+}
+
 server.registerTool(
   "describe_position",
   {
@@ -123,15 +226,18 @@ server.registerTool(
       "Limits: replays are the recorder's view (the recorder is `red`), so the opponent's hand and both deck orders are unknown. " +
       "The result already contains the full text of every card in the position under `cardText` (keyed by card id), so do NOT call lookup_card for cards that appear here. " +
       "For a player's move it also has `optionsBeforeThisStep`: what the rules allowed right before the step (`?` = depends on card text) and the move played. " +
-      "Moves marked `inferred` and entries under `ambiguities` are the viewer's best guess; say so when they matter.",
+      "Moves marked `inferred` and entries under `ambiguities` are the viewer's best guess; say so when they matter. " +
+      "ALWAYS pass `decklist` (and `player` if it is not the recorder's) when you have it: only then do you also get `prizeReading`: the unseen cards with counts and each one's chance of being a Prize card. The log does not tell which cards are Prized, so none is known Prized or not Prized: the reading says so and gives the weights.",
     inputSchema: {
       link: z.string().describe("Viewer link, TrainingCourt link, or path to a fixture .txt file"),
       section: z.number().int().min(0).optional().describe("Overrides the section in the link"),
       group: z.number().int().min(0).optional().describe("Overrides the group (step within the section) in the link"),
+      decklist: z.string().optional().describe("Optional: the 60-card decklist of `player`. With it the result also has `prizeReading`: every unseen card with its count and its chance of being a Prize card, so you do not work that out yourself"),
+      player: z.string().optional().describe("Whose decklist `decklist` is: `red` (default, the recorder), `blue`, or a player name"),
       lang: langSchema,
     },
   },
-  async ({ link, section, group, lang }) => {
+  async ({ link, section, group, decklist, player, lang }) => {
     try {
       const { linker, at, request } = await replayRequest(link, section, group);
       const result = await bridge.ask("snapshot", { ...request, ...at });
@@ -175,6 +281,16 @@ server.registerTool(
         }
       } catch {
         // an extra; the position stands without it
+      }
+      // The Prize cards among the unseen cards, when a decklist is given; never fatal.
+      if (decklist) {
+        try {
+          const state = await bridge.ask("oddsState", { ...request, section: result.position.section, group: result.position.group, ...given({ decklist, player }) });
+          const reading = prizeReading(state);
+          if (reading) result.prizeReading = { player: state.player, ...reading, warnings: state.warnings };
+        } catch {
+          // an extra
+        }
       }
       return text(result);
     } catch (e) {
@@ -263,8 +379,42 @@ const factFields = {
   ...factShape,
   facts: z.object(factShape).optional().describe("The same facts as one object, e.g. the `facts` that odds_state returns, with your own additions. Fields given directly are added to it"),
 };
+// A fact written with `A|B` used to be taken for one card named "AB": it applied to nothing, silently. `A|B` has a clear meaning
+// only for the "no copy of ..." facts, so those are split into one entry per card; for the others it is refused.
+const splitNames = (name) => String(name).split("|").map((t) => t.trim()).filter(Boolean);
+const SPLIT_FACTS = ["not_in_top", "not_in_bottom"];
+const SPLIT_NAME_LISTS = ["not_in_deck", "not_prized"];
+const CARD_FACTS = ["prized", "in_deck", "copies", "in_top", "in_bottom"];
+const normaliseFacts = (a) => {
+  const out = { ...a };
+  for (const key of SPLIT_FACTS) if (Array.isArray(out[key])) out[key] = out[key].flatMap((f) => splitNames(f.card).map((card) => ({ ...f, card })));
+  for (const key of SPLIT_NAME_LISTS) if (Array.isArray(out[key])) out[key] = out[key].flatMap(splitNames);
+  for (const key of CARD_FACTS) {
+    const bad = (out[key] || []).find((f) => String(f.card).includes("|"));
+    if (bad) throw new Error(`The fact ${key} has "${bad.card}": a fact about copies cannot name several cards with A|B (it would apply to no card). Write one entry per card. Only not_in_deck, not_prized, not_in_top and not_in_bottom accept A|B (no copy of any of them).`);
+  }
+  for (const key of ["known_top", "known_bottom"]) {
+    const bad = (out[key] || []).find((c) => String(c).includes("|"));
+    if (bad) throw new Error(`The fact ${key} has "${bad}": a known card is one card, not A|B.`);
+  }
+  return out;
+};
+
+// `facts` and the fields given next to it are ADDED together: lists are merged (an entry for the same card and depth in the fields
+// replaces the one in `facts`), other fields given directly win.
+const mergeFacts = (fromFacts, direct) => {
+  const merged = { ...fromFacts };
+  for (const [key, value] of Object.entries(direct)) {
+    const before = fromFacts[key];
+    if (!Array.isArray(value) || !Array.isArray(before)) merged[key] = value;
+    else if (value.every((v) => typeof v === "string")) merged[key] = [...new Set([...before, ...value])];
+    else merged[key] = [...before.filter((b) => !value.some((v) => v.card === b.card && v.depth === b.depth)), ...value];
+  }
+  return merged;
+};
+
 const factsRequest = (all) => {
-  const a = { ...(all.facts || {}), ...all };
+  const a = normaliseFacts(mergeFacts(all.facts || {}, all));
   return given({
     prizes: a.prizes,
     prized: a.prized,
@@ -285,9 +435,10 @@ server.registerTool(
   "odds_state",
   {
     description:
-      "Turn the position (and an optional decklist) into the input the odds tools need: the pool (deck size, unknown Prize cards, hidden hand), what is in the hand, in play and in the discard pile, the unseen copies of each decklist card, and `facts` in the shape draw_odds, draw_chain and check_plan.odds accept. " +
+      "ALWAYS give the decklist when you have it: it is optional, but only with it do you get `unseenCopies`, `knownInDeck` (copies seen earlier in the game and now back in the deck: not Prized, already in `facts.in_deck`) and `prizeReading` (the chance of each unseen card being Prized, and how many copies are certainly in the deck). " +
+      "Turn the position (and an optional decklist) into the input the odds tools need: the pool (deck size, unknown Prize cards, hidden hand), what is in the hand, in play (with attached cards), the Stadium and in the discard pile, the unseen copies of each decklist card, and `facts` in the shape draw_odds, draw_chain and check_plan.odds accept. " +
       "Call it first, then ADD what you know from the card effects and the log that the position cannot tell (a card put on top or bottom, \"a Pokémon is in the top 6\", known Prize cards, copies in the deck) to `facts` and pass the result as `facts` to the odds tool. " +
-      "`facts` holds only what the log really shows (the number of Prize cards, a card known to be on top of the deck); nothing is guessed. Works for the recorder (red) by default; for the opponent pass player `blue`.",
+      "`facts` holds only what the log really shows (the number of Prize cards, a card known to be on top of the deck); nothing is guessed. With a decklist the answer also has `prizeReading`: every unseen card with its count and its chance of being (at least one copy / all copies) a Prize card; no card is known Prized or not Prized unless a card effect proved it. Works for the recorder (red) by default; for the opponent pass player `blue`.",
     inputSchema: {
       link: z.string().describe("Viewer link, TrainingCourt link, or fixture path (the position)"),
       decklist: z.string().optional().describe("Optional: with it the unseen copies of each card are listed"),
@@ -301,6 +452,8 @@ server.registerTool(
       const { linker, at, request } = await replayRequest(link, section, group);
       const result = await bridge.ask("oddsState", { ...request, ...at, ...given({ decklist, player }) });
       if (linker) result.position.viewerLink = linker.to(result.position.section, result.position.group);
+      const reading = prizeReading(result);
+      if (reading) result.prizeReading = reading;
       return text(result);
     } catch (e) {
       return failed(e);
@@ -349,10 +502,10 @@ server.registerTool(
 
 const condition = z.object({
   card: z.string().optional().describe("A card name, or A|B for any of several (not needed for handSize)"),
-  atLeast: z.number().int().min(0).optional().describe("Default 1"),
+  atLeast: z.number().int().min(0).optional().describe("Default 1, or 0 when only atMost is given ({card, atMost: 0} means none of it)"),
   atMost: z.number().int().min(0).optional(),
   zone: z
-    .enum(["hand", "board", "moved", "total", "unused", "discard", "handSize", "top", "bottom", "stacked"])
+    .enum(["hand", "board", "moved", "total", "unused", "discard", "handSize", "top", "bottom", "stacked", "revealed"])
     .optional()
     .describe(
       "hand: in the hand now; board: in play (what the position already has: Pokémon, evolutions, attached cards, plus what the chain put there: use it for \"N Energy in play\"); moved: only what the chain put on the board; total: hand + moved (default for goals); unused: total minus copies used up; discard: in the discard pile; handSize: cards in the hand; " +
@@ -361,12 +514,24 @@ const condition = z.object({
   depth: z.number().int().min(1).max(60).optional().describe("For zone top / bottom: how many cards from that end"),
 });
 const place = z.enum(["revealed", "hand", "board", "discard", "deck", "top", "bottom", "prize"]);
-const action = z.object({
-  do: z.enum(["reveal", "prize", "move", "rest", "shuffle", "discardAny"]),
+const plainAction = z.object({
+  do: z.enum(["reveal", "prize", "move", "rest", "shuffle", "shuffle_hand", "discardAny"]),
   from: z.string().optional().describe("reveal: top (default) or bottom. move: the place the card comes from (revealed, hand, board, discard, deck = search the deck)"),
   to: place.optional().describe("move / rest: where it goes"),
   card: z.string().optional().describe("move: the card (A|B: first one present is taken)"),
   count: z.number().int().min(1).max(20).optional().describe("reveal / prize: how many cards; move: how many copies (default 1); discardAny: how many other cards"),
+});
+// `choose` is the LAST action of an event: after what was revealed or looked at so far, the player picks ONE of the options, whichever
+// gives the first goal the best chance (the pick can see the cards revealed). It is written out as plain events by `expandChoices`.
+const action = plainAction.extend({
+  do: z.enum(["reveal", "prize", "move", "rest", "shuffle", "shuffle_hand", "discardAny", "choose"]),
+  options: z
+    .array(z.object({ label: z.string().describe("Shown in the answer, e.g. `take Fire`"), when: z.array(condition).optional().describe("Extra conditions for this option (zone `revealed` = among the cards just looked at). A move from `revealed` adds its own"), actions: z.array(plainAction).describe("What this pick does, e.g. move the Energy from revealed to board, then rest to bottom") }))
+    .min(2)
+    .max(6)
+    .optional()
+    .describe("choose: the picks to choose between. Each one's actions run after the actions before `choose`; put the shared tail (e.g. `rest`) in each option"),
+  otherwise: z.array(plainAction).optional().describe("choose: what happens when no option is played (the revealed cards go back on top by default)"),
 });
 
 const eventSchema = z.object({
@@ -390,6 +555,8 @@ const eventSchema = z.object({
   optional: z.boolean().optional().describe("A CHOICE the player may make or skip (play Buddy-Buddy Poffin or not, use an optional Ability). The tool decides each time, from the state reached, whichever gives the FIRST goal the best chance, and reports the decision (decisions: situations, probability, bestToPlay, chanceIfPlayed, chanceIfSkipped). Events are in play order; an optional event skipped is simply not played."),
   repeat: z.number().int().min(1).max(10).optional().describe("Run the event up to this many times in a row (default 1)"),
   once: z.boolean().optional().describe("The event can happen at most once (events with the same label share the mark): one Supporter, one Ability use per Pokémon, a card that is played once. Without it an event can be repeated by listing it twice"),
+  supporter: z.boolean().optional().describe("The event plays a Supporter: only one Supporter event can happen per turn (any two events flagged supporter exclude each other). Use this instead of gating Supporters on one another with `when` conditions: it needs no extra card names"),
+  attach: z.boolean().optional().describe("The event is the turn's one manual Energy attachment from the hand (not an Ability or a card effect that attaches): only one event flagged attach can happen per turn"),
 });
 
 const chooseOrder = z
@@ -401,10 +568,79 @@ const chooseOrder = z
     "ACTIONS THE PLAYER MAY PLAY IN ANY ORDER, each at most once, choosing the next one from what has been revealed so far (Roar, Ultra Ball, Crispin, an attach...). The tool solves the best next action in every situation (backward induction on the first goal) and reports it in `decisions`, so you get a playbook: 'after Roar 1 shows 4 Energy do X, after 0 do Y'. Each needs a unique `label`; give conditions in `when` (Roar needs a Mega Rayquaza ex in play: when {card, zone:'board'}). Use it instead of trying orders one by one with `alternatives`; events in `events` run first, in order. At most 6 actions and 6 distinct card names in all"
   );
 
+// An event whose last action is `choose` becomes plain events the engine solves:
+//   the event itself (its actions, then `hold`: keep what is revealed for the pick),
+//   one optional event per option (needs the pick pending, starts with `release`), then one "(default)" event for no pick (the `otherwise` actions).
+// The optional events come in order and the best policy plays at most one: the first one it plays releases the pick.
+const DEFAULT_SUFFIX = " (default)";
+function expandChoices(e) {
+  const actions = e.actions || [];
+  const at = actions.findIndex((a) => a.do === "choose");
+  if (at === -1) return [e];
+  if (at !== actions.length - 1) throw new Error("`choose` must be the last action of its event: put what follows into each option.");
+  const last = actions[at];
+  if (!last.options || last.options.length < 2) throw new Error("`choose` needs `options` (at least two).");
+  const name = e.label || "event";
+  const pending = [{ zone: "pending", atLeast: 1 }];
+  return [
+    { ...e, actions: [...actions.slice(0, at), { do: "hold" }] },
+    ...last.options.map((o) => {
+      // An option that takes a named card from the cards looked at needs that card to be there.
+      const takes = o.actions.filter((a) => a.do === "move" && (a.from || "") === "revealed" && a.card).map((a) => ({ card: a.card, zone: "revealed" }));
+      return { label: `${name}: ${o.label}`, optional: true, when: [...pending, ...takes, ...(o.when || [])], actions: [{ do: "release" }, ...o.actions] };
+    }),
+    { label: `${name}${DEFAULT_SUFFIX}`, when: pending, actions: [{ do: "release" }, ...(last.otherwise || [])] },
+  ];
+}
+
+// A case adds to the call's facts: in_deck, prized, copies, in_top ... lists are MERGED with the base ones (a case entry replaces the base
+// entry for the same card and depth), so a case that says "Red Card is in the deck" keeps the base's "Stamp is in the deck". The
+// situation itself (deck_size, hand, in_play, discard), prizes and the exact-stack facts (known_top / known_bottom) are replaced.
+const REPLACED_BY_CASE = new Set(["deck_size", "hand", "in_play", "discard", "prizes", "known_top", "known_bottom"]);
+const applyCase = (base, override) => {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    const before = base[key];
+    if (REPLACED_BY_CASE.has(key) || !Array.isArray(value) || !Array.isArray(before)) {
+      merged[key] = value;
+    } else if (value.every((v) => typeof v === "string")) {
+      merged[key] = [...new Set([...before, ...value])];
+    } else {
+      const same = (a, b) => a.card === b.card && a.depth === b.depth;
+      merged[key] = [...before.filter((b) => !value.some((v) => same(v, b))), ...value];
+    }
+  }
+  return merged;
+};
+
+// What changes between the cases: the weighted chance (when cases carry a weight) and, against the first case, which opening
+// and which rules of play ("A over B") appear or disappear. This is the answer to "does the situation change the play?".
+const casesSummary = (rows) => {
+  const rules = (row) => new Set((row.choicePatterns || []).map((p) => `${p.best.join(" + ")} over ${p.over}`));
+  const base = rules(rows[0]);
+  const weighted = rows.every((r) => r.weight !== undefined) && rows.some((r) => r.weight > 0);
+  const total = weighted ? rows.reduce((sum, r) => sum + r.weight, 0) : 0;
+  return {
+    ...(weighted ? { weightedProbability: Math.round(rows.reduce((sum, r) => sum + r.weight * (r.probability || 0), 0) / total * 10000) / 10000 } : {}),
+    comparedWith: rows[0].label,
+    cases: rows.map((r, i) => {
+      const mine = rules(r);
+      return {
+        label: r.label,
+        probability: r.probability,
+        opening: r.opening,
+        ...(i === 0 ? {} : { openingChanged: r.opening !== rows[0].opening, newRules: [...mine].filter((x) => !base.has(x)), droppedRules: [...base].filter((x) => !mine.has(x)) }),
+      };
+    }),
+  };
+};
+
 const chainRequest = ({ decklist = "", events, alternatives, choose_order, goals, include_hand, player, ...facts }) => {
-  const fix = (list) => list.map(({ any_discards, ...e }) => given({ ...e, anyDiscards: any_discards }));
+  const fix = (list) => list.flatMap(expandChoices).map(({ any_discards, ...e }) => given({ ...e, anyDiscards: any_discards }));
   // Any order: the set, optional and once each, repeated as many times as there are actions: every order is one way through.
-  const passes = choose_order ? Array.from({ length: choose_order.length }, () => choose_order.map((e) => ({ ...e, optional: true, once: true }))).flat() : [];
+  // An action with a `choose` is played as a whole: only its first event is the optional, once one.
+  const asPass = (e) => expandChoices(e).map((x, i) => (i === 0 ? { ...x, optional: true, once: true } : x));
+  const passes = choose_order ? Array.from({ length: choose_order.length }, () => choose_order.flatMap(asPass)).flat() : [];
   const withPasses = (list) => (choose_order ? [...(list || []), ...passes] : list);
   return {
     decklist,
@@ -417,16 +653,27 @@ const chainRequest = ({ decklist = "", events, alternatives, choose_order, goals
 
 // For `choose_order`: the actions the best policy really plays, per situation (what is in hand / on the board / in the discard),
 // in the order they come up, with how likely the situation is and the chance of success after playing the action.
-function playbookOf(result) {
+function playbookOf(result, options = {}) {
   if (!Array.isArray(result.decisions)) return result;
   const rows = [];
   for (const d of result.decisions) {
     for (const x of d.situations) {
-      if (x.bestToPlay && x.probability > 0) rows.push({ action: d.label, situation: x.situation, probability: x.probability, successIfPlayed: x.chanceIfPlayed, order: d.event });
+      if (x.bestToPlay && x.probability > 0) rows.push({ action: d.label, situation: x.situation, probability: x.probability, successIfPlayed: x.chanceIfPlayed, ...(x.chanceIfPlayed === 0 ? { hopeless: true } : {}), order: d.event });
     }
   }
   rows.sort((a, b) => a.order - b.order || b.probability - a.probability);
-  result.playbook = rows.map(({ order, ...r }) => r);
+  const allRows = rows.map(({ order, ...r }) => r);
+  // Per action: in how many situations the best policy plays it and how likely it is played at all (situations never overlap).
+  const byAction = new Map();
+  for (const r of allRows) {
+    const a = byAction.get(r.action) || { action: r.action, situations: 0, probabilityPlayed: 0, hopelessSituations: 0 };
+    a.situations += 1;
+    a.probabilityPlayed = Math.min(1, a.probabilityPlayed + r.probability);
+    if (r.hopeless) a.hopelessSituations += 1;
+    byAction.set(r.action, a);
+  }
+  result.playbookSummary = [...byAction.values()].map((a) => ({ ...a, probabilityPlayed: Math.round(a.probabilityPlayed * 1e4) / 1e4 }));
+  result.playbook = allRows;
   // Situations where several different actions could be played next: the best one, the runner-up and the gap in success chance.
   // Every situation counts, however unlikely: the engine lists every playable action (`options`) per situation.
   const groups = new Map();
@@ -464,17 +711,31 @@ function playbookOf(result) {
     patterns.set(key, g);
   }
   result.choicePatterns = [...patterns.values()];
-  result.playbookNote = "Rows are in play order. Each is an action the best policy plays when the situation is as described (what the player knows); an action that is not listed for a situation is not played there. The first row is the opening action; later rows show how the next action depends on what was revealed.";
+  // Long answers are unreadable: by default only the most likely rows (kept in play order) and the biggest-impact choice points.
+  // `detail: true` returns everything.
+  const maxRows = options.detail ? Infinity : options.maxRows ?? 20;
+  if (allRows.length > maxRows) {
+    const keep = new Set([...allRows.keys()].sort((i, j) => allRows[j].probability - allRows[i].probability).slice(0, maxRows));
+    result.playbook = allRows.filter((_, i) => keep.has(i));
+    result.playbookRows = { shown: result.playbook.length, total: allRows.length, note: "Only the most likely rows are shown (still in play order); playbookSummary covers every action; pass detail: true for all rows, or max_rows for more." };
+  }
+  if (points.length > maxRows) {
+    result.choicePoints = [...points].sort((a, b) => b.probability * b.gapPp - a.probability * a.gapPp).slice(0, maxRows);
+    result.choicePointsShown = { shown: result.choicePoints.length, total: points.length, note: "The choice points with the biggest probability × gap; choicePatterns covers all of them. detail: true for all." };
+  }
+  // The passes the server expanded the actions into are not events the player has: drop them from the answer.
+  delete result.events;
+  result.playbookNote = "A row with `hopeless: true` is a situation where no action reaches the goal (success 0 whatever is played): it is not an error, the goal is out of reach from there. `situation` names what is in hand, on the board and discarded, and which actions were already played. Rows are in play order. Each is an action the best policy plays when the situation is as described (what the player knows); an action that is not listed for a situation is not played there. The first row is the opening action; later rows show how the next action depends on what was revealed.";
   delete result.decisions;
   return result;
 }
 
 // An event that can never happen makes every later figure meaningless: say so (usually its `when` names the wrong zone or count, or a card has no copies).
-function finishChain(result, given_) {
+function finishChain(result, given_, options = {}) {
   const optionalLabels = new Set();
   const lists = [given_.events, ...(given_.alternatives || []).map((a) => a.events), given_.choose_order];
   for (const list of lists) for (const e of list || []) if (e.optional || list === given_.choose_order) optionalLabels.add(e.label);
-  if (given_.choose_order) playbookOf(result);
+  if (given_.choose_order) playbookOf(result, options);
   else if (Array.isArray(result.decisions)) for (const d of result.decisions) d.situations = d.situations.slice(0, 12);
   return flagImpossibleEvents(result, optionalLabels);
 }
@@ -482,7 +743,7 @@ function finishChain(result, given_) {
 function flagImpossibleEvents(node, optionalLabels = new Set()) {
   if (!node || typeof node !== "object") return node;
   if (Array.isArray(node.events)) {
-    const never = node.events.filter((e) => e && e.probabilityItHappens === 0 && !optionalLabels.has(e.label)).map((e) => e.label || `event ${e.n}`);
+    const never = node.events.filter((e) => e && e.probabilityItHappens === 0 && !optionalLabels.has(e.label) && !String(e.label).endsWith(DEFAULT_SUFFIX)).map((e) => e.label || `event ${e.n}`);
     if (never.length) {
       node.warnings = [...(node.warnings || []), `Event(s) with probability 0: ${never.join(", ")}. Later figures are computed without them. Check their \`when\`: it is tested at that moment and the zone defaults to hand, so a card an earlier event moved to the board (a Pokémon benched, an Energy attached) is no longer in hand: use zone board (or total), and count the Pokémon already in play too and that every card they need has copies (\`copies\`, \`in_deck\`, a decklist). Fix the input and run it again; do not abandon the tool.`];
     }
@@ -496,20 +757,26 @@ server.registerTool(
   {
     description:
       "USE THIS for any Pokémon TCG question like \"which route should I take\", \"which gives me more chance of success\", \"what are my chances of hitting X this turn\", \"should I use A before B\", \"does it help to shuffle first\": exact odds and the best choices for a CHAIN of events where each one changes the state the next one sees. No replay link needed (without one, describe the situation with deck_size, hand, in_play, discard and facts); put each route in `alternatives`. Do not estimate such odds by hand, and if a figure comes back 0 or odd, read `warnings`, fix the input (usually a card with no `copies` / `in_deck`, or a `when` in the wrong zone) and run it again instead of simulating yourself.  \"how likely is it that this turn plays out as planned\" when cards are drawn, searched, put back, discarded or attached along the way. " +
+      "BUDGET (read before building the first call). Measured costs: up to 4 actions about 1 s, 5 actions a few seconds, 6 actions with a Roar-style `choose` about 20 s; a `choose_order` of 5 or more actions that contains a hand reset (shuffle_hand) can go over the limit (5 million states or 3 million transitions: the run then stops after about a minute with \"Too many states\", some such shapes fit in seconds, others do not); fixed `events` or `alternatives` with several hand resets are cheap (measured: 4 resets, 312k states, 25 s). WHEN A `choose_order` WOULD NEED 5 OR MORE ACTIONS AND ONE IS A HAND RESET (Judge, Lillie's, Stamp), do not write it as a `choose_order`: write the same decision as fixed `alternatives`, one per order or timing you want to compare, with the resets and the other plays as `optional: true` events in each (the tool still decides each optional event from what it has seen, and the Supporters are flagged `supporter` so only one is played). That shape is cheap even with several resets (a whole-turn model with Crispin, Judge, Lillie's and a Stamp dig ran in about 25 s), while the `choose_order` form of the same turn often fails after a minute. A run that fails with \"Too many states\" after about a minute is that shape: do not retry it, rewrite it this way. So your FIRST call has at most 4 actions and, if it uses `choose_order`, at most one hand reset: answer a big question in parts (the core of the turn first, then one call per Supporter or per extra route, then `cases` for the unknowns) and combine the parts in your answer. Do not start with the whole turn in one chain hoping it fits: a failed run wastes a minute and gives nothing. " +
       "draw_odds answers for a fixed number of draws from the current pool; here the deck is a stack and every effect moves cards between places, so the odds of what follows change. " +
       "YOU translate each card's text into plain state changes (read it with describe_position / lookup_card first; never guess what a card does). The state is: the deck (unseen cards in random order, plus any blocks the chain put on its top or bottom), the hand, the board (in play), the discard pile, and the cards just looked at (revealed). " +
       "Each event is a list of `actions`, in order: " +
       "reveal (look at the top or bottom N cards of the deck: random, like a draw, or known where an earlier action put them); " +
       "move (one card, named by `card`, from a place to another: revealed, hand, board, discard, deck; from the deck is a SEARCH, found unless every copy left is a Prize card; to may also be top or bottom of the deck, or deck = shuffled in); " +
       "prize (turn over N Prize cards, the ones put there by `to: 'prize'` too, random among the unseen cards that are not known to be in the deck; then rest/move puts them in the hand: \"take 1 Prize card\" = [{do:'prize',count:1},{do:'rest',to:'hand'}]); " +
-      "rest (everything still revealed goes to a place: hand, board, discard, top, bottom, deck); shuffle (forgets everything put on the top or bottom: cards are anywhere in the deck again); discardAny (N other cards leave the hand, assumed not to matter). " +
+      "rest (everything still revealed goes to a place: hand, board, discard, top, bottom, deck); shuffle (forgets everything put on the top or bottom: cards are anywhere in the deck again); shuffle_hand (the whole hand goes into the deck and the deck is shuffled: Judge, Lillie's Determination, Unfair Stamp); discardAny (N other cards leave the hand, assumed not to matter). " +
       "Revealed cards you do not place go back on top. `when` conditions (copies of a card in a zone, atLeast / atMost, or hand size) decide whether the event happens at all (checked at that moment, zone defaults to hand: after an earlier event benched a Pokémon or attached an Energy, test zone 'board', e.g. {card:'Mega Rayquaza ex', zone:'board', atLeast:2} meaning the second copy is in play); `consumes` uses up one copy of a card (a once-per-copy Ability); `repeat` runs the event up to N times. " +
       "Cards put on the bottom or top are remembered, so later draws reach them in order (they matter once the unknown middle of the deck is used up), until a shuffle. " +
+      "TRANSLATING CARDS: read the card with lookup_card, then reduce it to the few things this tool tracks (deck order, hand, discard, board, revealed, Prizes). Almost every card is one of these, so do not call an effect \"not representable\" before trying; a card that changes none of the cards the goal reads (Boss's Orders, Switch, retreat, damage, an effect on the opponent's board) is simply left out of the chain. Recipes: DRAW N (Run Errand, Flip the Script, Lillie's after the shuffle): {draw:N}, once per Ability copy ({once:true} or consumes). SEARCH (Ultra Ball, Cyrano, Talon Hunt, Last-Ditch Catch, Adventure Lantern, Crispin): {search:[{card}]} or moves from 'deck'; ends with {do:'shuffle'}; Ultra Ball also {discards:[{card:'Ultra Ball'}], any_discards:2}; Adventure Lantern = {discards:[{card:'Adventure Lantern'}], actions:[move Basic Fire Energy deck\u2192hand, move Basic Lightning Energy deck\u2192hand, shuffle]}. ATTACH FROM HAND (the manual attachment, Golden Flame, Teal Dance): {moves:[{card}]} (hand\u2192board), {attach:true} on the manual one (one per turn); Golden Flame and Teal Dance are Abilities, not the manual attachment. CRISPIN takes TWO Basic Energy of different types out of the deck: one to hand and one attached, so write two moves from 'deck' (one to 'hand', one to 'board') and then {do:'shuffle'}; a single move leaves one Energy too many in the deck and understates how much Crispin thins it. ATTACH FROM DECK / TOP (Ruler's Roar): move \u2026 from 'deck' or 'revealed' to 'board'. LOOK AT THE TOP N (Roar, Fezandipiti-style looks): {do:'reveal',count:N}, then moves from 'revealed', then {do:'rest',to:'bottom'|'top'|'deck'} as the text says. DISCARD COST (Blowtorch's Energy, Ultra Ball's 2 cards): {discards:[{card}]} or any_discards. PLAY A POK\u00c9MON (bench Rayquaza to enable Roar): move the card hand\u2192board, and gate Roar on {card, zone:'board'}. ENERGY SWITCH / MOVING ENERGY BETWEEN POK\u00c9MON: the board is one pile, so a move changes nothing in the count; if the question is how many Energy sit on ONE Pok\u00e9mon, track that yourself with a marker (a card that stands for \"a Fire is now on the attacker\"): the Switch event is `when` [the Fire is on the other Pok\u00e9mon (marker), the Switch is in hand], discards the Switch, and moves the marker. HAND RESETS (Judge, Lillie's Determination, Unfair Stamp: shuffle the hand into the deck): {do:'shuffle_hand'} puts the whole hand back into the deck at random places and shuffles it (known top/bottom stacks dissolve too), then draw with {do:'reveal',count:N},{do:'rest',to:'hand'}; put the card played in `discards` (it runs first, so it is not shuffled in). Cards held before the reset are drawn again only by chance, so use it as a real choice: do everything that needs the hand first, or play it when the hand is worthless. OPPONENT-ONLY EFFECTS (Special Red Card, the opponent's draw): a marker move if the goal needs \"was played\", nothing otherwise. COIN FLIPS and damage: outside the chain; compute separately and multiply. Fixed limits to remember: at most 6 names and 6 actions; a card that is certain and not tested later does not need to be in the chain at all. " +
+      "KEEP A CHAIN SMALL: its cost grows multiplicatively with every action, choice and tracked name (5 actions: seconds; 6 actions with two choices: 20 s; one more: out of memory), and over 5 million states it stops with \"Too many states\". So do not model the whole turn in one call. (1) Split by question: one call for the order (plain `events` or `alternatives`), one for the playbook of the part that depends on what was revealed, one `cases` call for the unknowns (Prize configurations, deck size): each stays small and answers one thing. (2) Fold in what is certain: an attachment that always happens goes into in_play / hand, an Ultra Ball already played goes into the starting facts, a Roar already seen becomes `not_in_bottom` / `in_top` facts instead of events. (3) Keep only choices that can matter: where two options are equal for the goal use one fixed `move` with `A|B` (first present is taken) instead of `choose`; a `choose` with two real options is worth it, a third is rarely. (4) Merge actions that are always used together (two draw Abilities: one `draw`, unless something must happen between them), and drop an action whose card cannot change the goal. (5) Compare variants coarsely first (4 actions, `detail` off), read in the playbook which actions are never played, remove those, and only then add the detail you still need. (6) Read the answer's `states`: a few hundred thousand is fine; if a run reports \"Too many states\", do not retry the same request or raise limits: split it as above. (7) Supporters share ONE slot per turn (Crispin, Judge, Lillie's Determination, Cyrano, Boss's Orders...): they are alternatives, so run one call per Supporter on the shared core of the turn (the draws, the attachments, the Items), keep one hand reset per `choose_order` chain: flagging them supporter keeps the rules right, but each reset adds its own states (a shuffled-back deck and a draw of 4 to 6). Several resets in fixed `events` / `alternatives` (Judge, Lillie's, a Stamp dig as optional events) are fine and are how you compare when to play which. (8) The tool optimises the FIRST goal only and reports the other goals under that same policy: to weigh two aims (the Energy for an attack against a disruption card), run it once with each as the first goal and compare what each costs the other. (9) Weights for `cases` over Prize configurations: odds_state with the decklist gives them in its `prizeReading` (every unseen card with its chance of having at least one copy, or all copies, Prized, and `atLeastInDeck`); without a link, draw_odds gives them in its `prizes` field. Do not build chains for this, and say that is where the weights came from. " +
+      "MODELLING TRICKS. (1) A goal is ONE condition and goals are not combined: for \"X AND Y\" make an event, gated by `when` on what must already hold, that moves a marker card (the Item you play, say) to the board, and make the goal that marker (or a sum over A|B|C markers with atLeast 2, if the gates keep each part at most 1). (2) \"None of this card\" is {card, zone, atMost: 0} (atLeast then defaults to 0). (3) At most 6 actions and 6 distinct card names in all, counting names in facts and `when`: put what is certain into in_play (an Energy you will surely attach), merge names that only matter as a count (cards that are always written together as `A|B` in every condition, goal, move and consumes are merged into one name automatically, so write Special Red Card|Unfair Stamp, or two Energy types that only count, that way everywhere), or run one question per call. (4) One Supporter per turn: flag every Supporter event {supporter:true} (Crispin, Judge, Lillie's, Cyrano, Boss's Orders...) and the tool lets only one of them happen; likewise {attach:true} on the manual Energy attachment from the hand (Golden Flame, Teal Dance and card effects are NOT the manual attachment). No `when` gates, no extra names. (5) Whatever the chain cannot do (coin flips, damage, per-Pokémon Energy) is computed outside or tracked with a marker, and the answer says so. (6) `alternatives` compares FIXED orders: a line cannot react to what an earlier event revealed. When the right play depends on what a Roar or look showed (Crispin before or after the draws, depending on whether a disruption card went under the bottom), put the reveal first and mark the later action `optional` (or use `choose_order`) and read `decisions`: a rule found that way can beat both fixed orders. (7) Prize cards: run `cases` with `prized` / `prizes` per configuration (a card the log shows was shuffled back into the deck goes in `in_deck`) and report which configurations change the play, not only the chances. " +
+      "CHECK THE WARNINGS: when a link is given, start from odds_state WITH the player's decklist: it reads the board, the Stadium, the discard and the hand from the replay, and its `facts` already carry what the log proves (the Prize count, `in_deck` for copies seen earlier in the game that are now back in the deck, so not Prized): pass them on, and add only what the log cannot know (known top/bottom cards, what card effects did). Its `prizeReading` lists which cards can be Prized and with what chance: use it, do not work it out. Retyping the position is fine if it is complete: every card in play with its attached Energy and Tools, the Stadium, the whole discard pile, the hand. If the answer carries the warning \"The decklist minus the cards seen leaves N cards, but the game says ...\", something is missing or counted twice: fix the input and rerun, and do not report numbers from a run that carries it. " +
       "Short forms for the common cases: `draw`, `look` {count, take, rest}, `search`, `discards`, `moves`, `any_discards` (they run before `actions`: costs, look, search, draw). " +
       "Examples. Draw 2: {draw: 2}. Ultra Ball (play it, discard 2 other cards, search the deck for a Pokémon): {discards:[{card:'Ultra Ball'}], any_discards:2, search:[{card:'Mega Rayquaza ex'}]} (the cost conditions are added for you). " +
       "'Look at the top 4, put 1 Energy into play, put the other 3 on the bottom': actions [{do:'reveal',count:4},{do:'move',card:'Basic Fire Energy|Basic Lightning Energy',from:'revealed',to:'board'},{do:'rest',to:'bottom'}]. " +
       "`goals` say what you want at the end (card, atLeast, zone; default total = hand + moved). A goal can also ask where a card is in the deck: {card:'Mega Rayquaza ex', zone:'top', depth:5} is the chance it is among the top 5 cards, zone 'bottom' the bottom ones. " +
-      "Prize place: `to: 'prize'` (rest / move) puts cards into the Prize zone, so Redeemable Ticket (put your Prize cards on the bottom, then the top of the deck as new Prize cards) is [{do:'prize',count:6},{do:'rest',to:'bottom'},{do:'reveal',count:6},{do:'rest',to:'prize'}]. Only the deck keeps an order; hand and Prize order do not matter. KNOWN FACTS: build the state from the log and the card effects, do not let the tool guess, and say every fact you know (none is derived from another): `prized`, `in_deck`, `not_in_deck`, `not_prized`, `known_top` / `known_bottom` (exact cards, in order), `in_top` / `in_bottom` / `not_in_top` / `not_in_bottom` (X among the first / last N cards, any number with any depths: X in the top 3, Y in the top 5, Z in the bottom 6), `copies` (how many copies are unseen), `prizes` (how many Prize cards are still unknown). Known prized cards stay in the Prize zone, so a Redeemable Ticket moves them. The decklist is optional: without it the copies the facts mention are all that are assumed to exist. Effects that give Prize cards use the `prize` action. For GENERAL SEQUENCING RULES (\"is it ever better to X before Y?\") judge by the cases, not by their probability: a rare situation (the reveal that shows 4 Energy) is as important as a common one, so include and check every case, extremes included, and report each rule with its condition, the gap in percentage points and what ignoring it costs; use `cases` to vary the unknowns (deck size, type split) in one call. CHOOSING THE ORDER: when the question is in what order to play several actions and what to do next depending on what was revealed, do NOT compare fixed orders by hand: give the actions as `choose_order` (each with a unique label, `once` is implied, conditions in `when`) and read the `playbook`: per situation, the action the best policy plays next, how likely the situation is and the chance after it. Read each card's text for where unplaced revealed cards go (Ruler's Roar puts them on the BOTTOM of the deck, not back in a shuffled deck: that is what makes the reveal informative; a shuffle later in the line dissolves it). SHUFFLES ARE NEVER IMPLIED: when a card's text says to shuffle the deck (Ultra Ball, Crispin and every other search), add `{do:'shuffle'}` as the last action of that event, in that order; without it cards the chain put on the top or bottom stay there and later draws and Roars see the wrong deck. Read each card's text for this. ADAPTIVE CHOICES: mark an event `optional: true` when the player may choose to play it depending on what has been seen (e.g. 3 cards put on the bottom: shuffle with Buddy-Buddy Poffin or not). The tool then solves the best policy (backward induction on the first goal) and reports `decisions`. Example, 10 cards in deck, 2 Energy, need 2 Ruler's Roar hits: events [roar, {label:'Poffin', optional:true, actions:[{do:'shuffle'}]}, roar] with roar = reveal 4, move Energy revealed→board, rest→bottom; the answer shows shuffle is right only when the other Energy was among the 3 buried cards. To compare orders (`roar first` vs `poffin first`) pass `alternatives`. " +
+      "Prize place: `to: 'prize'` (rest / move) puts cards into the Prize zone, so Redeemable Ticket (put your Prize cards on the bottom, then the top of the deck as new Prize cards) is [{do:'prize',count:6},{do:'rest',to:'bottom'},{do:'reveal',count:6},{do:'rest',to:'prize'}]. Only the deck keeps an order; hand and Prize order do not matter. KNOWN FACTS: build the state from the log and the card effects, do not let the tool guess, and say every fact you know (none is derived from another): `prized`, `in_deck`, `not_in_deck`, `not_prized`, `known_top` / `known_bottom` (exact cards, in order), `in_top` / `in_bottom` / `not_in_top` / `not_in_bottom` (X among the first / last N cards, any number with any depths: X in the top 3, Y in the top 5, Z in the bottom 6), `copies` (how many copies are unseen), `prizes` (how many Prize cards are still unknown). Known prized cards stay in the Prize zone, so a Redeemable Ticket moves them. The decklist is optional: without it the copies the facts mention are all that are assumed to exist. Effects that give Prize cards use the `prize` action. For GENERAL SEQUENCING RULES (\"is it ever better to X before Y?\") judge by the cases, not by their probability: a rare situation (the reveal that shows 4 Energy) is as important as a common one, so include and check every case, extremes included, and report each rule with its condition, the gap in percentage points and what ignoring it costs; use `cases` to vary the unknowns (deck size, type split) in one call. CHOOSING THE ORDER: when the question is in what order to play several actions and what to do next depending on what was revealed, do NOT compare fixed orders by hand: give the actions as `choose_order` (each with a unique label, `once` is implied, conditions in `when`) and read the `playbook`: per situation, the action the best policy plays next, how likely the situation is and the chance after it. Read each card's text for where unplaced revealed cards go (Ruler's Roar puts them on the BOTTOM of the deck, not back in a shuffled deck: that is what makes the reveal informative; a shuffle later in the line dissolves it). SHUFFLES ARE NEVER IMPLIED: when a card's text says to shuffle the deck (Ultra Ball, Crispin and every other search), add `{do:'shuffle'}` as the last action of that event, in that order; without it cards the chain put on the top or bottom stay there and later draws and Roars see the wrong deck. Read each card's text for this. PICKING AFTER A REVEAL: when the text lets the player choose among the cards looked at (Ruler's Roar, Crispin: which Energy to take or attach), make `choose` the last action of the event with `options` [{label, actions}], e.g. [{label:'take Fire', actions:[move Fire revealed→board, rest→bottom]}, {label:'take Lightning', ...}]: the best pick is solved for every reveal and reported per situation. Do NOT give a fixed preference (`move card:'A|B'` takes the first one present) when the player really chooses. ADAPTIVE CHOICES: mark an event `optional: true` when the player may choose to play it depending on what has been seen (e.g. 3 cards put on the bottom: shuffle with Buddy-Buddy Poffin or not). The tool then solves the best policy (backward induction on the first goal) and reports `decisions`. Example, 10 cards in deck, 2 Energy, need 2 Ruler's Roar hits: events [roar, {label:'Poffin', optional:true, actions:[{do:'shuffle'}]}, roar] with roar = reveal 4, move Energy revealed→board, rest→bottom; the answer shows shuffle is right only when the other Energy was among the 3 buried cards. To compare orders (`roar first` vs `poffin first`) pass `alternatives`. " +
+      "WHICH POKÉMON HOLDS AN ENERGY is not tracked (the board is one pile of cards): do that bookkeeping yourself, as extra conditions the goal reads: count the Energy that must be on one Pokémon as separate `board` cards or marker cards moved by `when`-gated events, and say what you assumed. That is not a reason to leave this tool. If it errors or returns 0, read `warnings` and the error text (it lists the counted names), shrink the question (fewer names, `known_top` for what an earlier step revealed, `any_discards` for fodder, `cases` for sweeps) and run it again; never switch to a script of your own. A playbook row with `hopeless: true` is a branch where the goal cannot be reached, not an error. A long calculation returns {job, status:'running'} after about 20 seconds: call chain_job with the job id until it is done (never start the same question again; chain_job cancel:true stops one you no longer need). A choose_order answer shows the 20 most likely playbook rows and a `playbookSummary` per action; `max_rows` / `detail: true` give more (large). " +
       "The answer gives each event's probability of happening, each goal's probability and expected copies, and the same warnings as draw_odds. For '7 Energy in play' use zone board (it already counts what is attached). Card names must be in the decklist; the known hand counts by default.",
     inputSchema: {
       link: z.string().optional().describe(linkOrSituation),
@@ -518,17 +785,19 @@ server.registerTool(
       events: z.array(eventSchema).min(1).max(20).optional().describe("The line to evaluate (give this OR alternatives, or only choose_order)"),
       choose_order: chooseOrder,
       cases: z
-        .array(z.object({ label: z.string(), deck_size: z.number().int().min(0).max(60).optional(), hand: z.array(fetch).optional(), in_play: z.array(fetch).optional(), discard: z.array(fetch).optional(), ...factShape }))
-        .min(2)
+        .array(z.object({ label: z.string(), weight: z.number().min(0).optional().describe("How likely this situation is (any scale): the answer then also gives the weighted chance over all cases"), deck_size: z.number().int().min(0).max(60).optional(), hand: z.array(fetch).optional(), in_play: z.array(fetch).optional(), discard: z.array(fetch).optional(), ...factShape }))
+        .min(1)
         .max(24)
         .optional()
-        .describe("SWEEP: run the same question for several situations in one call, each case overriding some inputs (deck_size, hand, copies, prized, in_deck, ...). Use it for GENERAL SEQUENCING RULES (\"when is it better to Crispin before the second Roar, depending on deck size and the Energy split?\"): with `choose_order`, each case returns its success chance, the opening action and the `choicePoints` where the best next action beats the runner-up (gapPp, how likely the situation is). Read them to state a rule with its conditions, and run the default order as `events` in a case-free call to say what ignoring the rule costs"),
+        .describe("SWEEP: run the same question for one or several situations in one call (a single case is fine: it is the plain question with that situation applied, to compare with the call without cases), each case overriding the situation (deck_size, hand, in_play, discard, prizes) and ADDING to the facts (copies, prized, in_deck, in_top ... are merged with the call's own: a case that says Red Card is in the deck keeps the Stamp fact; a case entry for the same card replaces the call's). Give each case a `weight` to get the weighted chance over all of them; the answer's `summary` lists, for every case, whether the opening and the rules of play differ from the first case (`openingChanged`, `newRules`, `droppedRules`): that is how to say whether a situation (Prizes, deck size) changes the play, not only the chance. Use it for GENERAL SEQUENCING RULES (\"when is it better to Crispin before the second Roar, depending on deck size and the Energy split?\"): with `choose_order`, each case returns its success chance, the opening action and the `choicePoints` where the best next action beats the runner-up (gapPp, how likely the situation is). Read them to state a rule with its conditions, and run the default order as `events` in a case-free call to say what ignoring the rule costs"),
       alternatives: z
         .array(z.object({ label: z.string(), events: z.array(eventSchema).min(1).max(20) }))
         .min(2)
         .max(6)
         .optional()
         .describe("Several lines to compare (e.g. roar first vs poffin first). Each is evaluated exactly (optional events inside each are still decided optimally); the answer lists each and `best`"),
+      detail: z.boolean().optional().describe("choose_order: return every playbook row and choice point (can be hundreds of thousands of characters). Default: the most likely rows plus a summary per action"),
+      max_rows: z.number().int().min(1).max(500).optional().describe("choose_order: how many playbook rows and choice points to show (default 20)"),
       goals: z.array(condition).min(1).max(10).describe("What you want in the end; probability that the condition holds"),
       include_hand: z.boolean().optional().describe("Count the known cards in hand (default true)"),
       ...factFields,
@@ -539,44 +808,95 @@ server.registerTool(
   },
   async ({ cases, ...base }) => {
     try {
-      if (cases) {
+      const job = jobs.start("draw_chain", async (job) => {
+        const ask = (kind, request) => job.ask(pool, kind, request);
+        if (!cases) return chainOnce(base, ask);
         // Several situations at once: the same question with some inputs changed, condensed to what decides the order.
-        const rows = [];
-        for (const c of cases) {
-          const { label, ...override } = c;
-          const r = await chainOnce({ ...base, ...override });
-          const first = r.playbook?.[0];
-          rows.push({
-            label,
-            probability: r.goals?.[0]?.probability,
-            opening: first ? first.action : undefined,
-            choicePatterns: r.choicePatterns || [],
-            ...(r.warnings ? { warnings: r.warnings } : {}),
-          });
-        }
-        return text({ cases: rows, note: "Per case: the chance of the first goal under the best policy, the opening action, and choicePatterns: every kind of choice the policy makes (which action beats which), with how many situations, their total probability, the gap in percentage points (min to max) and examples. Rare situations are included on purpose: judge a rule by its cases, not by how likely they are." });
-      }
-      return text(await chainOnce(base));
+        const rows = await Promise.all(
+          cases.map(async (c) => {
+            const { label, weight, ...override } = c;
+            const r = await chainOnce(applyCase(base, override), ask);
+            const first = r.playbook?.[0];
+            return {
+              label,
+              ...(weight !== undefined ? { weight } : {}),
+              probability: r.goals?.[0]?.probability,
+              opening: first ? first.action : undefined,
+              choicePatterns: r.choicePatterns || [],
+              ...(r.warnings ? { warnings: r.warnings } : {}),
+            };
+          })
+        );
+        return { cases: rows, summary: casesSummary(rows), note: "Per case: the chance of the first goal under the best policy, the opening action, and choicePatterns: every kind of choice the policy makes (which action beats which), with how many situations, their total probability, the gap in percentage points (min to max) and examples. Rare situations are included on purpose: judge a rule by its cases, not by how likely they are." };
+      });
+      usage.annotate({ job: job.id });
+      await jobs.wait(job, CHAIN_WAIT_MS);
+      return jobAnswer(job);
     } catch (e) {
       return failed(e);
     }
   }
 );
 
-async function chainOnce({ link, decklist = "", events, alternatives, goals, include_hand, player, section, group, deck_size, hand, in_play, discard, choose_order: args_choose, ...facts }) {
+// The answer of a finished job, or what to do while it runs.
+function jobAnswer(job) {
+  if (job.status === "done") return text(job.result);
+  if (job.status === "running") {
+    return text({
+      ...jobs.summary(job),
+      message: "Still calculating (long chains take a while). Call chain_job with this job id to wait for the answer (wait_seconds, up to 30) and poll until its status is done; the answer is also written to a file when ready. Do not start the same question again.",
+    });
+  }
+  return failed(new Error(job.status === "cancelled" ? "The calculation was cancelled." : job.error));
+}
+
+server.registerTool(
+  "chain_job",
+  {
+    description:
+      "The answer of a draw_chain that was still calculating (draw_chain returned `job` and status `running`). Waits up to `wait_seconds` (default 20) and returns the finished answer, or the status again if it is still running: call it again. " +
+      "Use `cancel: true` to stop a calculation that is no longer needed (or that was started with too many actions: shrink the question and run draw_chain again). Jobs are kept while the server runs.",
+    inputSchema: {
+      job: z.string().describe("The job id draw_chain returned"),
+      wait_seconds: z.number().min(0).max(30).optional().describe("How long to wait for it to finish (default 20)"),
+      cancel: z.boolean().optional().describe("Stop the calculation"),
+    },
+  },
+  async ({ job: id, wait_seconds, cancel }) => {
+    try {
+      const job = jobs.get(id);
+      if (!job) {
+        const saved = jobs.finished(id);
+        if (saved) return text(saved);
+        throw new Error(`No job ${id}: the server was restarted (or the job is one of more than the last 50) while it was running, and its answer was not saved. Run draw_chain again.`);
+      }
+      if (cancel) {
+        jobs.cancel(job);
+        await jobs.wait(job, 2000);
+        return text(jobs.summary(job));
+      }
+      await jobs.wait(job, (wait_seconds ?? 20) * 1000);
+      return jobAnswer(job);
+    } catch (e) {
+      return failed(e);
+    }
+  }
+);
+
+async function chainOnce({ link, decklist = "", events, alternatives, goals, include_hand, player, section, group, deck_size, hand, in_play, discard, choose_order: args_choose, detail, max_rows, ...facts }, ask = (kind, request) => bridge.ask(kind, request)) {
   {
     {
       if (!events && !alternatives && !args_choose) throw new Error("Give `events`, `alternatives` or `choose_order`.");
       if (!link) {
         if (deck_size === undefined) throw new Error("Without a link, give deck_size (and hand, in_play, discard, facts) to describe the situation.");
-        const result = await bridge.ask("chainFree", { ...chainRequest({ decklist, events, alternatives, choose_order: args_choose, goals, include_hand, player, ...facts }), ...situationRequest({ deck_size, hand, in_play, discard }) });
-        return finishChain(result, { events, alternatives, choose_order: args_choose });
+        const result = await ask("chainFree", { ...chainRequest({ decklist, events, alternatives, choose_order: args_choose, goals, include_hand, player, ...facts }), ...situationRequest({ deck_size, hand, in_play, discard }) });
+        return finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
       }
       const { linker, at, request } = await replayRequest(link, section, group);
       const asked = { ...request, ...at, ...chainRequest({ decklist, events, alternatives, choose_order: args_choose, goals, include_hand, player, ...facts }) };
-      const result = await bridge.ask("chain", asked);
+      const result = await ask("chain", asked);
       if (linker) result.position.viewerLink = linker.to(result.position.section, result.position.group);
-      return finishChain(result, { events, alternatives, choose_order: args_choose });
+      return finishChain(result, { events, alternatives, choose_order: args_choose }, { detail, maxRows: max_rows });
     }
   }
 }
@@ -994,4 +1314,5 @@ server.registerTool(
   }
 );
 
-server.connect(new StdioServerTransport());
+if (require.main === module) server.connect(new StdioServerTransport());
+else module.exports = { chainRequest, bridge };

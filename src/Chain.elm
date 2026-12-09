@@ -1,4 +1,4 @@
-module Chain exposing (Action(..), Block, Condition, Decision, End(..), Event, Place(..), Region, Result_, Situation, Zone(..), run)
+module Chain exposing (Action(..), Block, Condition, Decision, End(..), Event, Place(..), Region, Result_, Situation, Zone(..), maxStates, maxTransitions, run)
 
 {-| Odds for a CHAIN of events, where what an earlier event does changes what happens next.
 
@@ -21,6 +21,8 @@ State changes (`Action`):
     a search: found unless every copy left is a Prize card (a copy in a known block is found for certain).
   - `Rest place`: everything still revealed goes to the place (on top, on the bottom, shuffled in, hand, board, discard).
   - `Shuffle`: the known blocks of the deck dissolve into it.
+  - `ShuffleHand`: the whole hand goes into the deck at random places (Judge, Lillie's Determination, Unfair Stamp) and the deck is
+    shuffled, so the known blocks dissolve too. Cards drawn afterwards can be any of them again; they are never Prize cards.
   - `Prize n`: n Prize cards (the ones the chain put there, or random unknown ones) are turned over (they become revealed, like a draw; `Rest` or `Move` then puts them somewhere). They are random cards
     of the unseen pool that are not known to be in the deck.
   - `DiscardAny n`: n other cards leave the hand (assumed to be ones the goal does not care about).
@@ -58,8 +60,13 @@ type Action
     | Move { names : List String, count : Int, from : Place, to : Place }
     | Rest Place
     | Shuffle
+    | ShuffleHand
     | Prize Int
     | DiscardAny Int
+    | -- Keep what is revealed for the next event instead of putting it back, and note that a pick is pending. The first half
+      -- of "look at the top cards, then CHOOSE one of these": the options are events that need `Pending` and start with `Release`.
+      Hold
+    | Release
 
 
 type Zone
@@ -73,12 +80,17 @@ type Zone
     | BottomOf
     | Stacked
     | HandSizeZ
+    | -- 1 while a `Hold` waits for its pick, else 0.
+      Pending
+    | -- Copies among the cards just looked at and not placed yet.
+      InRevealed
 
 
 {-| At least `atLeast` (and at most `atMost`) copies, among cards named by any of `names` (name keys), in a zone:
 the hand, the board (what the position already has plus what the chain put there), `MovedIn` (only what the chain put on the
 board), `Everywhere` (hand plus moved in), `NotUsed` (that minus copies used up), the discard pile, or, for goals only, among the top
-or bottom `depth` cards of the deck. `HandSizeZ` is the number of cards in the hand (names are ignored). -}
+or bottom `depth` cards of the deck. `HandSizeZ` is the number of cards in the hand (names are ignored).
+-}
 type alias Condition =
     { names : List String
     , atLeast : Int
@@ -98,10 +110,14 @@ type alias Event =
       optional : Bool
     , -- Happens at most once (events with the same label share the mark): "Roar once per Pokémon", or one of several orders.
       once : Bool
+    , -- Turn limits the event uses up: "supporter" (one Supporter per turn) and "attach" (one Energy attachment per turn). Events
+      -- that use the same one never both happen.
+      slots : List String
     }
 
 
-{-| Cards in a random order among themselves: tracked copies by name key, and `other` cards of no interest. -}
+{-| Cards in a random order among themselves: tracked copies by name key, and `other` cards of no interest.
+-}
 type alias Block =
     { counts : Dict String Int
     , other : Int
@@ -150,6 +166,8 @@ type alias Result_ =
     , goals : List Float
     , expected : List Float
     , states : Int
+    , totalStates : Int
+    , totalTransitions : Int
     , decisions : List Decision
     }
 
@@ -193,7 +211,15 @@ blockSize b =
 
 replaceAt : Int -> a -> List a -> List a
 replaceAt index value list =
-    List.indexedMap (\i x -> if i == index then value else x) list
+    List.indexedMap
+        (\i x ->
+            if i == index then
+                value
+
+            else
+                x
+        )
+        list
 
 
 nth : Int -> List a -> Maybe a
@@ -211,6 +237,11 @@ onceKey event =
     "#" ++ event.label
 
 
+pendingKey : String
+pendingKey =
+    "#@pending"
+
+
 onceMarks : Dict String Int -> String
 onceMarks used =
     used |> Dict.toList |> List.filter (\( k, _ ) -> String.startsWith "#" k) |> List.map (\( k, v ) -> k ++ String.fromInt v) |> String.join ","
@@ -226,14 +257,15 @@ stateKey tracked s =
             String.join ";" (List.map (blockKey tracked) bs)
     in
     String.join "|"
-        [ part s.hand, part s.board, part s.discard, part s.gone, part s.used, onceMarks s.used, String.fromInt s.goneTotal, String.fromInt s.handSize, blockKey tracked s.sure, String.fromInt s.prizesTaken, blockKey tracked s.prized, blocks s.top, blocks s.bottom ]
+        [ part s.revealed ++ "~" ++ String.fromInt s.revealedOther, part s.hand, part s.board, part s.discard, part s.gone, part s.used, onceMarks s.used, String.fromInt s.goneTotal, String.fromInt s.handSize, blockKey tracked s.sure, String.fromInt s.prizesTaken, blockKey tracked s.prized, blocks s.top, blocks s.bottom ]
 
 
 
 -- THE DECK
 
 
-{-| The unknown middle of the deck (with the Prize cards, which are not told apart from it). -}
+{-| The unknown middle of the deck (with the Prize cards, which are not told apart from it).
+-}
 middle : Env -> State -> Block
 middle env s =
     let
@@ -248,7 +280,8 @@ middle env s =
     }
 
 
-{-| Every way `n` cards can leave a block: what is taken, what is left, and the probability. -}
+{-| Every way `n` cards can leave a block: what is taken, what is left, and the probability.
+-}
 takeBlock : Env -> Block -> Int -> List ( Block, Block, Float )
 takeBlock env block n =
     let
@@ -318,7 +351,8 @@ blockAt env s slot =
             nth i s.bottom |> Maybe.withDefault { counts = Dict.empty, other = 0, hidden = 0, obls = [], forbids = [] }
 
 
-{-| The cards taken from a slot are now revealed; the block keeps what is left. -}
+{-| The cards taken from a slot are now revealed; the block keeps what is left.
+-}
 takeFrom : Slot -> Block -> Block -> State -> State
 takeFrom slot taken remainder s =
     let
@@ -336,19 +370,22 @@ takeFrom slot taken remainder s =
             { revealedNow | bottom = replaceAt i remainder s.bottom }
 
 
-{-| How many Prize cards there are still (the unknown ones). -}
+{-| How many Prize cards there are still (the unknown ones).
+-}
 prizesNow : Env -> State -> Int
 prizesNow env s =
     max 0 (env.prizes - s.prizesTaken)
 
 
-{-| Cards in known stretches of the deck that are still to be told. -}
+{-| Cards in known stretches of the deck that are still to be told.
+-}
 hiddenTotal : State -> Int
 hiddenTotal s =
     List.sum (List.map .hidden (s.top ++ s.bottom))
 
 
-{-| The cards of the deck middle that are not known: drawn from the unseen pool together with the Prize cards. -}
+{-| The cards of the deck middle that are not known: drawn from the unseen pool together with the Prize cards.
+-}
 deckOthers : Env -> State -> Int
 deckOthers env s =
     max 0 (env.pool - s.goneTotal - prizesNow env s - hiddenTotal s)
@@ -365,7 +402,8 @@ slotSize env s slot =
 
 
 {-| `m` cards leave a slot and are revealed. In the middle some of them may come from the cards known to be in the deck; the rest
-are a uniform part of the unseen pool (which the Prize cards share), so a card known to be in the deck is never a Prize card. -}
+are a uniform part of the unseen pool (which the Prize cards share), so a card known to be in the deck is never a Prize card.
+-}
 takeSlot : Env -> End -> Slot -> Int -> State -> List ( State, Float )
 takeSlot env end slot m s =
     case slot of
@@ -472,6 +510,7 @@ takeSlot env end slot m s =
                         )
 
 
+
 -- REGIONS: a stretch of the deck known only through facts like "X is among its first 3 cards"
 
 
@@ -495,7 +534,8 @@ type alias Taken =
 
 
 {-| The positions (1 = the near end) are cut into zones at every depth the facts and the draw mention, so each fact allows or
-forbids a whole zone. -}
+forbids a whole zone.
+-}
 regionZones : Block -> Int -> Int -> List Zone_
 regionZones block size cut =
     let
@@ -507,7 +547,15 @@ regionZones block size cut =
                 ++ List.concatMap (\( k, d ) -> [ clip (forbidDepth block k), clip d ]) block.obls
                 ++ List.map (\( _, d ) -> clip d) block.forbids
                 |> List.sort
-                |> List.foldl (\b acc -> if List.member b acc then acc else acc ++ [ b ]) []
+                |> List.foldl
+                    (\b acc ->
+                        if List.member b acc then
+                            acc
+
+                        else
+                            acc ++ [ b ]
+                    )
+                    []
     in
     List.map2 (\lo hi -> { low = lo, high = hi }) bounds (List.drop 1 bounds)
 
@@ -518,7 +566,8 @@ forbidDepth block k =
 
 
 {-| Every way to put the obligations into the zones they allow, with the number of placements (the cards of a zone are in a random
-order). Each way says which zone every obligation is in and how many obligations each zone holds. -}
+order). Each way says which zone every obligation is in and how many obligations each zone holds.
+-}
 placements : Block -> Int -> List Zone_ -> List ( List ( ( String, Int ), Int ), Dict Int Int, Float )
 placements block size zones =
     let
@@ -554,7 +603,8 @@ placements block size zones =
 
 
 {-| `m` cards leave a block known through facts: what was taken, what is left of the block, the state (the free cards come from
-the unseen pool) and the probability. -}
+the unseen pool) and the probability.
+-}
 takeRegion : Env -> Bool -> Block -> Int -> State -> List Taken
 takeRegion env near block m0 s =
     let
@@ -608,7 +658,15 @@ takeRegion env near block m0 s =
                                 List.sort x.taken == List.sort o.taken && x.free == o.free
                         in
                         if List.any same acc then
-                            List.map (\x -> if same x then { x | weight = x.weight + o.weight } else x) acc
+                            List.map
+                                (\x ->
+                                    if same x then
+                                        { x | weight = x.weight + o.weight }
+
+                                    else
+                                        x
+                                )
+                                acc
 
                         else
                             acc ++ [ o ]
@@ -710,7 +768,8 @@ nonEmpty =
     List.filter (\b -> blockSize b > 0)
 
 
-{-| Look at `n` cards from one end of the deck. Where the end has known blocks, those come first. -}
+{-| Look at `n` cards from one end of the deck. Where the end has known blocks, those come first.
+-}
 reveal : Env -> End -> Int -> State -> List ( State, Float )
 reveal env end n start =
     let
@@ -748,7 +807,8 @@ reveal env end n start =
 -- PLACES
 
 
-{-| A block of cards arrives in a place. -}
+{-| A block of cards arrives in a place.
+-}
 place : Place -> Block -> State -> State
 place to b s =
     case to of
@@ -785,7 +845,8 @@ place to b s =
             { s | prized = mergeBlock b s.prized }
 
 
-{-| One copy of a card leaves a place that holds it, if it does. -}
+{-| One copy of a card leaves a place that holds it, if it does.
+-}
 takeToken : Place -> String -> State -> Maybe State
 takeToken from k s =
     let
@@ -835,7 +896,9 @@ single k =
 
 A card taken out of a stretch known through facts (`obls`) leaves the depths of the other facts as they were. That is exact only if the
 deck is shuffled afterwards, which drops those facts. Every search effect seen so far shuffles, but that is an assumption: a search
-without a shuffle would make the remaining depths slightly off. -}
+without a shuffle would make the remaining depths slightly off.
+
+-}
 search : Env -> List String -> Place -> ( State, Float ) -> List ( State, Float )
 search env names to ( s, p ) =
     let
@@ -895,7 +958,8 @@ search env names to ( s, p ) =
                     searchMiddle env names to ( s, p )
 
 
-{-| A card from the unknown part of the deck: found unless every copy left is a Prize card. -}
+{-| A card from the unknown part of the deck: found unless every copy left is a Prize card.
+-}
 searchMiddle : Env -> List String -> Place -> ( State, Float ) -> List ( State, Float )
 searchMiddle env names to ( s, p ) =
     let
@@ -932,7 +996,8 @@ searchMiddle env names to ( s, p ) =
                 |> List.filter (\( _, q ) -> q > 0)
 
 
-{-| Move one card from a place to another; if no card is there, nothing happens. -}
+{-| Move one card from a place to another; if no card is there, nothing happens.
+-}
 moveOne : Env -> List String -> Place -> Place -> ( State, Float ) -> List ( State, Float )
 moveOne env names from to ( s, p ) =
     case from of
@@ -973,6 +1038,28 @@ runAction env action branches =
                                 s.top ++ s.bottom
                         in
                         ( { s | top = [], bottom = [], sure = List.foldl mergeBlock s.sure blocks }, p )
+                    )
+
+        ShuffleHand ->
+            branches
+                |> List.map
+                    (\( s, p ) ->
+                        let
+                            others =
+                                max 0 (s.handSize - List.sum (Dict.values s.hand))
+
+                            returned =
+                                { counts = s.hand, other = others, hidden = 0, obls = [], forbids = [] }
+                        in
+                        ( { s
+                            | hand = Dict.empty
+                            , handSize = 0
+                            , top = []
+                            , bottom = []
+                            , sure = List.foldl mergeBlock (mergeBlock returned s.sure) (s.top ++ s.bottom)
+                          }
+                        , p
+                        )
                     )
 
         Prize n ->
@@ -1031,6 +1118,12 @@ runAction env action branches =
         DiscardAny n ->
             branches |> List.map (\( s, p ) -> ( { s | handSize = max 0 (s.handSize - n) }, p ))
 
+        Hold ->
+            branches |> List.map (\( s, p ) -> ( { s | used = Dict.insert pendingKey 1 s.used }, p ))
+
+        Release ->
+            branches |> List.map (\( s, p ) -> ( { s | used = Dict.remove pendingKey s.used }, p ))
+
 
 
 -- CONDITIONS
@@ -1057,6 +1150,12 @@ zoneCount env zone k s =
         InDiscard ->
             get k s.discard
 
+        Pending ->
+            get pendingKey s.used
+
+        InRevealed ->
+            get k s.revealed
+
         Stacked ->
             List.sum (List.map (\b -> get k b.counts) (s.top ++ s.bottom))
 
@@ -1080,6 +1179,9 @@ amount env c s =
         HandSizeZ ->
             s.handSize
 
+        Pending ->
+            get pendingKey s.used
+
         _ ->
             c.names |> List.map (\k -> zoneCount env c.zone k s) |> List.sum
 
@@ -1090,7 +1192,8 @@ holds env s c =
 
 
 {-| How likely a goal holds in a state, and how many copies are expected: 0 or 1 for the zones the state knows, a chance for
-the top or bottom of the deck, where the cards are random. -}
+the top or bottom of the deck, where the cards are random.
+-}
 goalIn : Env -> Condition -> State -> ( Float, Float )
 goalIn env c s =
     if isDeckZone c.zone then
@@ -1151,7 +1254,8 @@ type alias Situation =
     }
 
 
-{-| For an `optional` event: the situations it came up in, and whether playing it is better. -}
+{-| For an `optional` event: the situations it came up in, and whether playing it is better.
+-}
 type alias Decision =
     { event : Int
     , label : String
@@ -1176,17 +1280,26 @@ canFire env event s =
     List.all (holds env s) event.when
         && (List.isEmpty event.consumes || pickUnused env event.consumes s /= Nothing)
         && (not event.once || get (onceKey event) s.used == 0)
+        && List.all (\slot -> get (slotKey slot) s.used == 0) event.slots
+
+
+slotKey : String -> String
+slotKey slot =
+    "#slot:" ++ slot
 
 
 spend : Env -> Event -> State -> State
 spend env event s =
     let
         marked =
-            if event.once then
-                { s | used = bump (onceKey event) 1 s.used }
+            List.foldl (\slot acc -> { acc | used = bump (slotKey slot) 1 acc.used })
+                (if event.once then
+                    { s | used = bump (onceKey event) 1 s.used }
 
-            else
-                s
+                 else
+                    s
+                )
+                event.slots
     in
     case pickUnused env event.consumes marked of
         Just k ->
@@ -1196,13 +1309,14 @@ spend env event s =
             marked
 
 
-{-| Cards looked at and not placed go back on top. -}
+{-| Cards looked at and not placed go back on top.
+-}
 finish : List ( State, Float ) -> List ( State, Float )
 finish branches =
     branches
         |> List.map
             (\( s, p ) ->
-                if Dict.isEmpty s.revealed && s.revealedOther == 0 then
+                if (Dict.isEmpty s.revealed && s.revealedOther == 0) || get pendingKey s.used > 0 then
                     ( s, p )
 
                 else
@@ -1230,7 +1344,8 @@ mergeStates env pairs =
         |> Dict.values
 
 
-{-| What playing the event does to a state: where it can end up, with what probability. -}
+{-| What playing the event does to a state: where it can end up, with what probability.
+-}
 fireOutcomes : Env -> Event -> State -> List ( State, Float )
 fireOutcomes env event s =
     [ ( spend env event s, 1 ) ]
@@ -1239,7 +1354,8 @@ fireOutcomes env event s =
         |> mergeStates env
 
 
-{-| What a player in this state can see, as a sentence. -}
+{-| What a player in this state can see, as a sentence.
+-}
 describe : Env -> State -> String
 describe env s =
     let
@@ -1276,22 +1392,79 @@ describe env s =
             else
                 Just (name ++ " " ++ text)
     in
-    [ part "in hand:" (counts s.hand)
+    [ part "just looked at:"
+        (counts s.revealed
+            ++ (if s.revealedOther > 0 then
+                    ", " ++ String.fromInt s.revealedOther ++ " other"
+
+                else
+                    ""
+               )
+            |> (\t ->
+                    if String.startsWith ", " t then
+                        String.dropLeft 2 t
+
+                    else
+                        t
+               )
+        )
+    , part "in hand:" (counts s.hand)
     , part "put on the board:" (counts (Dict.filter (\_ c -> c > 0) moved))
     , part "in discard:" (counts s.discard)
+    , part "already played:" (s.used |> Dict.toList |> List.filter (\( k, v ) -> String.startsWith "#" k && not (String.startsWith "#@" k) && v > 0) |> List.map (\( k, _ ) -> String.dropLeft 1 k) |> String.join ", ")
     , part "known on top:" (String.join " " (List.map block s.top))
     , part "known on the bottom:" (String.join " " (List.map block s.bottom))
     ]
         |> List.filterMap identity
         |> String.join "; "
-        |> (\text -> if text == "" then "nothing special known" else text)
+        |> (\text ->
+                if text == "" then
+                    "nothing special known"
+
+                else
+                    text
+           )
 
 
 {-| Facts about one end of the deck, as (name, depth) pairs counted from that end: `has`: a copy of the card is among the first
 `depth` cards (one entry per copy); `forbid`: none of the first `depth` cards is that card. Any number of them, with any depths.
-The other cards of the stretch are random cards of the unseen pool. -}
+The other cards of the stretch are random cards of the unseen pool.
+-}
 type alias Region =
     { has : List ( String, Int ), forbid : List ( String, Int ) }
+
+
+{-| The most states (summed over all layers) a chain may build before it gives up: past this the answer would take minutes and
+gigabytes, so it stops early with a message instead of running out of memory.
+-}
+maxStates : Int
+maxStates =
+    5000000
+
+
+{-| The most transitions (one per way an event can turn out, summed over all layers): memory grows with these as much as with the
+states, and one wide reveal (a hand reset and 4 new cards) makes many per state. Stopped inside the layer, before it is built.
+-}
+maxTransitions : Int
+maxTransitions =
+    3000000
+
+
+overflowMessage : Event -> Int -> Int -> Int -> String
+overflowMessage event states transitions layerNumber =
+    "Too many states: at event "
+        ++ String.fromInt layerNumber
+        ++ " (\""
+        ++ event.label
+        ++ "\") the chain already holds "
+        ++ String.fromInt states
+        ++ " states (limit "
+        ++ String.fromInt maxStates
+        ++ ") and "
+        ++ String.fromInt transitions
+        ++ " transitions (limit "
+        ++ String.fromInt maxTransitions
+        ++ "). Do not retry the same request. Split it: one call per question (the order; the playbook after a reveal; `cases` for the unknowns such as Prize configurations), put what is certain into in_play / hand / facts instead of events, replace a `choose` between equal options with one `A|B` move, merge actions that are always used together, and drop actions that cannot change the goal."
 
 
 {-| `pool`: cards in the deck and Prize cards (what the unknown part of the deck is drawn from); `prizes` of them are Prize cards.
@@ -1299,8 +1472,10 @@ type alias Region =
 Pokémon, evolutions, attached cards); `handSize`: all cards in the hand. `labels`: how to show a name key.
 
 Events marked `optional` are choices: the player plays them or not, whichever gives the first goal the better chance given what they
-know at that point (the situations that came up are listed in `decisions`). All other events happen when their conditions hold. -}
-run :
+know at that point (the situations that came up are listed in `decisions`). All other events happen when their conditions hold.
+
+-}
+type alias Input =
     { pool : Int
     , prizes : Int
     , unseen : Dict String Int
@@ -1318,8 +1493,14 @@ run :
     , events : List Event
     , goals : List Condition
     }
-    -> Result String Result_
-run input =
+
+
+{-| Names that are always asked about together (the same `A|B` lists, in conditions, goals, moves and consumed copies, and nowhere
+else) cannot be told apart by anything in the chain, so they share one tracked name with the sum of their copies in every place.
+This is exact, and frees names under the limit of 6. Returns the input with the names merged and, for the messages, the groups.
+-}
+mergeEquivalentNames : Input -> ( Input, List (List String) )
+mergeEquivalentNames input =
     let
         names action =
             case action of
@@ -1329,8 +1510,181 @@ run input =
                 _ ->
                     []
 
-        tracked =
-            (List.concatMap
+        references =
+            List.filter (\r -> not (List.isEmpty r))
+                (List.map .names (List.filter (\c -> c.zone /= HandSizeZ) (List.concatMap .when input.events ++ input.goals))
+                    ++ List.filter (\r -> not (List.isEmpty r)) (List.map .consumes input.events)
+                    ++ List.concatMap (\e -> List.map names e.actions) input.events
+                )
+
+        -- Cards placed one by one, or required to be in a stretch of the deck, keep their own name. A card that only has to be
+        -- ABSENT from a stretch ("no Stamp among the bottom 4") can be merged with another that has the same constraint.
+        pinned =
+            input.top ++ input.bottom ++ List.map Tuple.first (input.topRegion.has ++ input.bottomRegion.has)
+
+        forbidDepths region k =
+            region.forbid |> List.filter (\( n, _ ) -> n == k) |> List.map Tuple.second |> List.sort
+
+        candidates =
+            List.concat references
+                |> List.foldl
+                    (\k acc ->
+                        if List.member k acc || List.member k pinned then
+                            acc
+
+                        else
+                            acc ++ [ k ]
+                    )
+                    []
+
+        signature k =
+            ( List.indexedMap
+                (\i r ->
+                    if List.member k r then
+                        Just i
+
+                    else
+                        Nothing
+                )
+                references
+                |> List.filterMap identity
+            , ( forbidDepths input.topRegion k, forbidDepths input.bottomRegion k )
+            )
+
+        groups =
+            candidates
+                |> List.foldl
+                    (\k acc ->
+                        case List.partition (\( sig, _ ) -> sig == signature k) acc of
+                            ( ( sig, members ) :: _, others ) ->
+                                others ++ [ ( sig, members ++ [ k ] ) ]
+
+                            ( [], _ ) ->
+                                acc ++ [ ( signature k, [ k ] ) ]
+                    )
+                    []
+                |> List.map Tuple.second
+                |> List.filter (\g -> List.length g > 1)
+
+        alias_ =
+            groups |> List.concatMap (\g -> List.map (\k -> ( k, List.head g |> Maybe.withDefault k )) g) |> Dict.fromList
+
+        rn k =
+            Dict.get k alias_ |> Maybe.withDefault k
+
+        rnList ks =
+            List.foldl
+                (\k acc ->
+                    if List.member (rn k) acc then
+                        acc
+
+                    else
+                        acc ++ [ rn k ]
+                )
+                []
+                ks
+
+        rnDict d =
+            Dict.foldl (\k v acc -> Dict.update (rn k) (\old -> Just (Maybe.withDefault 0 old + v)) acc) Dict.empty d
+
+        rnCondition c =
+            { c | names = rnList c.names }
+
+        rnRegion region =
+            { region
+                | forbid =
+                    List.foldl
+                        (\( n, d ) acc ->
+                            if List.member ( rn n, d ) acc then
+                                acc
+
+                            else
+                                acc ++ [ ( rn n, d ) ]
+                        )
+                        []
+                        region.forbid
+            }
+
+        rnAction a =
+            case a of
+                Move m ->
+                    Move { m | names = rnList m.names }
+
+                other ->
+                    other
+
+        rnEvent e =
+            { e | when = List.map rnCondition e.when, consumes = rnList e.consumes, actions = List.map rnAction e.actions }
+
+        labelOf k =
+            Dict.get k input.labels |> Maybe.withDefault k
+
+        labels =
+            List.foldl
+                (\g acc ->
+                    case g of
+                        first :: _ ->
+                            Dict.insert first (String.join " | " (List.map labelOf g)) acc
+
+                        [] ->
+                            acc
+                )
+                input.labels
+                groups
+    in
+    if List.isEmpty groups then
+        ( input, [] )
+
+    else
+        ( { input
+            | unseen = rnDict input.unseen
+            , sure = rnDict input.sure
+            , prized = rnDict input.prized
+            , hand = rnDict input.hand
+            , board = rnDict input.board
+            , discard = rnDict input.discard
+            , labels = labels
+            , events = List.map rnEvent input.events
+            , goals = List.map rnCondition input.goals
+            , topRegion = rnRegion input.topRegion
+            , bottomRegion = rnRegion input.bottomRegion
+          }
+        , List.map (List.map labelOf) groups
+        )
+
+
+run : Input -> Result String Result_
+run input =
+    let
+        ( merged, groups ) =
+            mergeEquivalentNames input
+    in
+    runPlain merged
+        |> Result.mapError
+            (\message ->
+                if List.isEmpty groups then
+                    message
+
+                else
+                    message ++ " (Names that are always used together were already merged into one: " ++ String.join "; " (List.map (String.join " + ") groups) ++ ".)"
+            )
+
+
+runPlain : Input -> Result String Result_
+runPlain input =
+    let
+        names action =
+            case action of
+                Move m ->
+                    m.names
+
+                _ ->
+                    []
+
+        -- A card that is only ever asked about as "is it in play" (Mega Rayquaza ex for Ruler's Roar, already on the
+        -- board) and never moved, used up or aimed at never changes: it is read from the board as it is, not tracked.
+        otherNames =
+            List.concatMap
                 (\c ->
                     if c.zone == HandSizeZ then
                         []
@@ -1338,15 +1692,25 @@ run input =
                     else
                         c.names
                 )
-                (List.concatMap .when input.events ++ input.goals)
+                (List.filter (\c -> c.zone /= OnBoard) (List.concatMap .when input.events) ++ input.goals)
                 ++ List.concatMap .consumes input.events
                 ++ List.concatMap (\e -> List.concatMap names e.actions) input.events
                 ++ List.concatMap groupNames [ input.topRegion, input.bottomRegion ]
-            )
-                |> List.foldl (\k acc -> if List.member k acc then acc else acc ++ [ k ]) []
+
+        tracked =
+            otherNames
+                |> List.foldl
+                    (\k acc ->
+                        if List.member k acc then
+                            acc
+
+                        else
+                            acc ++ [ k ]
+                    )
+                    []
 
         env =
-            { tracked = tracked, unseen = Dict.map (\k c -> max 0 (c - get k input.sure - get k placedCounts - get k groupCounts)) input.unseen, pool = input.pool - sureTotal - List.length placedNames - groupKnown, prizes = input.prizes, board0 = input.board, labels = input.labels }
+            { tracked = tracked, unseen = Dict.map (\k c -> max 0 (c - get k input.sure - get k placedCounts - get k groupCounts)) input.unseen, pool = input.pool - sureTotal - List.length placedNames - groupKnown - topInfo.settledUnnamed - bottomInfo.settledUnnamed, prizes = input.prizes, board0 = input.board, labels = input.labels }
 
         sureTotal =
             List.sum (Dict.values input.sure)
@@ -1365,7 +1729,15 @@ run input =
             List.foldl (\( k, _ ) acc -> bump k 1 acc) Dict.empty (input.topRegion.has ++ input.bottomRegion.has)
 
         -- The stretch below the cards known one by one; depths are counted from the end of the deck.
-        regionBlock exactCount r =
+        --
+        -- A fact like "none of Stamp, Red Card, Energy is among the last 4" says something about EVERY other card too: the 4
+        -- are unnamed cards, so the cards the chain draws first come from a pool where those 4 are already gone (5 draws are
+        -- 5 of 28, not 5 of 32). Left to be resolved when the draws reach the stretch, the draws before it would not feel
+        -- the fact at all (a copy that may be in the Prizes). So when the facts leave nothing else open about the stretch
+        -- (every depth is the whole stretch; every named card is forbidden in it, or required in it with all its copies;
+        -- no card that is certainly in the deck could be in it), its contents are settled now: the required cards plus
+        -- unnamed cards, and those leave the pool.
+        regionInfo exactCount r =
             let
                 depths =
                     List.map Tuple.second (r.has ++ r.forbid)
@@ -1375,27 +1747,82 @@ run input =
 
                 obls =
                     List.map (\( k, d ) -> ( k, max 1 (d - exactCount) )) r.has
+
+                hasNames =
+                    List.map Tuple.first r.has
+
+                forbidNames =
+                    Dict.keys (Dict.fromList (List.map (\k -> ( k, () )) (List.map Tuple.first r.forbid)))
+
+                left k =
+                    get k input.unseen - get k input.sure - get k placedCounts - get k groupCounts
+
+                namedElsewhere =
+                    List.filter (\k -> not (List.member k forbidNames) && not (List.member k hasNames)) tracked
+
+                untrackedUnseen =
+                    input.pool - sureTotal - List.length placedNames - groupKnown - List.sum (List.map (\k -> max 0 (left k)) tracked)
+
+                unnamed =
+                    size - List.length hasNames
+
+                settled =
+                    size > 0
+                        && List.all (\d -> d - exactCount == size) depths
+                        && List.all (\k -> left k <= 0 && get k input.sure == 0) (hasNames ++ namedElsewhere)
+                        && sureTotal == List.sum (List.map (\k -> get k input.sure) forbidNames)
+                        && unnamed >= 0
+                        && unnamed <= untrackedUnseen
             in
             if size <= 0 then
-                []
+                { blocks = [], settledUnnamed = 0 }
+
+            else if settled then
+                { blocks =
+                    [ { counts = List.foldl (\k acc -> bump k 1 acc) Dict.empty hasNames
+                      , other = unnamed
+                      , hidden = 0
+                      , obls = []
+                      , forbids = []
+                      }
+                    ]
+                , settledUnnamed = unnamed
+                }
 
             else
-                [ { counts = Dict.empty
-                  , other = 0
-                  , hidden = max 0 (size - List.length obls)
-                  , obls = obls
-                  , forbids = r.forbid |> List.map (\( k, d ) -> ( k, d - exactCount )) |> List.filter (\( _, d ) -> d > 0)
-                  }
-                ]
+                { blocks =
+                    [ { counts = Dict.empty
+                      , other = 0
+                      , hidden = max 0 (size - List.length obls)
+                      , obls = obls
+                      , forbids = r.forbid |> List.map (\( k, d ) -> ( k, d - exactCount )) |> List.filter (\( _, d ) -> d > 0)
+                      }
+                    ]
+                , settledUnnamed = 0
+                }
+
+        topInfo =
+            regionInfo (List.length input.top) input.topRegion
+
+        bottomInfo =
+            regionInfo (List.length input.bottom) input.bottomRegion
 
         topRegionBlocks =
-            regionBlock (List.length input.top) input.topRegion
+            topInfo.blocks
 
         bottomRegionBlocks =
-            regionBlock (List.length input.bottom) input.bottomRegion
+            bottomInfo.blocks
 
         impossibleRegion =
-            List.any (\b -> let size = blockSize b in List.sum (List.map (\( _, _, w ) -> w) (placements b size (regionZones b size 0))) <= 0) (topRegionBlocks ++ bottomRegionBlocks)
+            List.any
+                (\b ->
+                    let
+                        size =
+                            blockSize b
+                    in
+                    List.sum (List.map (\( _, _, w ) -> w) (placements b size (regionZones b size 0))) <= 0
+                )
+                (topRegionBlocks ++ bottomRegionBlocks)
 
         placedCounts =
             List.foldl (\k acc -> bump k 1 acc) Dict.empty placedNames
@@ -1436,32 +1863,56 @@ run input =
         startKey =
             stateKey tracked start
 
-        -- Every state a player can be in before each event, and where each event can take it.
-        build events layer layers transitions =
-            case events of
-                [] ->
-                    ( List.reverse (layer :: layers), List.reverse transitions )
+        -- Events that are the same (the passes `choose_order` is written out into repeat every action) share one cache slot:
+        -- what an event does to a state does not depend on where in the chain it sits, and the states of one pass come back in the next.
+        slots =
+            input.events
+                |> List.indexedMap (\i e -> input.events |> List.indexedMap Tuple.pair |> List.filter (\( _, e2 ) -> e2 == e) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault i)
 
-                event :: rest ->
+        -- Every state a player can be in before each event, and where each event can take it.
+        build events slotList memo total edges layer layers transitions =
+            case ( events, slotList ) of
+                ( event :: rest, slot :: restSlots ) ->
                     let
-                        perState =
+                        cached =
+                            Dict.get slot memo |> Maybe.withDefault Dict.empty
+
+                        ( perState, cachedAfter, layerEdges ) =
                             layer
                                 |> Dict.toList
-                                |> List.map
-                                    (\( key, s ) ->
-                                        if canFire env event s then
-                                            let
-                                                outcomes =
-                                                    fireOutcomes env event s
-                                            in
-                                            { key = key, s = s, t = { canFire = True, optional = event.optional, eager = event.once, outcomes = List.map (\( s2, p ) -> ( stateKey tracked s2, p )) outcomes }, fired = List.map Tuple.first outcomes }
+                                |> List.foldl
+                                    (\( key, s ) ( acc, known, n ) ->
+                                        if edges + n > maxTransitions then
+                                            -- Over the limit: the answer will be refused, so do no more work in this layer.
+                                            ( acc, known, n )
 
                                         else
-                                            { key = key, s = s, t = { canFire = False, optional = False, eager = False, outcomes = [] }, fired = [] }
+                                            case Dict.get key known of
+                                                Just entry ->
+                                                    ( { key = key, s = s, t = entry.t, fired = entry.fired } :: acc, known, n + List.length entry.t.outcomes )
+
+                                                Nothing ->
+                                                    let
+                                                        entry =
+                                                            if canFire env event s then
+                                                                let
+                                                                    outcomes =
+                                                                        fireOutcomes env event s
+                                                                in
+                                                                { t = { canFire = True, optional = event.optional, eager = event.once, outcomes = List.map (\( s2, p ) -> ( stateKey tracked s2, p )) outcomes }, fired = List.map Tuple.first outcomes }
+
+                                                            else
+                                                                { t = { canFire = False, optional = False, eager = False, outcomes = [] }, fired = [] }
+                                                    in
+                                                    ( { key = key, s = s, t = entry.t, fired = entry.fired } :: acc, Dict.insert key entry known, n + List.length entry.t.outcomes )
                                     )
+                                    ( [], cached, 0 )
+
+                        perStateInOrder =
+                            List.reverse perState
 
                         nextLayer =
-                            perState
+                            perStateInOrder
                                 |> List.foldl
                                     (\e acc ->
                                         let
@@ -1472,11 +1923,18 @@ run input =
                                                 else
                                                     acc
                                         in
-                                        List.foldl (\s2 inner -> Dict.insert (stateKey tracked s2) s2 inner) kept e.fired
+                                        List.foldl (\( ( k2, _ ), s2 ) inner -> Dict.insert k2 s2 inner) kept (List.map2 Tuple.pair e.t.outcomes e.fired)
                                     )
                                     Dict.empty
                     in
-                    build rest nextLayer (layer :: layers) (Dict.fromList (List.map (\e -> ( e.key, e.t )) perState) :: transitions)
+                    if total + Dict.size nextLayer > maxStates || edges + layerEdges > maxTransitions then
+                        ( List.reverse (layer :: layers), List.reverse transitions, Just (overflowMessage event (total + Dict.size nextLayer) (edges + layerEdges) (List.length layers + 1)) )
+
+                    else
+                        build rest restSlots (Dict.insert slot cachedAfter memo) (total + Dict.size nextLayer) (edges + layerEdges) nextLayer (layer :: layers) (Dict.fromList (List.map (\e -> ( e.key, e.t )) perStateInOrder) :: transitions)
+
+                _ ->
+                    ( List.reverse (layer :: layers), List.reverse transitions, Nothing )
 
         objective =
             List.head input.goals
@@ -1491,15 +1949,19 @@ run input =
         Err "The facts about the top or the bottom of the deck cannot all hold (more copies than places, or a card both required and forbidden in the same place)."
 
     else if List.length tracked > 6 then
-        Err "The chain mentions more than 6 different cards (names): split the question."
+        Err
+            ("The chain mentions more than 6 different cards (names): "
+                ++ String.join ", " (List.map (\k -> Dict.get k env.labels |> Maybe.withDefault k) tracked)
+                ++ ". Reduce the names: cards the chain does not need to tell apart (two disruption Items, two Energy types that only count) merge into one name when EVERY condition, goal, move and `consumes` writes them together as `A|B`, so write them that way everywhere; discard fodder can be `any_discards` instead of named cards; a Pokémon that is already in play and only has to BE there is not counted when it is only tested with zone board; or split the question."
+            )
 
     else if List.any (\c -> isDeckZone c.zone) (List.concatMap .when input.events) then
         Err "Conditions on the top or bottom of the deck are for goals only."
 
     else
         let
-            ( layers, transitions ) =
-                build input.events (Dict.singleton startKey start) [] []
+            ( layers, transitions, overflow ) =
+                build input.events slots Dict.empty 1 0 (Dict.singleton startKey start) [] []
 
             lastLayer =
                 List.reverse layers |> List.head |> Maybe.withDefault Dict.empty
@@ -1524,7 +1986,7 @@ run input =
                                                 { value = skip, fire = False, can = False, ifPlayed = skip, ifSkipped = skip }
 
                                             else if t.optional then
-                                                { value = max fire skip, fire = fire > skip + 1.0e-12 || (t.eager && fire >= skip - 1.0e-12), can = True, ifPlayed = fire, ifSkipped = skip }
+                                                { value = max fire skip, fire = fire >= skip - 1.0e-12, can = True, ifPlayed = fire, ifSkipped = skip }
 
                                             else
                                                 { value = fire, fire = True, can = True, ifPlayed = fire, ifSkipped = skip }
@@ -1550,13 +2012,21 @@ run input =
                                                     if t.canFire && c.fire then
                                                         ( List.foldl (\( k2, p ) acc -> Dict.insert k2 (Maybe.withDefault 0 (Dict.get k2 acc) + m * p) acc) next t.outcomes
                                                         , firedMass + m
-                                                        , if t.optional then ( key, m, c ) :: seen else seen
+                                                        , if t.optional then
+                                                            ( key, m, c ) :: seen
+
+                                                          else
+                                                            seen
                                                         )
 
                                                     else
                                                         ( Dict.insert key (Maybe.withDefault 0 (Dict.get key next) + m) next
                                                         , firedMass
-                                                        , if t.canFire && t.optional then ( key, m, c ) :: seen else seen
+                                                        , if t.canFire && t.optional then
+                                                            ( key, m, c ) :: seen
+
+                                                          else
+                                                            seen
                                                         )
 
                                                 _ ->
@@ -1644,10 +2114,17 @@ run input =
             optionalEvents =
                 List.map .optional input.events
         in
-        Ok
-            { fired = firedMasses
-            , goals = input.goals |> List.map (\g -> over g |> List.map (\( m, ( prob, _ ) ) -> m * prob) |> List.sum)
-            , expected = input.goals |> List.map (\g -> over g |> List.map (\( m, ( _, exp ) ) -> m * exp) |> List.sum)
-            , states = Dict.size lastLayer
-            , decisions = List.filter (\d -> List.member True (List.take 1 (List.drop (d.event - 1) optionalEvents))) decisions
-            }
+        case overflow of
+            Just message ->
+                Err message
+
+            Nothing ->
+                Ok
+                    { fired = firedMasses
+                    , goals = input.goals |> List.map (\g -> over g |> List.map (\( m, ( prob, _ ) ) -> m * prob) |> List.sum)
+                    , expected = input.goals |> List.map (\g -> over g |> List.map (\( m, ( _, exp ) ) -> m * exp) |> List.sum)
+                    , states = Dict.size lastLayer
+                    , totalStates = List.sum (List.map Dict.size layers)
+                    , totalTransitions = List.sum (List.map (\d -> Dict.foldl (\_ t n -> n + List.length t.outcomes) 0 d) transitions)
+                    , decisions = List.filter (\d -> List.member True (List.take 1 (List.drop (d.event - 1) optionalEvents))) decisions
+                    }

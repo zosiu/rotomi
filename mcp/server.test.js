@@ -47,7 +47,7 @@ test("the tools are all there", async () => {
   const { tools } = await client.listTools();
   assert.deepStrictEqual(
     tools.map((t) => t.name).sort(),
-    ["check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "solve_choices", "timeline"]
+    ["chain_job", "check_plan", "describe_position", "draw_chain", "draw_odds", "get_log", "get_rules", "legal_actions", "lookup_card", "odds_state", "render_position", "review_range", "search_log", "solve_choices", "timeline"]
   );
 });
 
@@ -288,6 +288,173 @@ fixtureTest("draw_odds with facts and no decklist; check_plan carries odds", asy
   assert.strictEqual(plan.odds.goals[0].probability, 1);
 });
 
+test("a position typed in words that adds up gives no pool warning (prizes read, in-play stand-in not a card)", async () => {
+  const decklist = "4 Mega Kangaskhan ex\n2 Mega Rayquaza ex\n2 Ethan's Ho-Oh ex\n2 Latias ex\n2 Talonflame ex\n1 Fezandipiti ex\n1 Meowth ex\n1 Iron Thorns ex\n4 Energy Switch\n4 Ultra Ball\n4 Cyrano\n2 Crispin\n2 Boss's Orders\n2 Judge\n2 Lillie's Determination\n2 Switch\n1 Adventure Lantern\n1 Blowtorch\n1 Special Red Card\n1 Unfair Stamp\n4 Legendary Pyroduct\n10 Basic Fire Energy\n5 Basic Lightning Energy";
+  const odds = JSON.parse(
+    (
+      await call("draw_odds", {
+        decklist,
+        deck_size: 32,
+        prizes: 3,
+        hand: [{ card: "Crispin" }],
+        in_play: [{ card: "Mega Kangaskhan ex" }, { card: "Basic Lightning Energy", count: 2 }, { card: "Ethan's Ho-Oh ex" }, { card: "Latias ex" }, { card: "Fezandipiti ex" }, { card: "Mega Rayquaza ex", count: 2 }, { card: "Legendary Pyroduct", count: 2 }],
+        discard: [{ card: "Cyrano", count: 2 }, { card: "Ethan's Ho-Oh ex" }, { card: "Basic Fire Energy", count: 6 }, { card: "Energy Switch" }, { card: "Talonflame ex" }, { card: "Ultra Ball" }, { card: "Latias ex" }, { card: "Switch" }],
+        targets: ["Unfair Stamp"],
+        draws: [5]
+      })
+    ).text
+  );
+  assert.deepStrictEqual(odds.warnings ?? [], []);
+});
+
+test("draw_chain accepts a single case (one Prize configuration against the plain run)", async () => {
+  const base = { deck_size: 21, copies: [{ card: "Metal Energy", count: 3 }], events: [{ label: "draw", draw: 4 }], goals: [{ card: "Metal Energy", atLeast: 1, zone: "hand" }] };
+  const plain = JSON.parse((await call("draw_chain", base)).text);
+  const swept = JSON.parse((await call("draw_chain", { ...base, cases: [{ label: "two prized", prized: [{ card: "Metal Energy", count: 2 }] }] })).text);
+  assert.strictEqual(swept.cases.length, 1);
+  assert.ok(swept.cases[0].probability < plain.goals[0].probability);
+});
+
+test("draw_chain cases add to the call's facts: a case's in_deck keeps the base's in_deck", async () => {
+  const base = {
+    deck_size: 32,
+    prizes: 3,
+    copies: [{ card: "Special Red Card", count: 1 }, { card: "Unfair Stamp", count: 1 }],
+    in_deck: [{ card: "Unfair Stamp" }],
+    events: [{ label: "draw5", draw: 5 }],
+    goals: [{ card: "Special Red Card|Unfair Stamp", atLeast: 1 }]
+  };
+  const swept = JSON.parse((await call("draw_chain", { ...base, cases: [{ label: "Red Card in deck", in_deck: [{ card: "Special Red Card" }] }, { label: "nothing added", prizes: 3 }] })).text);
+  const [both, plain] = swept.cases;
+  // Both in the deck: 1 - (27/32)(26/31) = 0.2923. If the case replaced the base's in_deck it would equal the plain case (0.2803).
+  assert.ok(Math.abs(both.probability - 0.2923) < 0.0005, `got ${both.probability}`);
+  assert.ok(both.probability > plain.probability);
+});
+
+test("draw_chain runs several hand resets in fixed events (measured cheap) and stops cleanly at its own limit when a shape is too big", async () => {
+  const reset = (label, n) => ({ label, optional: true, actions: [{ do: "shuffle_hand" }, { do: "reveal", count: n }, { do: "rest", to: "hand" }] });
+  const base = { deck_size: 32, copies: [{ card: "Metal Energy", count: 3 }], goals: [{ card: "Metal Energy", atLeast: 1 }] };
+  const many = JSON.parse((await call("draw_chain", { ...base, events: [{ label: "a", draw: 2 }, reset("Judge", 4), reset("Lillie", 6), reset("Stamp", 5)] })).text);
+  assert.ok(many.goals[0].probability > 0.4, JSON.stringify(many.goals));
+  // A shape that cannot fit comes back as the engine's own "Too many states" with the way to split it, not as a crash.
+  const huge = await call("draw_chain", { ...base, copies: [{ card: "Metal Energy", count: 3 }, { card: "A", count: 3 }, { card: "B", count: 3 }, { card: "C", count: 3 }], choose_order: ["a", "b", "c", "d", "e", "f"].map((l) => ({ label: l, draw: 3 })), goals: [{ card: "Metal Energy", atLeast: 3 }] });
+  assert.ok(!huge.error || /Too many states|Split it/.test(huge.text), huge.text);
+});
+
+test("draw_chain: an optional event that changes nothing for the first goal is still played, so the other goals see it", async () => {
+  const answer = JSON.parse(
+    (
+      await call("draw_chain", {
+        deck_size: 32,
+        prizes: 3,
+        hand: [{ card: "Crispin" }],
+        in_play: [{ card: "Basic Lightning Energy", count: 2 }],
+        copies: [{ card: "Unfair Stamp", count: 1 }, { card: "Basic Fire Energy", count: 4 }, { card: "Basic Lightning Energy", count: 3 }],
+        in_deck: [{ card: "Unfair Stamp" }],
+        events: [
+          { label: "draw5", draw: 5 },
+          { label: "Crispin", optional: true, discards: [{ card: "Crispin" }], actions: [{ do: "move", card: "Basic Fire Energy|Basic Lightning Energy", from: "deck", to: "board" }, { do: "shuffle" }] }
+        ],
+        goals: [{ card: "Unfair Stamp", atLeast: 1 }, { card: "Basic Fire Energy|Basic Lightning Energy", zone: "board", atLeast: 3 }]
+      })
+    ).text
+  );
+  assert.strictEqual(answer.goals[1].probability, 1);
+  assert.strictEqual(answer.events[1].probabilityItHappens, 1);
+});
+
+test("draw_chain: in_deck and in_bottom for the same card are ONE copy, not two", async () => {
+  const answer = JSON.parse(
+    (
+      await call("draw_chain", {
+        deck_size: 32,
+        prizes: 3,
+        copies: [{ card: "Unfair Stamp", count: 1 }],
+        in_deck: [{ card: "Unfair Stamp" }],
+        in_bottom: [{ card: "Unfair Stamp", depth: 4 }],
+        events: [{ label: "draw5", draw: 5 }],
+        goals: [{ card: "Unfair Stamp", atLeast: 1 }]
+      })
+    ).text
+  );
+  // One Stamp, among the 4 cards that the 5 draws cannot reach: 0. Counted as two copies it would be about 0.15.
+  assert.strictEqual(answer.goals[0].probability, 0);
+  assert.ok(!(answer.warnings || []).some((w) => /need more copies/.test(w)), JSON.stringify(answer.warnings));
+});
+
+test("draw_chain: A|B in a not_in_bottom fact applies to both cards (it used to apply to a card called AB, silently), and is refused where it is meaningless", async () => {
+  const base = {
+    deck_size: 12,
+    prizes: 0,
+    copies: [{ card: "Alpha", count: 2 }, { card: "Beta", count: 2 }],
+    events: [{ label: "look", actions: [{ do: "reveal", count: 4, from: "bottom" }, { do: "move", card: "Alpha|Beta", from: "revealed", to: "hand" }, { do: "rest", to: "bottom" }] }],
+    goals: [{ card: "Alpha|Beta", atLeast: 1 }]
+  };
+  const joined = JSON.parse((await call("draw_chain", { ...base, not_in_bottom: [{ card: "Alpha|Beta", depth: 4 }] })).text);
+  const apart = JSON.parse((await call("draw_chain", { ...base, not_in_bottom: [{ card: "Alpha", depth: 4 }, { card: "Beta", depth: 4 }] })).text);
+  assert.strictEqual(joined.goals[0].probability, 0);
+  assert.strictEqual(apart.goals[0].probability, 0);
+  const refused = await call("draw_chain", { ...base, in_deck: [{ card: "Alpha|Beta" }] });
+  assert.ok(refused.error || /cannot name several cards/.test(refused.text), refused.text);
+});
+
+test("draw_chain: cards that are only forbidden from the same stretch of the deck still merge into one name (7 names fit)", async () => {
+  const SR = "Unfair Stamp|Special Red Card";
+  const E = "Basic Fire Energy|Basic Lightning Energy";
+  const answer = await call("draw_chain", {
+    deck_size: 32,
+    prizes: 3,
+    hand: [{ card: "Crispin" }],
+    copies: [{ card: "Unfair Stamp", count: 1 }, { card: "Special Red Card", count: 1 }, { card: "Judge", count: 2 }, { card: "Basic Fire Energy", count: 4 }, { card: "Basic Lightning Energy", count: 3 }, { card: "Energy Switch", count: 3 }],
+    not_in_bottom: [{ card: E, depth: 4 }, { card: SR, depth: 4 }, { card: "Judge", depth: 4 }],
+    events: [
+      { label: "draw", draw: 5 },
+      { label: "Crispin", optional: true, discards: [{ card: "Crispin" }], actions: [{ do: "move", card: E, from: "deck", to: "board" }, { do: "shuffle" }] },
+      { label: "Item", optional: true, when: [{ card: SR }, { card: E, zone: "board", atLeast: 1 }], discards: [{ card: SR }] }
+    ],
+    goals: [{ card: SR, zone: "discard" }]
+  });
+  assert.ok(!answer.error, answer.text.slice(0, 300));
+});
+
+test("a card that is not in the bottom N cards is likelier to be drawn: the draws feel a fact about the bottom even when the card might be Prized", async () => {
+  const chance = async (extra) => {
+    const r = await call("draw_chain", { deck_size: 32, prizes: 3, copies: [{ card: "X" }], events: [{ label: "draw5", draw: 5 }], goals: [{ card: "X", atLeast: 1, zone: "hand" }], ...extra });
+    return JSON.parse(r.text).goals[0].probability;
+  };
+  const plain = await chance({});
+  const roared = await chance({ facts: { not_in_bottom: [{ card: "X", depth: 4 }] } });
+  // 35 cards: deck 32 + 3 Prizes. Without the fact 5/35; with it X is in one of 28 deck places or a Prize: 5/31.
+  assert.ok(Math.abs(plain - 5 / 35) < 1e-3, String(plain));
+  assert.ok(Math.abs(roared - 5 / 31) < 1e-3, String(roared));
+});
+
+test("the usage log records every call with run, number, outcome, and a chain's engine job with its size", async () => {
+  await call("draw_chain", { deck_size: 21, copies: [{ card: "Metal Energy", count: 3 }], events: [{ label: "draw", draw: 4 }], goals: [{ card: "Metal Energy", atLeast: 1 }] });
+  await call("draw_chain", { events: [{ label: "draw", draw: 1 }], goals: [{ card: "X" }] });
+  const lines = fs.readFileSync(path.join(outDir, "usage-log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const calls = lines.filter((l) => l.event === "call" && l.tool === "draw_chain").slice(-2);
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[0].outcome, "ok");
+  assert.strictEqual(calls[1].outcome, "error");
+  assert.match(calls[1].error, /deck_size/);
+  assert.ok(calls[0].run && calls[1].run === calls[0].run && calls[1].n === calls[0].n + 1);
+  assert.ok(calls[0].shape && calls[0].args.deck_size === 21);
+  const job = lines.find((l) => l.event === "job" && l.job === calls[0].job);
+  assert.ok(job && job.status === "done" && job.size.states > 0 && job.goals.length === 1, JSON.stringify(job));
+});
+
+fixtureTest("odds_state lists the Stadium in play, so a copy of its output is complete", async () => {
+  const link = "replay_fixtures/dr_001.txt";
+  let found = null;
+  for (let section = 1; section <= 12 && !found; section++) {
+    const state = JSON.parse((await call("odds_state", { link, section, group: 0, player: "zosiu" })).text);
+    if (state.stadium) found = state;
+  }
+  assert.ok(found, "a Stadium shows up in some turn of the fixture");
+  assert.ok(Object.keys(found.stadium).some((name) => name.includes("Pyroduct")));
+});
+
 fixtureTest("odds_state turns the position into pool, zones and facts that the odds tools take back", async () => {
   const state = JSON.parse((await call("odds_state", { link: MATCH, section: 7, group: 4, decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2" })).text);
   assert.ok(state.pool.deck > 0 && state.pool.prizes >= 0 && state.pool.size >= state.pool.deck);
@@ -298,6 +465,38 @@ fixtureTest("odds_state turns the position into pool, zones and facts that the o
   const facts = { ...state.facts, in_top: [{ card: "Ultra Ball", depth: 2 }] };
   const odds = JSON.parse((await call("draw_odds", { link: MATCH, section: 7, group: 4, decklist: "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2", targets: ["Ultra Ball"], draws: [2], facts })).text);
   assert.strictEqual(odds.results["Ultra Ball"].byDraws[0].atLeastOne, 1);
+});
+
+fixtureTest("describe_position and odds_state with a decklist list every unseen card with its chance of being Prized", async () => {
+  const decklist = "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2";
+  const state = JSON.parse((await call("odds_state", { link: MATCH, section: 7, group: 4, decklist })).text);
+  const reading = state.prizeReading;
+  assert.ok(reading && /unseen cards that could be Prized/.test(reading.note), JSON.stringify(reading));
+  const total = Object.values(state.unseenCopies).reduce((a, b) => a + b, 0);
+  const row = reading.cards.find((c) => c.card === "Ultra Ball");
+  const n = state.pool.prizes;
+  // one copy: n of the `total` unseen cards are Prizes
+  if (state.unseenCopies["Ultra Ball"] === 1) assert.ok(Math.abs(row.atLeastOneInPrizes - n / total) < 0.001);
+  assert.ok(row.atLeastOneInPrizes >= row.allCopiesInPrizes);
+  for (const r of reading.cards) assert.strictEqual(r.atLeastInDeck, r.unseen - Math.min(r.unseen - (r.knownInDeck || 0), n), r.card);
+  const described = JSON.parse((await call("describe_position", { link: MATCH, section: 7, group: 4, decklist })).text);
+  assert.deepStrictEqual(described.prizeReading.cards, reading.cards);
+  assert.strictEqual(JSON.parse((await call("describe_position", { link: MATCH, section: 7, group: 4 })).text).prizeReading, undefined);
+});
+
+fixtureTest("a card seen earlier in the game and not visible now is known to be in the deck, so it cannot be Prized", async () => {
+  const decklist = "4 Ultra Ball SVI 196\n56 Basic Fire Energy SVE 2";
+  const state = JSON.parse((await call("odds_state", { link: MATCH, section: 7, group: 4, decklist })).text);
+  const known = state.knownInDeck || {};
+  // whatever was returned: never more than the unseen copies, listed in the facts and excluded from the Prize candidates
+  for (const [card, count] of Object.entries(known)) {
+    assert.ok(count > 0 && count <= state.unseenCopies[card], card);
+    assert.ok((state.facts.in_deck || []).some((f) => f.card === card && f.count === count), card);
+    const row = state.prizeReading.cards.find((c) => c.card === card);
+    assert.strictEqual(row.knownInDeck, count);
+    if (count === state.unseenCopies[card]) assert.strictEqual(row.atLeastOneInPrizes, 0);
+  }
+  assert.strictEqual(Object.keys(known).length > 0, /KNOWN NOT PRIZED/.test(state.prizeReading.note));
 });
 
 test("draw_chain and draw_odds work with no link, from a situation described in words", async () => {
@@ -397,4 +596,184 @@ fixtureTest("a change that cannot be made is an error that says why", async () =
   const result = await call("render_position", { link: DUMMY, section: 3, group: 2, art: false, changes: [{ op: "attach", card: "Boss's Orders", to: "active" }] });
   assert.ok(result.error);
   assert.match(result.text, /Change 1 \(attach\).*not in zosiu's known hand/);
+});
+
+test("draw_chain: a `choose` action picks the best card after seeing what was revealed", async () => {
+  const situation = {
+    deck_size: 4,
+    copies: [{ card: "Basic Fire Energy" }, { card: "Basic Lightning Energy" }],
+    in_deck: [{ card: "Basic Fire Energy" }, { card: "Basic Lightning Energy" }],
+    goals: [{ card: "Basic Lightning Energy", atLeast: 1, zone: "board" }],
+  };
+  const take = (card) => ({ label: `take ${card.split(" ")[1]}`, actions: [{ do: "move", card, from: "revealed", to: "board" }, { do: "rest", to: "bottom" }] });
+  const look = (picker) => [{ label: "Roar", actions: [{ do: "reveal", count: 2 }, picker] }];
+  const choose = { do: "choose", options: [take("Basic Fire Energy"), take("Basic Lightning Energy")] };
+  const fixedPreference = { do: "move", card: "Basic Fire Energy|Basic Lightning Energy", from: "revealed", to: "board" };
+
+  const chosen = JSON.parse((await call("draw_chain", { ...situation, events: look(choose) })).text);
+  const fixed = JSON.parse((await call("draw_chain", { ...situation, events: [{ label: "Roar", actions: [{ do: "reveal", count: 2 }, fixedPreference, { do: "rest", to: "bottom" }] }] })).text);
+  // Lightning is among the 2 cards revealed from 4 in half of the cases; taking Fire first whenever it is there loses the Lightning-with-Fire cases.
+  assert.ok(Math.abs(chosen.goals[0].probability - 0.5) < 1e-3, `chosen ${chosen.goals[0].probability}`);
+  assert.ok(Math.abs(fixed.goals[0].probability - 1 / 3) < 1e-3, `fixed ${fixed.goals[0].probability}`);
+  // the decisions say what to take when
+  const rows = chosen.decisions.flatMap((d) => d.situations.filter((s) => s.bestToPlay).map((s) => `${d.label} | ${s.situation}`));
+  assert.ok(rows.some((r) => /take Lightning \| just looked at:.*Lightning/.test(r)), rows.join("\n"));
+});
+
+test("draw_chain choose_order: a long playbook is cut to the likely rows, with a summary; detail returns all", async () => {
+  const F = "Basic Fire Energy";
+  const L = "Basic Lightning Energy";
+  const take = (card) => ({ label: `take ${card.split(" ")[1]}`, actions: [{ do: "move", card, from: "revealed", to: "board" }, { do: "rest", to: "bottom" }] });
+  const args = {
+    deck_size: 28,
+    hand: [{ card: "Crispin" }, { card: "Flip the Script" }, { card: "Run Errand" }],
+    in_play: [{ card: "Mega Rayquaza ex" }],
+    copies: [{ card: F, count: 4 }, { card: L, count: 3 }],
+    in_deck: [{ card: F, count: 4 }, { card: L, count: 3 }],
+    goals: [{ card: `${F}|${L}`, atLeast: 5, zone: "total" }],
+    choose_order: [
+      { label: "Roar", when: [{ card: "Mega Rayquaza ex", zone: "board" }], actions: [{ do: "reveal", count: 4 }, { do: "choose", options: [take(F), take(L)] }] },
+      { label: "Flip", consumes: "Flip the Script", draw: 3 },
+      { label: "Errand", consumes: "Run Errand", draw: 2 },
+      { label: "Crispin", consumes: "Crispin", actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
+    ],
+  };
+  const short = JSON.parse((await call("draw_chain", args)).text);
+  assert.ok(short.playbook.length <= 20);
+  assert.ok(short.playbookRows.total > 20);
+  assert.ok(short.playbookSummary.some((a) => a.action === "Roar: take Fire"));
+  const full = JSON.parse((await call("draw_chain", { ...args, detail: true })).text);
+  assert.strictEqual(full.playbook.length, short.playbookRows.total);
+  assert.strictEqual(full.playbookRows, undefined);
+  const few = JSON.parse((await call("draw_chain", { ...args, max_rows: 5 })).text);
+  assert.strictEqual(few.playbook.length, 5);
+});
+
+test("draw_chain: a long calculation returns a job to poll, and can be cancelled", async () => {
+  const slow = new Client({ name: "test", version: "1" });
+  await slow.connect(
+    new StdioClientTransport({
+      command: "node",
+      args: [path.join(__dirname, "server.js")],
+      cwd: path.join(__dirname, ".."),
+      env: { ...process.env, ROTOMI_OUT_DIR: outDir, ROTOMI_CHAIN_WAIT_MS: "1" },
+    })
+  );
+  try {
+    const run = async (name, args) => {
+      const r = await slow.callTool({ name, arguments: args });
+      return { error: r.isError === true, text: r.content.map((c) => c.text).join("\n") };
+    };
+    const F = "Basic Fire Energy";
+    const L = "Basic Lightning Energy";
+    const roar = (label) => ({ label, when: [{ card: "Mega Rayquaza ex", zone: "board" }], actions: [{ do: "reveal", count: 4 }, { do: "move", card: `${F}|${L}`, from: "revealed", to: "board" }, { do: "rest", to: "bottom" }] });
+    const args = {
+      deck_size: 28,
+      hand: [{ card: "Crispin" }, { card: "Flip the Script" }, { card: "Run Errand" }],
+      in_play: [{ card: "Mega Rayquaza ex" }],
+      copies: [{ card: F, count: 4 }, { card: L, count: 3 }],
+      in_deck: [{ card: F, count: 4 }, { card: L, count: 3 }],
+      goals: [{ card: `${F}|${L}`, atLeast: 5, zone: "total" }],
+      choose_order: [
+        roar("Roar"),
+        roar("Roar2"),
+        { label: "Flip", consumes: "Flip the Script", draw: 3 },
+        { label: "Errand", consumes: "Run Errand", draw: 2 },
+        { label: "Crispin", consumes: "Crispin", actions: [{ do: "move", card: F, from: "deck", to: "board" }, { do: "move", card: L, from: "deck", to: "hand" }, { do: "shuffle" }] },
+        { label: "Attach", once: true, actions: [{ do: "move", card: `${F}|${L}`, from: "hand", to: "board" }] },
+      ],
+    };
+    // finished job
+    const started = JSON.parse((await run("draw_chain", args)).text);
+    assert.strictEqual(started.status, "running");
+    assert.ok(started.job);
+    const polled = await run("chain_job", { job: started.job, wait_seconds: 30 });
+    const answer = JSON.parse(polled.text);
+    assert.ok(Math.abs(answer.goals[0].probability - 0.5549) < 1e-3, polled.text.slice(0, 200));
+    // cancelled job
+    const second = JSON.parse((await run("draw_chain", args)).text);
+    const cancelled = JSON.parse((await run("chain_job", { job: second.job, cancel: true })).text);
+    assert.strictEqual(cancelled.status, "cancelled");
+    const after = await run("chain_job", { job: second.job });
+    assert.ok(after.error && /cancelled/.test(after.text));
+    const unknown = await run("chain_job", { job: "job-nope" });
+    assert.ok(unknown.error);
+  } finally {
+    await slow.close();
+  }
+});
+
+test("draw_chain cases: weights give a weighted chance, and the summary compares the play with the first case", async () => {
+  const args = {
+    deck_size: 10,
+    copies: [{ card: "Basic Fire Energy", count: 2 }],
+    in_deck: [{ card: "Basic Fire Energy", count: 2 }],
+    events: [{ label: "draw", draw: 1 }],
+    goals: [{ card: "Basic Fire Energy", atLeast: 1, zone: "hand" }],
+    cases: [
+      { label: "2 in deck", weight: 1 },
+      { label: "both prized", weight: 3, prizes: 1, prized: [{ card: "Basic Fire Energy", count: 2 }], in_deck: [] },
+    ],
+  };
+  const raw = (await call("draw_chain", args)).text;
+  const r = JSON.parse(raw.startsWith("{") ? raw : (() => { throw new Error(raw); })());
+  const [a, b] = r.cases;
+  assert.ok(a.probability > 0.15 && a.probability < 0.25, `${a.probability}`);
+  assert.equal(b.probability, 0);
+  assert.ok(Math.abs(r.summary.weightedProbability - a.probability / 4) < 1e-3, JSON.stringify(r.summary));
+  assert.equal(r.summary.comparedWith, "2 in deck");
+  assert.equal(r.summary.cases[1].openingChanged, false);
+});
+
+test("jobs: a finished answer is read back from its file after a restart, and odd ids are refused", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { createJobs } = require("./jobs.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotomi-jobs-"));
+  const first = createJobs({ dir });
+  const job = first.start("t", async () => ({ answer: 42 }));
+  await first.wait(job, 1000);
+  assert.deepEqual(createJobs({ dir }).finished(job.id), { answer: 42 }); // a new server instance
+  assert.equal(createJobs({ dir }).finished("job-zzz-999"), undefined);
+  assert.equal(createJobs({ dir }).finished("../../etc/passwd"), undefined);
+});
+
+test("draw_chain shuffle_hand: the hand goes back into the deck and the next draw can miss it", async () => {
+  const args = {
+    deck_size: 9,
+    hand: [{ card: "Basic Fire Energy" }],
+    goals: [{ card: "Basic Fire Energy", atLeast: 1, zone: "hand" }],
+  };
+  const judge = { label: "Judge", actions: [{ do: "shuffle_hand" }, { do: "reveal", count: 4 }, { do: "rest", to: "hand" }] };
+  const withoutShuffle = JSON.parse((await call("draw_chain", { ...args, events: [{ label: "draw", draw: 4 }] })).text);
+  const reset = JSON.parse((await call("draw_chain", { ...args, events: [judge] })).text);
+  assert.ok(Math.abs(withoutShuffle.goals[0].probability - 1) < 1e-3);
+  // 10 cards in the deck now (9 + the Fire), 4 drawn
+  assert.ok(Math.abs(reset.goals[0].probability - 0.4) < 1e-3, `${reset.goals[0].probability}`);
+});
+
+test("draw_chain: names always written together as A|B are merged, so 8 cards in 4 pairs fit under the limit of 6", async () => {
+  const pairs = [["Card A1", "Card A2"], ["Card B1", "Card B2"], ["Card C1", "Card C2"], ["Card D1", "Card D2"]];
+  const names = pairs.flat();
+  const either = ([x, y]) => `${x}|${y}`;
+  const args = {
+    deck_size: 10,
+    copies: names.map((card) => ({ card })),
+    in_deck: names.map((card) => ({ card })),
+    events: [{ label: "draw", draw: 2 }, { label: "check", when: pairs.slice(1).map((p) => ({ card: either(p) })), actions: [] }],
+    goals: [{ card: either(pairs[0]), atLeast: 1, zone: "hand" }],
+  };
+  const r = JSON.parse((await call("draw_chain", args)).text);
+  assert.ok(Math.abs(r.goals[0].probability - 17 / 45) < 1e-3, JSON.stringify(r).slice(0, 300));
+});
+
+test("draw_chain: events flagged supporter (or attach) exclude each other, with no gates and no extra names", async () => {
+  const args = { deck_size: 10, copies: [{ card: "Basic Fire Energy" }], in_deck: [{ card: "Basic Fire Energy" }], goals: [{ card: "Basic Fire Energy", atLeast: 1, zone: "hand" }] };
+  const chance = async (events) => JSON.parse((await call("draw_chain", { ...args, events })).text).goals[0].probability;
+  const supporter = (label) => ({ label, draw: 1, supporter: true });
+  assert.ok(Math.abs((await chance([{ label: "A", draw: 1 }, { label: "B", draw: 1 }])) - 0.2) < 1e-3);
+  assert.ok(Math.abs((await chance([supporter("Judge"), supporter("Lillie's")])) - 0.1) < 1e-3);
+  assert.ok(Math.abs((await chance([supporter("Judge"), { label: "Attach", draw: 1, attach: true }])) - 0.2) < 1e-3);
+  assert.ok(Math.abs((await chance([{ label: "A", draw: 1, attach: true }, { label: "B", draw: 1, attach: true }])) - 0.1) < 1e-3);
 });

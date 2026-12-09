@@ -1,4 +1,4 @@
-module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawLook, chainOdds, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, stateOf, parseDecklist, pmf)
+module Odds exposing (Facts, Need, RawAction, RawEvent, RawFetch, RawLook, chainOdds, choose, drawOdds, chosenSide, drawOddsWithFacts, hasFacts, nameKey, seenCounts, stateOf, parseDecklist, pmf)
 
 {-| Draw odds from a pasted decklist and a position.
 
@@ -309,8 +309,9 @@ oddsFor poolSize copies draws prizes =
 seenNames : Side -> Maybe Position.Stadium -> List String
 seenNames side stadium =
     let
+        -- A position described in words holds its in-play cards on a stand-in Pokémon named "(in play)": it is not a card.
         pokemonNames ( _, p ) =
-            List.map .name (p.card :: p.evolvedFrom ++ p.attached)
+            List.map .name (p.card :: p.evolvedFrom ++ p.attached) |> List.filter (\name -> name /= "(in play)")
     in
     List.concatMap pokemonNames (Position.listPokemon side)
         ++ List.map .name side.hand.known
@@ -326,6 +327,13 @@ seenNames side stadium =
                 Nothing ->
                     []
            )
+
+
+{-| How many copies of each card (by name key) the player can see right now. -}
+seenCounts : Side -> Maybe Position.Stadium -> Dict String Int
+seenCounts side stadium =
+    seenNames side stadium
+        |> List.foldl (\name -> Dict.update (nameKey name) (\m -> Just (Maybe.withDefault 0 m + 1))) Dict.empty
 
 
 type alias Pool =
@@ -442,9 +450,12 @@ poolOf input =
                             ++ String.fromInt hiddenHand
                             ++ " = "
                             ++ String.fromInt pool
-                            ++ ". The odds below use "
+                            ++ " ("
+                            ++ String.fromInt (abs (unseenTotal - pool))
+                            ++ (if unseenTotal > pool then " more unseen cards than the game has: some card already seen is missing from the position" else " fewer unseen cards than the game has: a card is counted twice or the decklist is wrong")
+                            ++ "). If you typed the position by hand, list every card in play (attached Energy, Tools, cards under evolutions), the Stadium, and the whole discard pile. The odds below use "
                             ++ String.fromInt pool
-                            ++ " as the pool size and the decklist for the copies; they are off if the list or the tracking is wrong (cards in the Lost Zone are not tracked)."
+                            ++ " as the pool size and the decklist for the copies, so they are off until this is fixed: fix the input and rerun before trusting them."
                         )
 
                   else
@@ -579,6 +590,8 @@ type alias RawEvent =
     , consumes : Maybe String
     , repeat : Int
     , once : Bool
+    , supporter : Bool
+    , attach : Bool
     }
 
 
@@ -650,6 +663,12 @@ zoneOf name =
 
         "handsize" ->
             Chain.HandSizeZ
+
+        "pending" ->
+            Chain.Pending
+
+        "revealed" ->
+            Chain.InRevealed
 
         _ ->
             Chain.Everywhere
@@ -723,11 +742,20 @@ compileEvent e =
                 "shuffle" ->
                     [ Chain.Shuffle ]
 
+                "shuffle_hand" ->
+                    [ Chain.ShuffleHand ]
+
                 "prize" ->
                     [ Chain.Prize a.count ]
 
                 "discardany" ->
                     [ Chain.DiscardAny a.count ]
+
+                "hold" ->
+                    [ Chain.Hold ]
+
+                "release" ->
+                    [ Chain.Release ]
 
                 _ ->
                     []
@@ -755,6 +783,7 @@ compileEvent e =
     , actions = costs ++ looking ++ searching ++ drawing ++ List.concatMap written e.actions
     , optional = e.optional
     , once = e.once
+    , slots = (if e.supporter then [ "supporter" ] else []) ++ (if e.attach then [ "attach" ] else [])
     }
 
 
@@ -819,11 +848,18 @@ chainOdds input =
                 Dict.empty
                 (List.map nameKey (input.facts.top ++ input.facts.bottom) ++ List.map Tuple.first (topRegion.has ++ bottomRegion.has))
 
+        addCounts a b =
+            Dict.foldl (\k c acc -> Dict.insert k (c + (Dict.get k acc |> Maybe.withDefault 0)) acc) a b
+
+        -- `in_deck` counts the copies in the deck INCLUDING the ones placed by known_top / known_bottom / in_top / in_bottom: "Stamp is in
+        -- the deck" and "Stamp is among the bottom 4" are one copy, not two. Only the copies beyond the placed ones are at random places.
+        inDeckBeyondPlaced =
+            factCounts input.facts.inDeck
+                |> Dict.map (\k c -> max 0 (c - (Dict.get k placedCopies |> Maybe.withDefault 0)))
+
         -- The copies the facts talk about exist, even with no decklist.
         needed =
-            factCounts (input.facts.prized ++ input.facts.inDeck)
-                |> Dict.toList
-                |> List.foldl (\( k, c ) acc -> Dict.insert k (c + (Dict.get k placedCopies |> Maybe.withDefault 0)) acc) placedCopies
+            addCounts (addCounts (factCounts input.facts.prized) inDeckBeyondPlaced) placedCopies
 
         listed =
             p00.unseen
@@ -873,7 +909,7 @@ chainOdds input =
             max 0 ((Dict.get k p.unseen |> Maybe.withDefault 0) - (Dict.get k placedCopies |> Maybe.withDefault 0))
 
         sureWanted =
-            factCounts (input.facts.inDeck ++ List.map (\name -> { card = name, count = 1000 }) input.facts.notPrized)
+            addCounts inDeckBeyondPlaced (factCounts (List.map (\name -> { card = name, count = 1000 }) input.facts.notPrized))
 
         sureCounts =
             Dict.map (\k c -> min c (room k)) sureWanted
@@ -1036,6 +1072,7 @@ chainOdds input =
                                         r.expected
                                     )
                               )
+                            , ( "size", Encode.object [ ( "states", Encode.int r.totalStates ), ( "transitions", Encode.int r.totalTransitions ), ( "limits", Encode.object [ ( "states", Encode.int Chain.maxStates ), ( "transitions", Encode.int Chain.maxTransitions ) ] ) ] )
                             , ( "method", Encode.string "Exact: every way the cards can fall is followed, over the cards named in the chain. The deck is a stack: the unseen cards in random order (deck + prizes + hidden hand), except the blocks the chain put on its top or bottom, which later draws reach in order; a shuffle forgets them. An event happens only when its conditions hold; an optional event is played when that gives the first goal the better chance, given what the player knows at that point. Cards matched by name." )
                             ]
                                 ++ (if List.isEmpty r.decisions then
@@ -1106,6 +1143,8 @@ drawOddsWithFacts input =
             , actions = []
             , optional = False
             , once = False
+            , supporter = False
+            , attach = False
             , when = []
             , consumes = Nothing
             , repeat = 1
@@ -1177,7 +1216,7 @@ drawOddsWithFacts input =
 discard pile, the unseen copies, and `facts` in the shape `draw_odds`, `draw_chain` and `check_plan` accept. Only what the log
 really tells goes into `facts` (the unknown Prize count, a card known to be on top of the deck); everything else is for the caller
 to add from what it knows of the card effects. -}
-stateOf : { position : Position, decklist : String, player : Maybe String, knownTop : List String } -> List ( String, Value )
+stateOf : { position : Position, decklist : String, player : Maybe String, knownTop : List String, everSeen : Dict String Int } -> List ( String, Value )
 stateOf input =
     let
         p =
@@ -1222,9 +1261,41 @@ stateOf input =
                             Nothing
                     )
 
+        -- A copy the player could see earlier in the game (hand, play, discard) and cannot see now went back into the deck by a
+        -- shuffle: Prize cards are set aside before the game and never seen, so such a copy is in the deck, not Prized.
+        seenNow =
+            seenCounts side input.position.stadium
+
+        knownInDeck =
+            p.deck.cards
+                |> List.filterMap
+                    (\c ->
+                        let
+                            key =
+                                nameKey c.name
+
+                            unseenCopies =
+                                Dict.get key p.unseen |> Maybe.withDefault 0
+
+                            returned =
+                                min unseenCopies (Dict.get key input.everSeen |> Maybe.withDefault 0 |> (\ever -> ever - (Dict.get key seenNow |> Maybe.withDefault 0)))
+                        in
+                        if returned > 0 then
+                            Just ( c.name, returned )
+
+                        else
+                            Nothing
+                    )
+
         facts =
             ( "prizes", Encode.int side.prizesLeft )
-                :: (if List.isEmpty input.knownTop then
+                :: (if decklistGiven && not (List.isEmpty knownInDeck) then
+                        [ ( "in_deck", Encode.list (\( n, c ) -> Encode.object [ ( "card", Encode.string n ), ( "count", Encode.int c ) ]) knownInDeck ) ]
+
+                    else
+                        []
+                   )
+                ++ (if List.isEmpty input.knownTop then
                         []
 
                     else
@@ -1244,8 +1315,25 @@ stateOf input =
     , ( "board", encodeCounts (byName board) )
     , ( "discard", encodeCounts (byName (List.map .name side.discard)) )
     ]
+        ++ (case input.position.stadium of
+                Just st ->
+                    if st.player == side.player then
+                        [ ( "stadium", encodeCounts (byName (List.map .name (st.card :: st.otherHalves))) ) ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+           )
         ++ (if decklistGiven then
                 [ ( "unseenCopies", encodeCounts unseen ) ]
+                    ++ (if List.isEmpty knownInDeck then
+                            []
+
+                        else
+                            [ ( "knownInDeck", encodeCounts knownInDeck ) ]
+                       )
 
             else
                 []
