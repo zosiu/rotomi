@@ -1861,9 +1861,9 @@ var _Platform_worker = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.gB,
-		impl.hd,
-		impl.g6,
+		impl.gD,
+		impl.hf,
+		impl.g8,
 		function() { return function() {} }
 	);
 });
@@ -2727,7 +2727,7 @@ var _VirtualDom_mapEventTuple = F2(function(func, tuple)
 var _VirtualDom_mapEventRecord = F2(function(func, record)
 {
 	return {
-		gG: func(record.gG),
+		gI: func(record.gI),
 		dW: record.dW,
 		dH: record.dH
 	}
@@ -2997,7 +2997,7 @@ function _VirtualDom_makeCallback(eventNode, initialHandler)
 		// 3 = Custom
 
 		var value = result.a;
-		var message = !tag ? value : tag < 3 ? value.a : value.gG;
+		var message = !tag ? value : tag < 3 ? value.a : value.gI;
 		var stopPropagation = tag == 1 ? value.b : tag == 3 && value.dW;
 		var currentEventNode = (
 			stopPropagation && event.stopPropagation(),
@@ -3951,11 +3951,11 @@ var _Browser_element = _Debugger_element || F4(function(impl, flagDecoder, debug
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.gB,
-		impl.hd,
-		impl.g6,
+		impl.gD,
+		impl.hf,
+		impl.g8,
 		function(sendToApp, initialModel) {
-			var view = impl.hf;
+			var view = impl.hh;
 			/**/
 			var domNode = args['node'];
 			//*/
@@ -3987,12 +3987,12 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.gB,
-		impl.hd,
-		impl.g6,
+		impl.gD,
+		impl.hf,
+		impl.g8,
 		function(sendToApp, initialModel) {
 			var divertHrefToApp = impl.dP && impl.dP(sendToApp)
-			var view = impl.hf;
+			var view = impl.hh;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -4005,7 +4005,7 @@ var _Browser_document = _Debugger_document || F4(function(impl, flagDecoder, deb
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.fP) && (_VirtualDom_doc.title = title = doc.fP);
+				(title !== doc.fR) && (_VirtualDom_doc.title = title = doc.fR);
 			});
 		}
 	);
@@ -4061,8 +4061,8 @@ function _Browser_makeAnimator(model, draw)
 
 function _Browser_application(impl)
 {
-	var onUrlChange = impl.gT;
-	var onUrlRequest = impl.gU;
+	var onUrlChange = impl.gV;
+	var onUrlRequest = impl.gW;
 	var key = function() { key.a(onUrlChange(_Browser_getUrl())); };
 
 	return _Browser_document({
@@ -4082,9 +4082,9 @@ function _Browser_application(impl)
 					var next = $elm$url$Url$fromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.fm === next.fm
+							&& curr.fo === next.fo
 							&& curr.eT === next.eT
-							&& curr.fg.a === next.fg.a
+							&& curr.fi.a === next.fi.a
 						)
 							? $elm$browser$Browser$Internal(next)
 							: $elm$browser$Browser$External(href)
@@ -4092,13 +4092,13 @@ function _Browser_application(impl)
 				}
 			});
 		},
-		gB: function(flags)
+		gD: function(flags)
 		{
-			return A3(impl.gB, flags, _Browser_getUrl(), key);
+			return A3(impl.gD, flags, _Browser_getUrl(), key);
 		},
+		hh: impl.hh,
 		hf: impl.hf,
-		hd: impl.hd,
-		g6: impl.g6
+		g8: impl.g8
 	});
 }
 
@@ -4164,17 +4164,17 @@ var _Browser_decodeEvent = F2(function(decoder, event)
 function _Browser_visibilityInfo()
 {
 	return (typeof _VirtualDom_doc.hidden !== 'undefined')
-		? { k: 'hidden', ge: 'visibilitychange' }
+		? { k: 'hidden', gg: 'visibilitychange' }
 		:
 	(typeof _VirtualDom_doc.mozHidden !== 'undefined')
-		? { k: 'mozHidden', ge: 'mozvisibilitychange' }
+		? { k: 'mozHidden', gg: 'mozvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.msHidden !== 'undefined')
-		? { k: 'msHidden', ge: 'msvisibilitychange' }
+		? { k: 'msHidden', gg: 'msvisibilitychange' }
 		:
 	(typeof _VirtualDom_doc.webkitHidden !== 'undefined')
-		? { k: 'webkitHidden', ge: 'webkitvisibilitychange' }
-		: { k: 'hidden', ge: 'visibilitychange' };
+		? { k: 'webkitHidden', gg: 'webkitvisibilitychange' }
+		: { k: 'hidden', gg: 'visibilitychange' };
 }
 
 
@@ -4255,11 +4255,11 @@ var _Browser_call = F2(function(functionName, id)
 function _Browser_getViewport()
 {
 	return {
-		fA: _Browser_getScene(),
-		fV: {
-			f_: _Browser_window.pageXOffset,
-			f$: _Browser_window.pageYOffset,
-			fY: _Browser_doc.documentElement.clientWidth,
+		fC: _Browser_getScene(),
+		fX: {
+			f0: _Browser_window.pageXOffset,
+			f1: _Browser_window.pageYOffset,
+			f_: _Browser_doc.documentElement.clientWidth,
 			eR: _Browser_doc.documentElement.clientHeight
 		}
 	};
@@ -4270,7 +4270,7 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		fY: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		f_: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
 		eR: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
@@ -4294,14 +4294,14 @@ function _Browser_getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			fA: {
-				fY: node.scrollWidth,
+			fC: {
+				f_: node.scrollWidth,
 				eR: node.scrollHeight
 			},
-			fV: {
-				f_: node.scrollLeft,
-				f$: node.scrollTop,
-				fY: node.clientWidth,
+			fX: {
+				f0: node.scrollLeft,
+				f1: node.scrollTop,
+				f_: node.clientWidth,
 				eR: node.clientHeight
 			}
 		};
@@ -4332,17 +4332,17 @@ function _Browser_getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			fA: _Browser_getScene(),
-			fV: {
-				f_: x,
-				f$: y,
-				fY: _Browser_doc.documentElement.clientWidth,
+			fC: _Browser_getScene(),
+			fX: {
+				f0: x,
+				f1: y,
+				f_: _Browser_doc.documentElement.clientWidth,
 				eR: _Browser_doc.documentElement.clientHeight
 			},
-			gr: {
-				f_: x + rect.left,
-				f$: y + rect.top,
-				fY: rect.width,
+			gt: {
+				f0: x + rect.left,
+				f1: y + rect.top,
+				f_: rect.width,
 				eR: rect.height
 			}
 		};
@@ -4395,10 +4395,10 @@ var _Http_toTask = F3(function(router, toTask, request)
 		xhr.addEventListener('error', function() { done($elm$http$Http$NetworkError_); });
 		xhr.addEventListener('timeout', function() { done($elm$http$Http$Timeout_); });
 		xhr.addEventListener('load', function() { done(_Http_toResponse(request.aZ.b, xhr)); });
-		$elm$core$Maybe$isJust(request.hb) && _Http_track(router, xhr, request.hb.a);
+		$elm$core$Maybe$isJust(request.hd) && _Http_track(router, xhr, request.hd.a);
 
 		try {
-			xhr.open(request.gH, request.D, true);
+			xhr.open(request.gJ, request.D, true);
 		} catch (e) {
 			return done($elm$http$Http$BadUrl_(request.D));
 		}
@@ -4417,13 +4417,13 @@ var _Http_toTask = F3(function(router, toTask, request)
 
 function _Http_configureRequest(xhr, request)
 {
-	for (var headers = request.gy; headers.b; headers = headers.b) // WHILE_CONS
+	for (var headers = request.gA; headers.b; headers = headers.b) // WHILE_CONS
 	{
 		xhr.setRequestHeader(headers.a.a, headers.a.b);
 	}
-	xhr.timeout = request.g9.a || 0;
+	xhr.timeout = request.hb.a || 0;
 	xhr.responseType = request.aZ.d;
-	xhr.withCredentials = request.f2;
+	xhr.withCredentials = request.f4;
 }
 
 
@@ -4445,9 +4445,9 @@ function _Http_toMetadata(xhr)
 {
 	return {
 		D: xhr.responseURL,
-		g4: xhr.status,
-		g5: xhr.statusText,
-		gy: _Http_parseHeaders(xhr.getAllResponseHeaders())
+		g6: xhr.status,
+		g7: xhr.statusText,
+		gA: _Http_parseHeaders(xhr.getAllResponseHeaders())
 	};
 }
 
@@ -4542,14 +4542,14 @@ function _Http_track(router, xhr, tracker)
 	xhr.upload.addEventListener('progress', function(event) {
 		if (xhr.c) { return; }
 		_Scheduler_rawSpawn(A2($elm$core$Platform$sendToSelf, router, _Utils_Tuple2(tracker, $elm$http$Http$Sending({
-			g2: event.loaded,
+			g4: event.loaded,
 			B: event.total
 		}))));
 	});
 	xhr.addEventListener('progress', function(event) {
 		if (xhr.c) { return; }
 		_Scheduler_rawSpawn(A2($elm$core$Platform$sendToSelf, router, _Utils_Tuple2(tracker, $elm$http$Http$Receiving({
-			gY: event.loaded,
+			g_: event.loaded,
 			B: event.lengthComputable ? $elm$core$Maybe$Just(event.total) : $elm$core$Maybe$Nothing
 		}))));
 	});
@@ -5083,7 +5083,7 @@ var $elm$url$Url$Http = 0;
 var $elm$url$Url$Https = 1;
 var $elm$url$Url$Url = F6(
 	function (protocol, host, port_, path, query, fragment) {
-		return {eI: fragment, eT: host, fd: path, fg: port_, fm: protocol, fn: query};
+		return {eI: fragment, eT: host, ff: path, fi: port_, fo: protocol, fp: query};
 	});
 var $elm$core$String$contains = _String_contains;
 var $elm$core$String$length = _String_length;
@@ -6101,7 +6101,7 @@ var $elm$http$Http$resolve = F2(
 			case 3:
 				var metadata = response.a;
 				return $elm$core$Result$Err(
-					$elm$http$Http$BadStatus(metadata.g4));
+					$elm$http$Http$BadStatus(metadata.g6));
 			default:
 				var body = response.b;
 				return A2(
@@ -6145,7 +6145,7 @@ var $elm$http$Http$Request = function (a) {
 };
 var $elm$http$Http$State = F2(
 	function (reqs, subs) {
-		return {ft: reqs, fH: subs};
+		return {fv: reqs, fJ: subs};
 	});
 var $elm$http$Http$init = $elm$core$Task$succeed(
 	A2($elm$http$Http$State, $elm$core$Dict$empty, _List_Nil));
@@ -6189,7 +6189,7 @@ var $elm$http$Http$updateReqs = F3(
 					return A2(
 						$elm$core$Task$andThen,
 						function (pid) {
-							var _v4 = req.hb;
+							var _v4 = req.hd;
 							if (_v4.$ === 1) {
 								return A3($elm$http$Http$updateReqs, router, otherCmds, reqs);
 							} else {
@@ -6219,7 +6219,7 @@ var $elm$http$Http$onEffects = F4(
 				return $elm$core$Task$succeed(
 					A2($elm$http$Http$State, reqs, subs));
 			},
-			A3($elm$http$Http$updateReqs, router, cmds, state.ft));
+			A3($elm$http$Http$updateReqs, router, cmds, state.fv));
 	});
 var $elm$http$Http$maybeSend = F4(
 	function (router, desiredTracker, progress, _v0) {
@@ -6244,7 +6244,7 @@ var $elm$http$Http$onSelfMsg = F3(
 				A2(
 					$elm$core$List$filterMap,
 					A3($elm$http$Http$maybeSend, router, tracker, progress),
-					state.fH)));
+					state.fJ)));
 	});
 var $elm$http$Http$Cancel = function (a) {
 	return {$: 0, a: a};
@@ -6258,13 +6258,13 @@ var $elm$http$Http$cmdMap = F2(
 			var r = cmd.a;
 			return $elm$http$Http$Request(
 				{
-					f2: r.f2,
+					f4: r.f4,
 					cr: r.cr,
 					aZ: A2(_Http_mapExpect, func, r.aZ),
-					gy: r.gy,
-					gH: r.gH,
-					g9: r.g9,
+					gA: r.gA,
+					gJ: r.gJ,
 					hb: r.hb,
+					hd: r.hd,
 					D: r.D
 				});
 		}
@@ -6288,7 +6288,7 @@ var $elm$http$Http$subscription = _Platform_leaf('Http');
 var $elm$http$Http$request = function (r) {
 	return $elm$http$Http$command(
 		$elm$http$Http$Request(
-			{f2: false, cr: r.cr, aZ: r.aZ, gy: r.gy, gH: r.gH, g9: r.g9, hb: r.hb, D: r.D}));
+			{f4: false, cr: r.cr, aZ: r.aZ, gA: r.gA, gJ: r.gJ, hb: r.hb, hd: r.hd, D: r.D}));
 };
 var $author$project$Main$trainingCourtAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl1cnV2cGJnc3VrcWlhZWR1YWF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MjM2NDA2MDcsImV4cCI6MjAzOTIxNjYwN30.GtRRwMpiMMmbcpUci9xXqthWhgL5daKvsUZUaRgFPkI';
 var $author$project$Main$trainingCourtSupabaseUrl = 'https://yuruvpbgsukqiaeduaay.supabase.co';
@@ -6304,20 +6304,20 @@ var $author$project$Main$fetchTrainingCourtLog = F4(
 						$elm$json$Json$Decode$index,
 						0,
 						A2($elm$json$Json$Decode$field, 'log', $elm$json$Json$Decode$string))),
-				gy: _List_fromArray(
+				gA: _List_fromArray(
 					[
 						A2($elm$http$Http$header, 'apikey', $author$project$Main$trainingCourtAnonKey),
 						A2($elm$http$Http$header, 'Authorization', 'Bearer ' + $author$project$Main$trainingCourtAnonKey)
 					]),
-				gH: 'GET',
-				g9: $elm$core$Maybe$Nothing,
+				gJ: 'GET',
 				hb: $elm$core$Maybe$Nothing,
+				hd: $elm$core$Maybe$Nothing,
 				D: $author$project$Main$trainingCourtSupabaseUrl + ('/rest/v1/logs?select=log&id=eq.' + uuid)
 			});
 	});
 var $elm$http$Http$get = function (r) {
 	return $elm$http$Http$request(
-		{cr: $elm$http$Http$emptyBody, aZ: r.aZ, gy: _List_Nil, gH: 'GET', g9: $elm$core$Maybe$Nothing, hb: $elm$core$Maybe$Nothing, D: r.D});
+		{cr: $elm$http$Http$emptyBody, aZ: r.aZ, gA: _List_Nil, gJ: 'GET', hb: $elm$core$Maybe$Nothing, hd: $elm$core$Maybe$Nothing, D: r.D});
 };
 var $elm$core$Platform$Cmd$batch = _Platform_batch;
 var $elm$core$Platform$Cmd$none = $elm$core$Platform$Cmd$batch(_List_Nil);
@@ -6379,7 +6379,7 @@ var $author$project$Main$validLanguage = function (code) {
 		A2($elm$core$List$map, $elm$core$Tuple$first, $author$project$CardSource$languages)) ? code : 'en';
 };
 var $author$project$Main$init = function (flags) {
-	var url = $elm$core$String$trim(flags.fs);
+	var url = $elm$core$String$trim(flags.fu);
 	if ($elm$core$String$isEmpty(url)) {
 		return _Utils_Tuple2(
 			A3(
@@ -6421,7 +6421,7 @@ var $elm$browser$Browser$Events$MySub = F3(
 	});
 var $elm$browser$Browser$Events$State = F2(
 	function (subs, pids) {
-		return {fe: pids, fH: subs};
+		return {fg: pids, fJ: subs};
 	});
 var $elm$browser$Browser$Events$init = $elm$core$Task$succeed(
 	A2($elm$browser$Browser$Events$State, _List_Nil, $elm$core$Dict$empty));
@@ -6603,7 +6603,7 @@ var $elm$browser$Browser$Events$onEffects = F3(
 			stepLeft,
 			stepBoth,
 			stepRight,
-			state.fe,
+			state.fg,
 			$elm$core$Dict$fromList(newSubs),
 			_Utils_Tuple3(_List_Nil, $elm$core$Dict$empty, _List_Nil));
 		var deadPids = _v0.a;
@@ -6641,7 +6641,7 @@ var $elm$browser$Browser$Events$onSelfMsg = F3(
 			var decoder = _v3.c;
 			return _Utils_eq(subKey, key) ? A2(_Browser_decodeEvent, decoder, event) : $elm$core$Maybe$Nothing;
 		};
-		var messages = A2($elm$core$List$filterMap, toMessage, state.fH);
+		var messages = A2($elm$core$List$filterMap, toMessage, state.fJ);
 		return A2(
 			$elm$core$Task$andThen,
 			function (_v1) {
@@ -6745,41 +6745,41 @@ var $author$project$Main$apiCardToCardData = function (card) {
 		d1: A2(
 			$elm$core$List$map,
 			function (a) {
-				return {cV: 'Ability', aG: a.fO, bj: a.bj};
+				return {cV: 'Ability', aH: a.fQ, bj: a.bj};
 			},
 			card.d1),
 		d8: A2(
 			$elm$core$List$map,
 			function (a) {
-				return {em: a.em, gk: a.gk, aG: a.fO, bj: a.bj};
+				return {em: a.em, gm: a.gm, aH: a.fQ, bj: a.bj};
 			},
 			card.d8),
 		eg: $elm$core$Maybe$Just(card.eg),
 		_: $elm$core$Maybe$Just(card.eV),
 		bL: $elm$core$Maybe$Nothing,
 		bj: $elm$core$Maybe$Just(card.bj),
-		fq: card.fq,
+		fs: card.fs,
 		c: card.c,
 		bq: (card.eg === 'pokemon') ? $elm$core$Maybe$Just(
 			{
 				eD: card.eD,
 				eU: card.eU,
-				fv: A2(
+				fx: A2(
 					$elm$core$Maybe$map,
 					function (m) {
-						return {gs: m.gs, he: m.he};
+						return {gu: m.gu, hg: m.hg};
 					},
-					card.fv),
-				cI: card.fy,
-				fU: card.fU,
-				fW: A2(
+					card.fx),
+				cI: card.fA,
+				fW: card.fW,
+				fY: A2(
 					$elm$core$Maybe$map,
 					function (m) {
-						return {gs: m.gs, he: m.he};
+						return {gu: m.gu, hg: m.hg};
 					},
-					card.fW)
+					card.fY)
 			}) : $elm$core$Maybe$Nothing,
-		fJ: card.fJ
+		fL: card.fL
 	};
 };
 var $elm$core$String$replace = F3(
@@ -6831,10 +6831,10 @@ var $author$project$Main$basicEnergyCardData = function (name) {
 				_: $elm$core$Maybe$Just(u),
 				bL: $elm$core$Maybe$Nothing,
 				bj: $elm$core$Maybe$Just(name),
-				fq: $elm$core$Maybe$Nothing,
+				fs: $elm$core$Maybe$Nothing,
 				c: $elm$core$Maybe$Nothing,
 				bq: $elm$core$Maybe$Nothing,
-				fJ: _List_fromArray(
+				fL: _List_fromArray(
 					['Basic Energy'])
 			};
 		},
@@ -6956,7 +6956,7 @@ var $author$project$Main$currentUrl = function (model) {
 };
 var $author$project$CardSource$ApiMatchup = F2(
 	function (energy, value) {
-		return {gs: energy, he: value};
+		return {gu: energy, hg: value};
 	});
 var $author$project$CardSource$andMap = $elm$json$Json$Decode$map2($elm$core$Basics$apR);
 var $elm$core$String$toUpper = _String_toUpper;
@@ -7026,9 +7026,9 @@ var $author$project$CardSource$moveDecoder = A5(
 		function (name, text, cost, damage) {
 			return {
 				em: cost,
-				gk: damage,
+				gm: damage,
 				bj: name,
-				fO: $author$project$CardSource$cleanText(text)
+				fQ: $author$project$CardSource$cleanText(text)
 			};
 		}),
 	A2($elm$json$Json$Decode$field, 'name', $elm$json$Json$Decode$string),
@@ -7211,18 +7211,18 @@ var $author$project$CardSource$cardDecoder = function (category) {
 																																			eV: image,
 																																			bK: $elm$core$String$toLower(set) + ('|' + number),
 																																			bj: $author$project$CardSource$sanitiseName(name),
-																																			fq: regulation,
-																																			fv: resistance,
-																																			fy: retreat,
+																																			fs: regulation,
+																																			fx: resistance,
+																																			fA: retreat,
 																																			c: A2($elm$core$Maybe$map, $author$project$CardSource$cleanText, rule),
-																																			fJ: (_Utils_eq(
+																																			fL: (_Utils_eq(
 																																				rarity,
 																																				$elm$core$Maybe$Just('Ace')) && (!A2($elm$core$List$member, 'ACE SPEC', subtypes))) ? _Utils_ap(
 																																				subtypes,
 																																				_List_fromArray(
 																																					['ACE SPEC'])) : subtypes,
-																																			fU: types,
-																																			fW: weakness
+																																			fW: types,
+																																			fY: weakness
 																																		};
 																																	};
 																																};
@@ -7277,7 +7277,7 @@ var $author$project$CardSource$decodeResponse = function (body) {
 							F4(
 								function (pokemon, trainer, energy, errors) {
 									return {
-										gd: _Utils_ap(
+										gf: _Utils_ap(
 											pokemon,
 											_Utils_ap(trainer, energy)),
 										eC: errors
@@ -7296,7 +7296,7 @@ var $author$project$CardSource$decodeResponse = function (body) {
 										$elm$json$Json$Decode$succeed(_List_Nil)
 									])))),
 						$elm$json$Json$Decode$succeed(
-						{gd: _List_Nil, eC: _List_Nil})
+						{gf: _List_Nil, eC: _List_Nil})
 					])),
 			body));
 };
@@ -7627,7 +7627,7 @@ var $author$project$CardSource$lookupFor = function (card) {
 };
 var $elm$http$Http$post = function (r) {
 	return $elm$http$Http$request(
-		{cr: r.cr, aZ: r.aZ, gy: _List_Nil, gH: 'POST', g9: $elm$core$Maybe$Nothing, hb: $elm$core$Maybe$Nothing, D: r.D});
+		{cr: r.cr, aZ: r.aZ, gA: _List_Nil, gJ: 'POST', hb: $elm$core$Maybe$Nothing, hd: $elm$core$Maybe$Nothing, D: r.D});
 };
 var $elm$url$Url$percentEncode = _Url_percentEncode;
 var $author$project$CardSource$requestBody = F2(
@@ -7844,7 +7844,7 @@ var $author$project$Odds$decklistLines = function (text) {
 					return {
 						z: count,
 						bj: bare,
-						fh: function () {
+						fj: function () {
 							var _v1 = $elm$core$List$reverse(
 								$elm$core$String$words(name));
 							if (_v1.b && _v1.b.b) {
@@ -7900,7 +7900,7 @@ var $author$project$Main$deckLineRefs = function (decklist) {
 						},
 						line.z);
 				},
-				line.fh);
+				line.fj);
 		},
 		$author$project$Odds$decklistLines(decklist));
 };
@@ -8059,10 +8059,10 @@ var $author$project$Main$imageOnlyCardData = function (ref) {
 				_: $elm$core$Maybe$Just(url),
 				bL: $elm$core$Maybe$Nothing,
 				bj: $elm$core$Maybe$Just(ref.bj),
-				fq: $elm$core$Maybe$Nothing,
+				fs: $elm$core$Maybe$Nothing,
 				c: $elm$core$Maybe$Nothing,
 				bq: $elm$core$Maybe$Nothing,
-				fJ: _List_Nil
+				fL: _List_Nil
 			};
 		},
 		$author$project$CardSource$exactImageFor(ref));
@@ -8262,11 +8262,11 @@ var $author$project$Replay$parseMatchResult = function (text) {
 			var reasonWords = _v0.b;
 			return $elm$core$String$isEmpty(winner) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
 				{
-					gX: A2(
+					gZ: A2(
 						$elm$core$String$join,
 						' ',
 						$elm$core$List$reverse(reasonWords)),
-					fZ: winner
+					f$: winner
 				});
 		} else {
 			return $elm$core$Maybe$Nothing;
@@ -8445,7 +8445,7 @@ var $author$project$Replay$identifyPlayers = function (sections) {
 			return $elm$core$Maybe$Just(
 				{
 					ec: _Utils_eq(p1, red) ? p2 : p1,
-					fo: red
+					fq: red
 				});
 		} else {
 			return $elm$core$Maybe$Nothing;
@@ -8546,7 +8546,7 @@ var $author$project$Replay$processLine = F2(
 					var maybeNumber = _v0.a.dr;
 					var newCount = state.bX + 1;
 					var turn = {
-						e7: A2($elm$core$Maybe$withDefault, newCount, maybeNumber),
+						e9: A2($elm$core$Maybe$withDefault, newCount, maybeNumber),
 						e: player
 					};
 					return {
@@ -8585,10 +8585,10 @@ var $author$project$Replay$resolveTurnPlayers = F2(
 		} else {
 			var players = maybePlayers.a;
 			var other = function (name) {
-				return _Utils_eq(name, players.fo) ? players.ec : players.fo;
+				return _Utils_eq(name, players.fq) ? players.ec : players.fq;
 			};
 			var isKnown = function (name) {
-				return _Utils_eq(name, players.fo) || _Utils_eq(name, players.ec);
+				return _Utils_eq(name, players.fq) || _Utils_eq(name, players.ec);
 			};
 			var actor = function (lines) {
 				return $elm$core$List$head(
@@ -8604,7 +8604,7 @@ var $author$project$Replay$resolveTurnPlayers = F2(
 											return A2($elm$core$String$startsWith, n + ' ', text) || A2($elm$core$String$startsWith, n + '\'s ', text);
 										},
 										_List_fromArray(
-											[players.fo, players.ec])));
+											[players.fq, players.ec])));
 							} else {
 								return $elm$core$Maybe$Nothing;
 							}
@@ -9003,10 +9003,10 @@ var $author$project$Action$tryAttached = function (raw) {
 					if ((!_v5.a.$) && (!_v5.b.$)) {
 						var itemCard = _v5.a.a;
 						var pCard = _v5.b.a;
-						var pokemon = {j: pCard, aI: $elm$core$Maybe$Nothing, e: player};
+						var pokemon = {j: pCard, aJ: $elm$core$Maybe$Nothing, e: player};
 						return $elm$core$Maybe$Just(
 							$author$project$Action$Attached(
-								{gC: itemCard, e: player, bl: pos, ck: pokemon}));
+								{gE: itemCard, e: player, bl: pos, ck: pokemon}));
 					} else {
 						return $elm$core$Maybe$Nothing;
 					}
@@ -9097,7 +9097,7 @@ var $author$project$Action$parsePokemonRef = function (str) {
 			return $author$project$Action$isCardId(rawId) ? $elm$core$Maybe$Just(
 				{
 					j: {bh: rawId, bj: name},
-					aI: $elm$core$Maybe$Nothing,
+					aJ: $elm$core$Maybe$Nothing,
 					e: player
 				}) : $elm$core$Maybe$Nothing;
 		} else {
@@ -9113,7 +9113,7 @@ var $author$project$Action$parsePokemonRef = function (str) {
 			return $elm$core$String$isEmpty(name) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
 				{
 					j: {bh: name, bj: name},
-					aI: $elm$core$Maybe$Nothing,
+					aJ: $elm$core$Maybe$Nothing,
 					e: player
 				});
 		} else {
@@ -9178,7 +9178,7 @@ var $author$project$Action$tryChoseOption = function (raw) {
 			return $elm$core$Maybe$Just(
 				$author$project$Action$ChoseOption(
 					{
-						gW: $elm$core$String$trimRight(option),
+						gY: $elm$core$String$trimRight(option),
 						e: player
 					}));
 		} else {
@@ -9205,7 +9205,7 @@ var $author$project$Action$tryCoinFlipChoice = function (raw) {
 					A2($elm$core$String$split, ' for', choicePart)));
 			return $elm$core$Maybe$Just(
 				$author$project$Action$CoinFlipChoice(
-					{gg: choice, e: player}));
+					{gi: choice, e: player}));
 		} else {
 			return $elm$core$Maybe$Nothing;
 		}
@@ -9395,7 +9395,7 @@ var $author$project$Action$tryDevolved = function (raw) {
 						var to = _v6.b.a;
 						return $elm$core$Maybe$Just(
 							$author$project$Action$Devolved(
-								{ca: from, aI: $elm$core$Maybe$Nothing, fb: owner, e: player, bl: position, cm: to}));
+								{ca: from, aJ: $elm$core$Maybe$Nothing, fd: owner, e: player, bl: position, cm: to}));
 					} else {
 						return $elm$core$Maybe$Nothing;
 					}
@@ -9579,7 +9579,7 @@ var $author$project$Action$tryDrewCard = function (raw) {
 				var card = _v2.a;
 				return $elm$core$Maybe$Just(
 					$author$project$Action$DrewCard(
-						{f3: andPlayed, j: card, e: player}));
+						{f5: andPlayed, j: card, e: player}));
 			} else {
 				return $elm$core$Maybe$Nothing;
 			}
@@ -9671,7 +9671,7 @@ var $author$project$Action$tryEvolved = function (raw) {
 						var to = _v5.b.a;
 						return $elm$core$Maybe$Just(
 							$author$project$Action$Evolved(
-								{ca: from, aI: $elm$core$Maybe$Nothing, e: player, bl: pos, cm: to}));
+								{ca: from, aJ: $elm$core$Maybe$Nothing, e: player, bl: pos, cm: to}));
 					} else {
 						return $elm$core$Maybe$Nothing;
 					}
@@ -9699,7 +9699,7 @@ var $author$project$Action$tryGoDecision = function (raw) {
 			var first = A2($elm$core$String$startsWith, 'first', choice);
 			return $elm$core$Maybe$Just(
 				$author$project$Action$GoDecision(
-					{gv: first, e: player}));
+					{gx: first, e: player}));
 		} else {
 			return $elm$core$Maybe$Nothing;
 		}
@@ -9969,7 +9969,7 @@ var $author$project$Action$tryMovedToDiscard = function (raw) {
 					var n = _v4.a;
 					return $elm$core$Maybe$Just(
 						$author$project$Action$MovedToDiscard(
-							{z: n, gK: mover, fb: ownerName}));
+							{z: n, gM: mover, fd: ownerName}));
 				} else {
 					return $elm$core$Maybe$Nothing;
 				}
@@ -10067,7 +10067,7 @@ var $author$project$Action$tryMulliganBonus = function (raw) {
 					return $elm$core$Maybe$Just(
 						$author$project$Action$MulliganBonus(
 							{
-								f8: A3(
+								ga: A3(
 									$elm$core$String$replace,
 									'.',
 									'',
@@ -10349,7 +10349,7 @@ var $author$project$Action$tryPoisonCheckupDamage = function (raw) {
 						$elm$core$Maybe$map,
 						function (pokemon) {
 							return $author$project$Action$PoisonCheckupDamage(
-								{gj: n, ag: pokemon});
+								{gl: n, ag: pokemon});
 						},
 						$author$project$Action$parsePokemonRef(pokemonFull));
 				} else {
@@ -10460,7 +10460,7 @@ var $author$project$Action$tryRetreated = function (raw) {
 				$elm$core$Maybe$map,
 				function (card) {
 					return $author$project$Action$Retreated(
-						{j: card, aI: $elm$core$Maybe$Nothing, e: player});
+						{j: card, aJ: $elm$core$Maybe$Nothing, e: player});
 				},
 				$author$project$Action$parseCardRef(rest));
 		} else {
@@ -10683,7 +10683,7 @@ var $author$project$Action$trySwitched = function (raw) {
 				var toRef = _v2.b.a;
 				return $elm$core$Maybe$Just(
 					$author$project$Action$Switched(
-						{ca: fromRef.j, gw: $elm$core$Maybe$Nothing, e: fromRef.e, cm: toRef.j, ha: $elm$core$Maybe$Nothing}));
+						{ca: fromRef.j, gy: $elm$core$Maybe$Nothing, e: fromRef.e, cm: toRef.j, hc: $elm$core$Maybe$Nothing}));
 			} else {
 				return $elm$core$Maybe$Nothing;
 			}
@@ -10931,7 +10931,7 @@ var $author$project$Action$tryUsedAttack = function (raw) {
 									dt: modifier,
 									cE: move,
 									ck: $elm$core$Maybe$Just(
-										{gk: damage, go: defender})
+										{gm: damage, gq: defender})
 								}));
 					} else {
 						return $elm$core$Maybe$Just(
@@ -11224,7 +11224,7 @@ var $author$project$Action$groupHelp = F2(
 					var $temp$lines = remaining,
 						$temp$acc = A2(
 						$elm$core$List$cons,
-						{a6: action, ei: _List_Nil, eu: details, eA: _List_Nil, e0: _List_Nil, fk: _List_Nil, bn: raw, fN: _List_Nil},
+						{a6: action, ei: _List_Nil, eu: details, eA: _List_Nil, e2: _List_Nil, fm: _List_Nil, bn: raw, fP: _List_Nil},
 						acc);
 					lines = $temp$lines;
 					acc = $temp$acc;
@@ -11590,7 +11590,7 @@ var $author$project$Main$saveDecklist = _Platform_outgoingPort(
 					$elm$json$Json$Encode$string($.e)),
 					_Utils_Tuple2(
 					'text',
-					$elm$json$Json$Encode$string($.fO))
+					$elm$json$Json$Encode$string($.fQ))
 				]));
 	});
 var $author$project$Main$NoOp = {$: 33};
@@ -12530,7 +12530,7 @@ var $author$project$Main$update = F2(
 								_List_fromArray(
 									[
 										$author$project$Main$saveDecklist(
-										{e: player, fO: text}),
+										{e: player, fQ: text}),
 										A2($author$project$Main$fetchDeckCards, cache, text)
 									])));
 					} else {
@@ -12736,7 +12736,7 @@ var $author$project$Main$update = F2(
 							var body = result.a;
 							var answer = A2(
 								$elm$core$Maybe$withDefault,
-								{gd: _List_Nil, eC: _List_Nil},
+								{gf: _List_Nil, eC: _List_Nil},
 								$author$project$CardSource$decodeResponse(body));
 							var byKey = $elm$core$Dict$fromList(
 								A2(
@@ -12744,7 +12744,7 @@ var $author$project$Main$update = F2(
 									function (c) {
 										return _Utils_Tuple2(c.bK, c);
 									},
-									answer.gd));
+									answer.gf));
 							var found = A2(
 								$elm$core$List$filterMap,
 								function (ref) {
@@ -12851,7 +12851,7 @@ var $author$project$Main$update = F2(
 									A2(
 										$elm$core$Maybe$map,
 										function ($) {
-											return $.gd;
+											return $.gf;
 										},
 										$author$project$CardSource$decodeResponse(body)));
 							} else {
@@ -13020,7 +13020,7 @@ var $author$project$Main$update = F2(
 										A2(
 											$elm$core$Maybe$map,
 											function ($) {
-												return $.gd;
+												return $.gf;
 											},
 											$author$project$CardSource$decodeResponse(body)))));
 							var newCache = A3(
@@ -13152,19 +13152,19 @@ var $author$project$Main$attentionPlaces = function (everything) {
 					$elm$core$Basics$composeL,
 					$elm$core$Basics$not,
 					function ($) {
-						return $.gl;
+						return $.gn;
 					}),
 				g.ei);
 		});
 	var problemPlaces = each(
 		function ($) {
-			return $.fk;
+			return $.fm;
 		});
 	return {
 		dC: pendingPlaces,
 		dD: $elm$core$List$length(pendingPlaces),
 		dI: $elm$core$List$length(problemPlaces),
-		fk: problemPlaces
+		fm: problemPlaces
 	};
 };
 var $author$project$Main$sectionLines = function (section) {
@@ -13212,13 +13212,13 @@ var $author$project$Main$collectAllGroups = F3(
 var $elm$core$Set$Set_elm_builtin = $elm$core$Basics$identity;
 var $elm$core$Set$empty = $elm$core$Dict$empty;
 var $author$project$Main$emptyAttachments = _List_Nil;
-var $author$project$Main$emptyDiscard = {ec: _List_Nil, fo: _List_Nil};
-var $author$project$Main$emptyHand = {ec: _List_Nil, fo: _List_Nil};
-var $author$project$Instances$emptyInstances = {cW: $elm$core$Dict$empty, cq: $elm$core$Dict$empty, gd: $elm$core$Dict$empty, cy: $elm$core$Dict$empty, gD: $elm$core$Dict$empty, e5: 0};
+var $author$project$Main$emptyDiscard = {ec: _List_Nil, fq: _List_Nil};
+var $author$project$Main$emptyHand = {ec: _List_Nil, fq: _List_Nil};
+var $author$project$Instances$emptyInstances = {cW: $elm$core$Dict$empty, cq: $elm$core$Dict$empty, gf: $elm$core$Dict$empty, cy: $elm$core$Dict$empty, gF: $elm$core$Dict$empty, e7: 0};
 var $author$project$Main$emptyPiles = {b4: 0, b5: 0, aX: 60, aY: 60, bc: 0, bd: 0, a1: 0, a2: 0};
 var $author$project$Main$emptyKnown = {
 	aq: $author$project$Main$emptyAttachments,
-	gk: $elm$core$Dict$empty,
+	gm: $elm$core$Dict$empty,
 	er: $elm$core$Dict$empty,
 	ac: $author$project$Main$emptyDiscard,
 	I: $author$project$Main$emptyHand,
@@ -13227,29 +13227,29 @@ var $author$project$Main$emptyKnown = {
 	ch: $elm$core$Set$empty,
 	dT: $elm$core$Maybe$Nothing,
 	bU: $elm$core$Maybe$Nothing,
-	bs: {ec: 60, fo: 60}
+	bs: {ec: 60, fq: 60}
 };
 var $author$project$Main$applyActionToAttachments = F2(
 	function (action, state) {
 		switch (action.$) {
 			case 13:
-				var item = action.a.gC;
+				var item = action.a.gE;
 				var target = action.a.ck;
-				var _v1 = target.aI;
+				var _v1 = target.aJ;
 				if (!_v1.$) {
 					var iid = _v1.a;
 					return A2(
 						$elm$core$List$any,
 						function (e) {
-							return _Utils_eq(e.aJ, iid);
+							return _Utils_eq(e.aK, iid);
 						},
 						state) ? A2(
 						$elm$core$List$map,
 						function (e) {
-							return _Utils_eq(e.aJ, iid) ? _Utils_update(
+							return _Utils_eq(e.aK, iid) ? _Utils_update(
 								e,
 								{
-									aK: A2($elm$core$List$cons, item, e.aK)
+									aL: A2($elm$core$List$cons, item, e.aL)
 								}) : e;
 						},
 						state) : _Utils_ap(
@@ -13257,8 +13257,8 @@ var $author$project$Main$applyActionToAttachments = F2(
 						_List_fromArray(
 							[
 								{
-								aJ: iid,
-								aK: _List_fromArray(
+								aK: iid,
+								aL: _List_fromArray(
 									[item])
 							}
 							]));
@@ -13267,13 +13267,13 @@ var $author$project$Main$applyActionToAttachments = F2(
 				}
 			case 21:
 				var pokemon = action.a.ag;
-				var _v2 = pokemon.aI;
+				var _v2 = pokemon.aJ;
 				if (!_v2.$) {
 					var iid = _v2.a;
 					return A2(
 						$elm$core$List$filter,
 						function (e) {
-							return !_Utils_eq(e.aJ, iid);
+							return !_Utils_eq(e.aK, iid);
 						},
 						state);
 				} else {
@@ -13301,10 +13301,10 @@ var $author$project$Main$removeAttachment = F3(
 		return A2(
 			$elm$core$List$map,
 			function (e) {
-				return _Utils_eq(e.aJ, iid) ? _Utils_update(
+				return _Utils_eq(e.aK, iid) ? _Utils_update(
 					e,
 					{
-						aK: A2($author$project$Main$removeFirstByName, cardName, e.aK)
+						aL: A2($author$project$Main$removeFirstByName, cardName, e.aL)
 					}) : e;
 			},
 			state);
@@ -13379,40 +13379,40 @@ var $author$project$Main$applyGroupToDamage = F2(
 					case 20:
 						var target = action.a.ck;
 						if (!target.$) {
-							var defender = target.a.go;
-							var damage = target.a.gk;
-							return A2($elm$core$List$member, defender.j.bh, preventedIds) ? st : A3(add, defender.aI, damage, st);
+							var defender = target.a.gq;
+							var damage = target.a.gm;
+							return A2($elm$core$List$member, defender.j.bh, preventedIds) ? st : A3(add, defender.aJ, damage, st);
 						} else {
 							return st;
 						}
 					case 22:
 						var pokemon = action.a.ag;
 						var amount = action.a.d5;
-						return A3(add, pokemon.aI, amount, st);
+						return A3(add, pokemon.aJ, amount, st);
 					case 42:
 						var pokemon = action.a.ag;
-						var counters = action.a.gj;
-						return A3(add, pokemon.aI, counters * 10, st);
+						var counters = action.a.gl;
+						return A3(add, pokemon.aJ, counters * 10, st);
 					case 45:
 						var pokemon = action.a.ag;
 						var amount = action.a.d5;
-						return A3(add, pokemon.aI, -amount, st);
+						return A3(add, pokemon.aJ, -amount, st);
 					case 43:
 						var pokemon = action.a.ag;
 						var count = action.a.z;
-						return A3(add, pokemon.aI, count * 10, st);
+						return A3(add, pokemon.aJ, count * 10, st);
 					case 44:
 						var count = action.a.z;
 						var from = action.a.ca;
 						var to = action.a.cm;
 						return A3(
 							add,
-							to.aI,
+							to.aJ,
 							count * 10,
-							A3(add, from.aI, -(count * 10), st));
+							A3(add, from.aJ, -(count * 10), st));
 					case 21:
 						var pokemon = action.a.ag;
-						var _v2 = pokemon.aI;
+						var _v2 = pokemon.aJ;
 						if (!_v2.$) {
 							var iid = _v2.a;
 							return A2($elm$core$Dict$remove, iid, st);
@@ -13438,7 +13438,7 @@ var $author$project$Main$discardAdd = F4(
 		return _Utils_eq(player, red) ? _Utils_update(
 			state,
 			{
-				fo: _Utils_ap(state.fo, cards)
+				fq: _Utils_ap(state.fq, cards)
 			}) : _Utils_update(
 			state,
 			{
@@ -13473,7 +13473,7 @@ var $author$project$Main$discardRemove = F4(
 		return _Utils_eq(player, red) ? _Utils_update(
 			state,
 			{
-				fo: removeAll(state.fo)
+				fq: removeAll(state.fq)
 			}) : _Utils_update(
 			state,
 			{
@@ -13486,11 +13486,11 @@ var $author$project$Main$applyGroupToDiscard = F3(
 			$elm$core$List$foldl,
 			F2(
 				function (m, d) {
-					var afterRemove = (m.ca === 2) ? A4($author$project$Main$discardRemove, red, m.e, m.gd, d) : d;
-					return (m.cm === 2) ? A4($author$project$Main$discardAdd, red, m.e, m.gd, afterRemove) : afterRemove;
+					var afterRemove = (m.ca === 2) ? A4($author$project$Main$discardRemove, red, m.e, m.gf, d) : d;
+					return (m.cm === 2) ? A4($author$project$Main$discardAdd, red, m.e, m.gf, afterRemove) : afterRemove;
 				}),
 			discard,
-			group.e0);
+			group.e2);
 	});
 var $author$project$Action$ZHand = 0;
 var $author$project$Main$addCard = F4(
@@ -13498,8 +13498,8 @@ var $author$project$Main$addCard = F4(
 		return _Utils_eq(player, red) ? _Utils_update(
 			hand,
 			{
-				fo: _Utils_ap(
-					hand.fo,
+				fq: _Utils_ap(
+					hand.fq,
 					_List_fromArray(
 						[card]))
 			}) : _Utils_update(
@@ -13614,7 +13614,7 @@ var $author$project$Main$removeCard = F4(
 		return _Utils_eq(player, red) ? _Utils_update(
 			hand,
 			{
-				fo: attempt(hand.fo)
+				fq: attempt(hand.fq)
 			}) : _Utils_update(
 			hand,
 			{
@@ -13636,7 +13636,7 @@ var $author$project$Main$removeN = F4(
 		return _Utils_eq(player, red) ? _Utils_update(
 			hand,
 			{
-				fo: A2(dropLast, n, hand.fo)
+				fq: A2(dropLast, n, hand.fq)
 			}) : _Utils_update(
 			hand,
 			{
@@ -13645,15 +13645,15 @@ var $author$project$Main$removeN = F4(
 	});
 var $author$project$Main$applyMoveToHand = F3(
 	function (red, m, hand) {
-		var afterRemove = (!m.ca) ? ($elm$core$List$isEmpty(m.gd) ? A4($author$project$Main$removeN, red, m.e, m.z, hand) : A3(
+		var afterRemove = (!m.ca) ? ($elm$core$List$isEmpty(m.gf) ? A4($author$project$Main$removeN, red, m.e, m.z, hand) : A3(
 			$elm$core$List$foldl,
 			F2(
 				function (c, h) {
 					return A4($author$project$Main$removeCard, red, m.e, c, h);
 				}),
 			hand,
-			m.gd)) : hand;
-		return (!m.cm) ? ($elm$core$List$isEmpty(m.gd) ? A4($author$project$Main$addUnknowns, red, m.e, m.z, afterRemove) : A4($author$project$Main$addKnownCards, red, m.e, m.gd, afterRemove)) : afterRemove;
+			m.gf)) : hand;
+		return (!m.cm) ? ($elm$core$List$isEmpty(m.gf) ? A4($author$project$Main$addUnknowns, red, m.e, m.z, afterRemove) : A4($author$project$Main$addKnownCards, red, m.e, m.gf, afterRemove)) : afterRemove;
 	});
 var $author$project$Main$applyGroupToHand = F3(
 	function (red, hand, group) {
@@ -13661,7 +13661,7 @@ var $author$project$Main$applyGroupToHand = F3(
 			$elm$core$List$foldl,
 			$author$project$Main$applyMoveToHand(red),
 			hand,
-			group.e0);
+			group.e2);
 	});
 var $author$project$Instances$clearActiveIf = F3(
 	function (player, iid, state) {
@@ -13701,12 +13701,12 @@ var $author$project$Instances$setActive = F3(
 	});
 var $author$project$Instances$enterPlay = F4(
 	function (player, card, position, state) {
-		var iid = state.e5;
+		var iid = state.e7;
 		var s1 = _Utils_update(
 			state,
 			{
-				gd: A3($elm$core$Dict$insert, iid, card, state.gd),
-				e5: iid + 1
+				gf: A3($elm$core$Dict$insert, iid, card, state.gf),
+				e7: iid + 1
 			});
 		if (position === 1) {
 			return A3($author$project$Instances$appendToBench, player, iid, s1);
@@ -13730,14 +13730,14 @@ var $author$project$Instances$forgetMoved = F2(
 		return _Utils_update(
 			state,
 			{
-				gD: A2(
+				gF: A2(
 					$elm$core$Dict$filter,
 					F2(
 						function (_v0, _v1) {
 							var owner = _v0.a;
 							return !_Utils_eq(owner, player);
 						}),
-					state.gD)
+					state.gF)
 			});
 	});
 var $author$project$Instances$preEvolutions = F2(
@@ -13801,7 +13801,7 @@ var $author$project$Instances$applyActionToInstances = F2(
 			case 11:
 				var player = action.a.e;
 				var card = action.a.j;
-				var andPlayed = action.a.f3;
+				var andPlayed = action.a.f5;
 				if (!andPlayed.$) {
 					var pos = andPlayed.a;
 					return A4($author$project$Instances$enterPlay, player, card, pos, state);
@@ -13810,7 +13810,7 @@ var $author$project$Instances$applyActionToInstances = F2(
 				}
 			case 21:
 				var pokemon = action.a.ag;
-				var _v2 = pokemon.aI;
+				var _v2 = pokemon.aJ;
 				if (!_v2.$) {
 					var iid = _v2.a;
 					return A3($author$project$Instances$retireInstance, pokemon.e, iid, state);
@@ -13820,13 +13820,13 @@ var $author$project$Instances$applyActionToInstances = F2(
 			case 14:
 				var from = action.a.ca;
 				var to = action.a.cm;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				if (!instance.$) {
 					var iid = instance.a;
 					return _Utils_update(
 						state,
 						{
-							gd: A3($elm$core$Dict$insert, iid, to, state.gd),
+							gf: A3($elm$core$Dict$insert, iid, to, state.gf),
 							cy: A3(
 								$elm$core$Dict$insert,
 								iid,
@@ -13841,13 +13841,13 @@ var $author$project$Instances$applyActionToInstances = F2(
 				}
 			case 15:
 				var to = action.a.cm;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				if (!instance.$) {
 					var iid = instance.a;
 					return _Utils_update(
 						state,
 						{
-							gd: A3($elm$core$Dict$insert, iid, to, state.gd),
+							gf: A3($elm$core$Dict$insert, iid, to, state.gf),
 							cy: A3(
 								$elm$core$Dict$insert,
 								iid,
@@ -13862,13 +13862,13 @@ var $author$project$Instances$applyActionToInstances = F2(
 				}
 			case 18:
 				var to = action.a.cm;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				if (!instance.$) {
 					var iid = instance.a;
 					return _Utils_update(
 						state,
 						{
-							gd: A3($elm$core$Dict$insert, iid, to, state.gd),
+							gf: A3($elm$core$Dict$insert, iid, to, state.gf),
 							cy: A2($elm$core$Dict$remove, iid, state.cy)
 						});
 				} else {
@@ -13876,7 +13876,7 @@ var $author$project$Instances$applyActionToInstances = F2(
 				}
 			case 25:
 				var pokemon = action.a.ag;
-				var _v6 = pokemon.aI;
+				var _v6 = pokemon.aJ;
 				if (!_v6.$) {
 					var iid = _v6.a;
 					return _Utils_eq(
@@ -13896,8 +13896,8 @@ var $author$project$Instances$applyActionToInstances = F2(
 			case 27:
 				var player = action.a.e;
 				var to = action.a.cm;
-				var fromInstance = action.a.gw;
-				var toInstance = action.a.ha;
+				var fromInstance = action.a.gy;
+				var toInstance = action.a.hc;
 				var outgoing = function (s) {
 					if (!toInstance.$) {
 						var t = toInstance.a;
@@ -13912,11 +13912,11 @@ var $author$project$Instances$applyActionToInstances = F2(
 								_Utils_update(
 									s,
 									{
-										gD: A3(
+										gF: A3(
 											$elm$core$Dict$insert,
 											_Utils_Tuple2(player, to.bh),
 											t,
-											s.gD)
+											s.gF)
 									})));
 					} else {
 						return s;
@@ -13943,7 +13943,7 @@ var $author$project$Instances$applyActionToInstances = F2(
 			case 26:
 				var player = action.a.e;
 				var card = action.a.j;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				if (!instance.$) {
 					var iid = instance.a;
 					return A3(
@@ -13957,11 +13957,11 @@ var $author$project$Instances$applyActionToInstances = F2(
 							_Utils_update(
 								state,
 								{
-									gD: A3(
+									gF: A3(
 										$elm$core$Dict$insert,
 										_Utils_Tuple2(player, card.bh),
 										iid,
-										state.gD)
+										state.gF)
 								})));
 				} else {
 					return state;
@@ -14109,11 +14109,11 @@ var $author$project$Main$applyGroupToPiles = F3(
 			$elm$core$List$foldl,
 			$author$project$Main$applyMoveToPiles(red),
 			piles,
-			group.e0);
+			group.e2);
 	});
 var $author$project$Action$ZStadium = 7;
 var $author$project$Main$stadiumCards = function (st) {
-	return A2($elm$core$List$cons, st.j, st.aN);
+	return A2($elm$core$List$cons, st.j, st.aO);
 };
 var $author$project$Main$applyGroupToStadium = F2(
 	function (stadium, group) {
@@ -14124,7 +14124,7 @@ var $author$project$Main$applyGroupToStadium = F2(
 					if (m.cm === 7) {
 						var _v0 = _Utils_Tuple2(
 							st,
-							$elm$core$List$head(m.gd));
+							$elm$core$List$head(m.gf));
 						_v0$2:
 						while (true) {
 							if (!_v0.a.$) {
@@ -14136,16 +14136,16 @@ var $author$project$Main$applyGroupToStadium = F2(
 										function (c) {
 											return _Utils_eq(c.bh, card.bh);
 										},
-										current.aN)))) ? $elm$core$Maybe$Just(
+										current.aO)))) ? $elm$core$Maybe$Just(
 										_Utils_update(
 											current,
 											{
-												aN: _Utils_ap(
-													current.aN,
+												aO: _Utils_ap(
+													current.aO,
 													_List_fromArray(
 														[card]))
 											})) : $elm$core$Maybe$Just(
-										{j: card, aN: _List_Nil, e: m.e});
+										{j: card, aO: _List_Nil, e: m.e});
 								} else {
 									break _v0$2;
 								}
@@ -14154,7 +14154,7 @@ var $author$project$Main$applyGroupToStadium = F2(
 									var _v1 = _v0.a;
 									var card = _v0.b.a;
 									return $elm$core$Maybe$Just(
-										{j: card, aN: _List_Nil, e: m.e});
+										{j: card, aO: _List_Nil, e: m.e});
 								} else {
 									break _v0$2;
 								}
@@ -14165,7 +14165,7 @@ var $author$project$Main$applyGroupToStadium = F2(
 						if (m.ca === 7) {
 							var _v2 = _Utils_Tuple2(
 								st,
-								$elm$core$List$head(m.gd));
+								$elm$core$List$head(m.gf));
 							if ((!_v2.a.$) && (!_v2.b.$)) {
 								var current = _v2.a.a;
 								var card = _v2.b.a;
@@ -14186,7 +14186,7 @@ var $author$project$Main$applyGroupToStadium = F2(
 											$author$project$Main$stadiumCards(current))) < 0) ? $elm$core$Maybe$Just(
 										_Utils_update(
 											current,
-											{j: first, aN: rest})) : st;
+											{j: first, aO: rest})) : st;
 								}
 							} else {
 								return st;
@@ -14197,7 +14197,7 @@ var $author$project$Main$applyGroupToStadium = F2(
 					}
 				}),
 			stadium,
-			group.e0);
+			group.e2);
 	});
 var $author$project$Main$breakdownText = function (b) {
 	return A2(
@@ -14206,11 +14206,11 @@ var $author$project$Main$breakdownText = function (b) {
 		_List_fromArray(
 			[
 				'deck ' + $elm$core$String$fromInt(b.eq),
-				'prizes ' + $elm$core$String$fromInt(b.fi),
+				'prizes ' + $elm$core$String$fromInt(b.fk),
 				'hand ' + $elm$core$String$fromInt(b.I),
 				'active ' + $elm$core$String$fromInt(b.cW),
 				'bench ' + $elm$core$String$fromInt(b.cq),
-				'attached ' + $elm$core$String$fromInt(b.f5),
+				'attached ' + $elm$core$String$fromInt(b.f7),
 				'discard ' + $elm$core$String$fromInt(b.ac),
 				'stadium ' + $elm$core$String$fromInt(b.dT),
 				'buried ' + $elm$core$String$fromInt(b.c3)
@@ -14221,9 +14221,9 @@ var $author$project$Instances$slotOf = F2(
 		return A2(
 			$elm$core$Maybe$map,
 			function (c) {
-				return {j: c, aI: iid};
+				return {j: c, aJ: iid};
 			},
-			A2($elm$core$Dict$get, iid, state.gd));
+			A2($elm$core$Dict$get, iid, state.gf));
 	});
 var $author$project$Instances$activeSlot = F2(
 	function (state, player) {
@@ -14270,13 +14270,13 @@ var $author$project$Main$lookupAttachments = F2(
 			A2(
 				$elm$core$Maybe$map,
 				function ($) {
-					return $.aK;
+					return $.aL;
 				},
 				$elm$core$List$head(
 					A2(
 						$elm$core$List$filter,
 						function (e) {
-							return _Utils_eq(e.aJ, iid);
+							return _Utils_eq(e.aK, iid);
 						},
 						state))));
 	});
@@ -14292,7 +14292,7 @@ var $author$project$Main$cardCounts = F2(
 					if (!_v0.$) {
 						var st = _v0.a;
 						return _Utils_eq(
-							_Utils_eq(st.e, players.fo),
+							_Utils_eq(st.e, players.fq),
 							isRed) ? $elm$core$List$length(
 							$author$project$Main$stadiumCards(st)) : 0;
 					} else {
@@ -14301,7 +14301,7 @@ var $author$project$Main$cardCounts = F2(
 				}();
 				var prizes = isRed ? known.x.a2 : known.x.a1;
 				var hand = $elm$core$List$length(
-					isRed ? known.I.fo : known.I.ec);
+					isRed ? known.I.fq : known.I.ec);
 				var discard = isRed ? known.x.bd : known.x.bc;
 				var deck = isRed ? known.x.aY : known.x.aX;
 				var buried = isRed ? known.x.b5 : known.x.b4;
@@ -14318,11 +14318,11 @@ var $author$project$Main$cardCounts = F2(
 				var active = _Utils_eq(
 					A2($author$project$Instances$activeSlot, known.p, player),
 					$elm$core$Maybe$Nothing) ? 0 : 1;
-				return {cW: active, f5: attached, cq: bench, c3: buried, eq: deck, ac: discard, I: hand, fi: prizes, dT: stadium, br: (((((((deck + prizes) + hand) + active) + bench) + attached) + discard) + stadium) + buried};
+				return {cW: active, f7: attached, cq: bench, c3: buried, eq: deck, ac: discard, I: hand, fk: prizes, dT: stadium, br: (((((((deck + prizes) + hand) + active) + bench) + attached) + discard) + stadium) + buried};
 			});
 		return {
 			ec: A2(side, players.ec, false),
-			fo: A2(side, players.fo, true)
+			fq: A2(side, players.fq, true)
 		};
 	});
 var $author$project$Enrich$deckTopAfter = F2(
@@ -14371,7 +14371,7 @@ var $author$project$Enrich$deckTopAfter = F2(
 	});
 var $author$project$Main$cardIsInHand = F4(
 	function (red, player, cardId, hand) {
-		var playerHand = _Utils_eq(player, red) ? hand.fo : hand.ec;
+		var playerHand = _Utils_eq(player, red) ? hand.fq : hand.ec;
 		return A2(
 			$elm$core$List$any,
 			function (slot) {
@@ -14391,24 +14391,24 @@ var $elm$core$Set$member = F2(
 	});
 var $author$project$Main$enrichContext = F4(
 	function (players, isSetup, groupChoices, known) {
-		var red = players.fo;
+		var red = players.fq;
 		var handOf = function (player) {
-			return _Utils_eq(player, red) ? known.I.fo : known.I.ec;
+			return _Utils_eq(player, red) ? known.I.fq : known.I.ec;
 		};
 		var discardOf = function (player) {
-			return _Utils_eq(player, red) ? known.ac.fo : known.ac.ec;
+			return _Utils_eq(player, red) ? known.ac.fq : known.ac.ec;
 		};
 		return {
 			U: function (iid) {
 				return A2(
 					$elm$core$List$concatMap,
 					function ($) {
-						return $.aK;
+						return $.aL;
 					},
 					A2(
 						$elm$core$List$filter,
 						function (e) {
-							return _Utils_eq(e.aJ, iid);
+							return _Utils_eq(e.aK, iid);
 						},
 						known.aq));
 			},
@@ -14423,20 +14423,20 @@ var $author$project$Main$enrichContext = F4(
 							A2(
 								$elm$core$List$concatMap,
 								function ($) {
-									return $.aK;
+									return $.aL;
 								},
 								A2(
 									$elm$core$List$filter,
 									function (e) {
-										return _Utils_eq(e.aJ, iid);
+										return _Utils_eq(e.aK, iid);
 									},
 									known.aq))));
 				}),
-			aD: function (iid) {
+			aE: function (iid) {
 				return A2(
 					$elm$core$Maybe$withDefault,
 					0,
-					A2($elm$core$Dict$get, iid, known.gk));
+					A2($elm$core$Dict$get, iid, known.gm));
 			},
 			er: function (player) {
 				return A2($elm$core$Dict$get, player, known.er);
@@ -14488,7 +14488,7 @@ var $author$project$Main$enrichContext = F4(
 				return A2($elm$core$Set$member, cardId, known.ch);
 			},
 			dm: isSetup,
-			e4: $elm$core$Maybe$Nothing,
+			e6: $elm$core$Maybe$Nothing,
 			v: players,
 			cP: known.dT
 		};
@@ -14508,7 +14508,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 			return _Utils_update(
 				ref,
 				{
-					aI: $elm$core$Maybe$Just(iid)
+					aJ: $elm$core$Maybe$Just(iid)
 				});
 		};
 		var _v0 = _Utils_Tuple2(role, action);
@@ -14529,7 +14529,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 												return _Utils_update(
 													t,
 													{
-														go: set(t.go)
+														gq: set(t.gq)
 													});
 											},
 											u.ck)
@@ -14561,7 +14561,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 								_Utils_update(
 									e,
 									{
-										aI: $elm$core$Maybe$Just(iid)
+										aJ: $elm$core$Maybe$Just(iid)
 									}));
 						case 15:
 							var d = _v0.b.a;
@@ -14569,7 +14569,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 								_Utils_update(
 									d,
 									{
-										aI: $elm$core$Maybe$Just(iid)
+										aJ: $elm$core$Maybe$Just(iid)
 									}));
 						case 18:
 							var t = _v0.b.a;
@@ -14577,7 +14577,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 								_Utils_update(
 									t,
 									{
-										aI: $elm$core$Maybe$Just(iid)
+										aJ: $elm$core$Maybe$Just(iid)
 									}));
 						case 21:
 							var k = _v0.b.a;
@@ -14637,7 +14637,7 @@ var $author$project$Enrich$setRoleInstance = F3(
 								_Utils_update(
 									sw,
 									{
-										gw: $elm$core$Maybe$Just(iid)
+										gy: $elm$core$Maybe$Just(iid)
 									}));
 						case 29:
 							var d = _v0.b.a;
@@ -14670,7 +14670,7 @@ var $author$project$Enrich$applyChoices = F2(
 			return A2(
 				$elm$core$List$member,
 				iid,
-				A2($author$project$Instances$instancesOf, ctx.p, ctx.v.fo)) || A2(
+				A2($author$project$Instances$instancesOf, ctx.p, ctx.v.fq)) || A2(
 				$elm$core$List$member,
 				iid,
 				A2($author$project$Instances$instancesOf, ctx.p, ctx.v.ec));
@@ -14736,7 +14736,7 @@ var $author$project$Enrich$attachHolders = F6(
 		var activeInstance = A2(
 			$elm$core$Maybe$map,
 			function ($) {
-				return $.aI;
+				return $.aJ;
 			},
 			A2($author$project$Instances$activeSlot, ctx.p, player));
 		return fromActive ? _Utils_ap(
@@ -14767,7 +14767,7 @@ var $author$project$Instances$cardIs = F3(
 				function (c) {
 					return _Utils_eq(c.bh, cardId);
 				},
-				A2($elm$core$Dict$get, iid, state.gd)));
+				A2($elm$core$Dict$get, iid, state.gf)));
 	});
 var $author$project$Instances$activeOf = F3(
 	function (state, player, cardId) {
@@ -16133,9 +16133,9 @@ var $author$project$Enrich$attachSourceRun = F3(
 					var _v0 = detail.a6;
 					if (_v0.$ === 13) {
 						var player = _v0.a.e;
-						var item = _v0.a.gC;
+						var item = _v0.a.gE;
 						var target = _v0.a.ck;
-						var receiver = (A3($author$project$Enrich$copiesInPlay, ctx, target.e, target.j.bh) === 1) ? target.aI : $elm$core$Maybe$Nothing;
+						var receiver = (A3($author$project$Enrich$copiesInPlay, ctx, target.e, target.j.bh) === 1) ? target.aJ : $elm$core$Maybe$Nothing;
 						var holders = A6(
 							$author$project$Enrich$attachHolders,
 							ctx,
@@ -16143,7 +16143,7 @@ var $author$project$Enrich$attachSourceRun = F3(
 							taken,
 							player,
 							item,
-							target.aI);
+							target.aJ);
 						var chosen = A2(
 							$elm$core$Maybe$andThen,
 							function (iid) {
@@ -16189,7 +16189,7 @@ var $author$project$Enrich$attachSourceRun = F3(
 								steps,
 								_List_fromArray(
 									[
-										{b0: allHolders, eS: holders, gC: item, dp: line, e: player, dJ: receiver, bT: source}
+										{b0: allHolders, eS: holders, gE: item, dp: line, e: player, dJ: receiver, bT: source}
 									])));
 					} else {
 						return _Utils_Tuple2(taken, steps);
@@ -16210,7 +16210,7 @@ var $author$project$Enrich$attachSourceRun = F3(
 	});
 var $author$project$Instances$cardOf = F2(
 	function (state, iid) {
-		return A2($elm$core$Dict$get, iid, state.gd);
+		return A2($elm$core$Dict$get, iid, state.gf);
 	});
 var $author$project$Enrich$attachSourceChoices = F2(
 	function (ctx, group) {
@@ -16222,7 +16222,7 @@ var $author$project$Enrich$attachSourceChoices = F2(
 					A2(
 						$elm$core$Maybe$map,
 						function ($) {
-							return $.aI;
+							return $.aJ;
 						},
 						A2($author$project$Instances$activeSlot, state, player))) ? 'Active' : ('Bench ' + $elm$core$String$fromInt(
 					1 + A2(
@@ -16266,7 +16266,7 @@ var $author$project$Enrich$attachSourceChoices = F2(
 							A2(
 								$elm$core$Maybe$map,
 								function ($) {
-									return $.aI;
+									return $.aJ;
 								},
 								A2($author$project$Instances$activeSlot, state, player))),
 						_Utils_Tuple2(
@@ -16277,7 +16277,7 @@ var $author$project$Enrich$attachSourceChoices = F2(
 										return $.bh;
 									},
 									ctx.U(iid))),
-							ctx.aD(iid))));
+							ctx.aE(iid))));
 			});
 		var guessed = $elm$core$Dict$fromList(
 			A2(
@@ -16316,7 +16316,7 @@ var $author$project$Enrich$attachSourceChoices = F2(
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.aI;
+						return $.aJ;
 					},
 					A2($author$project$Instances$activeSlot, state, st.e)));
 		};
@@ -16352,34 +16352,34 @@ var $author$project$Enrich$attachSourceChoices = F2(
 					var chosen = _v0.b.a;
 					return $elm$core$Maybe$Just(
 						{
-							gb: A2(
+							gd: A2(
 								$elm$core$List$map,
 								function (iid) {
 									return {
-										f5: $elm$core$List$length(
+										f7: $elm$core$List$length(
 											ctx.U(iid)),
-										aI: iid,
-										g3: A2(slotText, st.e, iid)
+										aJ: iid,
+										g5: A2(slotText, st.e, iid)
 									};
 								},
 								options),
-							j: st.gC,
-							gh: chosen,
-							gl: A2(
+							j: st.gE,
+							gj: chosen,
+							gn: A2(
 								$elm$core$Dict$member,
 								_Utils_Tuple2(st.dp, 1),
 								ctx.as),
-							gx: A2(
+							gz: A2(
 								$elm$core$Maybe$withDefault,
 								chosen,
 								A2(
 									$elm$core$Maybe$andThen,
 									$elm$core$Basics$identity,
 									A2($elm$core$Dict$get, st.dp, guessed))),
-							e_: 'Moved ' + (st.gC.bj + ' from which Pokémon?'),
+							e_: 'Moved ' + (st.gE.bj + ' from which Pokémon?'),
 							dp: st.dp,
 							e: st.e,
-							g1: 1
+							g3: 1
 						});
 				} else {
 					return $elm$core$Maybe$Nothing;
@@ -16468,12 +16468,12 @@ var $author$project$Enrich$roleInstance = F2(
 							return A2(
 								$elm$core$Maybe$andThen,
 								function (t) {
-									return t.go.aI;
+									return t.gq.aJ;
 								},
 								u.ck);
 						case 44:
 							var d = _v0.b.a;
-							return d.cm.aI;
+							return d.cm.aJ;
 						default:
 							break _v0$16;
 					}
@@ -16481,46 +16481,46 @@ var $author$project$Enrich$roleInstance = F2(
 					switch (_v0.b.$) {
 						case 13:
 							var a = _v0.b.a;
-							return a.ck.aI;
+							return a.ck.aJ;
 						case 14:
 							var e = _v0.b.a;
-							return e.aI;
+							return e.aJ;
 						case 15:
 							var d = _v0.b.a;
-							return d.aI;
+							return d.aJ;
 						case 18:
 							var t = _v0.b.a;
-							return t.aI;
+							return t.aJ;
 						case 21:
 							var k = _v0.b.a;
-							return k.ag.aI;
+							return k.ag.aJ;
 						case 22:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						case 42:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						case 45:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						case 43:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						case 44:
 							var d = _v0.b.a;
-							return d.ca.aI;
+							return d.ca.aJ;
 						case 25:
 							var m = _v0.b.a;
-							return m.ag.aI;
+							return m.ag.aJ;
 						case 27:
 							var sw = _v0.b.a;
-							return sw.gw;
+							return sw.gy;
 						case 29:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						case 30:
 							var d = _v0.b.a;
-							return d.ag.aI;
+							return d.ag.aJ;
 						default:
 							break _v0$16;
 					}
@@ -16546,7 +16546,7 @@ var $author$project$Enrich$choicePoint = F7(
 				A2(
 					$elm$core$Dict$get,
 					_Utils_Tuple2(info.e, info.j.bh),
-					state.gD));
+					state.gF));
 			if (_v14.a && (!_v14.b.$)) {
 				var moved = _v14.b.a;
 				var _v15 = A2(
@@ -16593,7 +16593,7 @@ var $author$project$Enrich$choicePoint = F7(
 		};
 		var decided = A2(
 			$elm$core$Dict$member,
-			_Utils_Tuple2(line, info.g1),
+			_Utils_Tuple2(line, info.g3),
 			ctx.as);
 		var benchIds = A2($author$project$Instances$benchIds, state, info.e);
 		var activeId = A3($author$project$Instances$activeOf, state, info.e, info.j.bh);
@@ -16645,7 +16645,7 @@ var $author$project$Enrich$choicePoint = F7(
 					$elm$core$List$filter,
 					function (iid) {
 						return _Utils_cmp(
-							ctx.aD(iid),
+							ctx.aE(iid),
 							info.bN) > -1;
 					},
 					holdingCopies);
@@ -16735,7 +16735,7 @@ var $author$project$Enrich$choicePoint = F7(
 		};
 		var _v0 = _Utils_Tuple2(
 			copies,
-			A2($author$project$Enrich$roleInstance, info.g1, finalAction));
+			A2($author$project$Enrich$roleInstance, info.g3, finalAction));
 		if ((_v0.a.b && _v0.a.b.b) && (!_v0.b.$)) {
 			var _v1 = _v0.a;
 			var _v2 = _v1.b;
@@ -16759,12 +16759,12 @@ var $author$project$Enrich$choicePoint = F7(
 									return $.bj;
 								},
 								ctx.U(iid))),
-						ctx.aD(iid)));
+						ctx.aE(iid)));
 			};
 			var guess = A2(
 				$elm$core$Maybe$withDefault,
 				chosen,
-				A2($author$project$Enrich$roleInstance, info.g1, guessAction));
+				A2($author$project$Enrich$roleInstance, info.g3, guessAction));
 			var distinct = A3(
 				$elm$core$List$foldl,
 				F2(
@@ -16794,25 +16794,25 @@ var $author$project$Enrich$choicePoint = F7(
 				var _v4 = distinct.b;
 				return $elm$core$Maybe$Just(
 					{
-						gb: A2(
+						gd: A2(
 							$elm$core$List$map,
 							function (iid) {
 								return {
-									f5: $elm$core$List$length(
+									f7: $elm$core$List$length(
 										ctx.U(iid)),
-									aI: iid,
-									g3: slotOf(iid)
+									aJ: iid,
+									g5: slotOf(iid)
 								};
 							},
 							distinct),
 						j: info.j,
-						gh: chosen,
-						gl: decided,
-						gx: guess,
+						gj: chosen,
+						gn: decided,
+						gz: guess,
 						e_: 'Which ' + (info.j.bj + '?'),
 						dp: line,
 						e: info.e,
-						g1: info.g1
+						g3: info.g3
 					});
 			} else {
 				return $elm$core$Maybe$Nothing;
@@ -16833,7 +16833,7 @@ var $author$project$Enrich$defenderOwnerOf = function (action) {
 		return A2(
 			$elm$core$Maybe$map,
 			function (t) {
-				return t.go.e;
+				return t.gq.e;
 			},
 			target);
 	} else {
@@ -16913,7 +16913,7 @@ var $author$project$Enrich$listedInGroup = function (group) {
 var $elm$core$List$map3 = _List_map3;
 var $author$project$Enrich$notOnItsHolder = F4(
 	function (soleHolders, line, action, info) {
-		var _v0 = _Utils_Tuple2(action, info.g1);
+		var _v0 = _Utils_Tuple2(action, info.g3);
 		if ((_v0.a.$ === 13) && (!_v0.b)) {
 			var _v1 = A2($elm$core$Dict$get, line, soleHolders);
 			if (!_v1.$) {
@@ -16946,7 +16946,7 @@ var $author$project$Enrich$roleInfos = F5(
 		};
 		var info = F4(
 			function (role, ref, kind, where__) {
-				return {j: ref.j, cu: $elm$core$Maybe$Nothing, cw: $elm$core$Maybe$Nothing, b8: $elm$core$Maybe$Nothing, $7: kind, bN: 0, bO: _List_Nil, cf: false, e: ref.e, g1: role, d0: where__};
+				return {j: ref.j, cu: $elm$core$Maybe$Nothing, cw: $elm$core$Maybe$Nothing, b8: $elm$core$Maybe$Nothing, $7: kind, bN: 0, bO: _List_Nil, cf: false, e: ref.e, g3: role, d0: where__};
 			});
 		var holding = F2(
 			function (cards, i) {
@@ -16973,7 +16973,7 @@ var $author$project$Enrich$roleInfos = F5(
 						A4(
 						info,
 						0,
-						{j: e.ca, aI: $elm$core$Maybe$Nothing, e: e.e},
+						{j: e.ca, aJ: $elm$core$Maybe$Nothing, e: e.e},
 						0,
 						positional(e.bl))
 					]);
@@ -16984,7 +16984,7 @@ var $author$project$Enrich$roleInfos = F5(
 						A4(
 						info,
 						0,
-						{j: t.ca, aI: $elm$core$Maybe$Nothing, e: t.e},
+						{j: t.ca, aJ: $elm$core$Maybe$Nothing, e: t.e},
 						0,
 						positional(t.bl))
 					]);
@@ -17002,7 +17002,7 @@ var $author$project$Enrich$roleInfos = F5(
 						A4(
 							info,
 							0,
-							{j: d.ca, aI: $elm$core$Maybe$Nothing, e: d.fb},
+							{j: d.ca, aJ: $elm$core$Maybe$Nothing, e: d.fd},
 							0,
 							positional(d.bl)))
 					]);
@@ -17013,7 +17013,7 @@ var $author$project$Enrich$roleInfos = F5(
 					var t = _v1.a;
 					return _List_fromArray(
 						[
-							A4(info, 1, t.go, 1, 1)
+							A4(info, 1, t.gq, 1, 1)
 						]);
 				} else {
 					return _List_Nil;
@@ -17080,7 +17080,7 @@ var $author$project$Enrich$roleInfos = F5(
 						function (i) {
 						return _Utils_update(
 							i,
-							{b8: d.ca.aI});
+							{b8: d.ca.aJ});
 					}(
 						A4(info, 1, d.cm, 1, 0))
 					]);
@@ -17107,7 +17107,7 @@ var $author$project$Enrich$roleInfos = F5(
 						A4(
 							info,
 							0,
-							{j: sw.ca, aI: $elm$core$Maybe$Nothing, e: sw.e},
+							{j: sw.ca, aJ: $elm$core$Maybe$Nothing, e: sw.e},
 							0,
 							2))
 					]);
@@ -17146,7 +17146,7 @@ var $author$project$Enrich$soleHoldersOf = F2(
 						{
 							ck: _Utils_update(
 								target,
-								{aI: $elm$core$Maybe$Nothing})
+								{aJ: $elm$core$Maybe$Nothing})
 						}));
 			} else {
 				return action;
@@ -17287,7 +17287,7 @@ var $author$project$Enrich$choicePointsOf = F5(
 								pairs));
 						return (!A2(
 							$elm$core$Dict$member,
-							_Utils_Tuple2(line, info.g1),
+							_Utils_Tuple2(line, info.g3),
 							ctx.as)) && ((A3($author$project$Enrich$copiesInPlay, ctx, pokemon.e, pokemon.j.bh) >= 2) && (_Utils_cmp(
 							hits,
 							A3($author$project$Enrich$copiesInPlay, ctx, pokemon.e, pokemon.j.bh)) > -1));
@@ -17312,7 +17312,7 @@ var $author$project$Enrich$choicePointsOf = F5(
 								pairs));
 						return (!A2(
 							$elm$core$Dict$member,
-							_Utils_Tuple2(line, info.g1),
+							_Utils_Tuple2(line, info.g3),
 							ctx.as)) && ((A2(hittableCopies, line, info) >= 2) && (_Utils_cmp(
 							hits,
 							A2(hittableCopies, line, info)) > -1));
@@ -17327,10 +17327,10 @@ var $author$project$Enrich$choicePointsOf = F5(
 					function (_v3) {
 						var finalAction = _v3.b;
 						if (finalAction.$ === 13) {
-							var item = finalAction.a.gC;
+							var item = finalAction.a.gE;
 							var target = finalAction.a.ck;
 							return _Utils_eq(
-								target.aI,
+								target.aJ,
 								$elm$core$Maybe$Just(iid)) ? $elm$core$Maybe$Just(item) : $elm$core$Maybe$Nothing;
 						} else {
 							return $elm$core$Maybe$Nothing;
@@ -17415,7 +17415,7 @@ var $author$project$Enrich$correctDevolutionOwners = function (group) {
 				case 15:
 					var d = _v0.a;
 					return _Utils_Tuple2(
-						A3($elm$core$Dict$insert, d.ca.bh, d.fb, owners),
+						A3($elm$core$Dict$insert, d.ca.bh, d.fd, owners),
 						_Utils_ap(
 							acc,
 							_List_fromArray(
@@ -17497,7 +17497,7 @@ var $author$project$Enrich$correctDiscardOwners = F2(
 				return A3($elm$core$String$replace, ' from ' + (oldPlayer + '\'s'), ' from ' + (newPlayer + '\'s'), raw);
 			});
 		var otherPlayerOf = function (player) {
-			return _Utils_eq(player, ctx.v.fo) ? ctx.v.ec : ctx.v.fo;
+			return _Utils_eq(player, ctx.v.fq) ? ctx.v.ec : ctx.v.fq;
 		};
 		var onField = F2(
 			function (player, cardId) {
@@ -17594,7 +17594,7 @@ var $author$project$Enrich$correctDetailPlayer = F2(
 				}
 			},
 			detail.c2);
-		var correctPlayer = hasRevealedCards ? players.fo : players.ec;
+		var correctPlayer = hasRevealedCards ? players.fq : players.ec;
 		var _v0 = detail.a6;
 		switch (_v0.$) {
 			case 10:
@@ -17710,7 +17710,7 @@ var $author$project$Enrich$correctGroupPlayers = F2(
 				return A3($author$project$Enrich$isActive, ctx, p, cardId);
 			});
 		var otherPlayer = function (p) {
-			return _Utils_eq(p, players.fo) ? players.ec : players.fo;
+			return _Utils_eq(p, players.fq) ? players.ec : players.fq;
 		};
 		var hasRevealedShuffleFor = function (player) {
 			return A2(
@@ -18030,7 +18030,7 @@ var $author$project$Enrich$boardAttachDetachments = F2(
 				var d = _v0.b;
 				var _v1 = d.a6;
 				if (_v1.$ === 13) {
-					var item = _v1.a.gC;
+					var item = _v1.a.gE;
 					return A2(
 						$elm$core$Maybe$map,
 						function (iid) {
@@ -18045,7 +18045,7 @@ var $author$project$Enrich$boardAttachDetachments = F2(
 	});
 var $author$project$Enrich$detachCards = F4(
 	function (ctx, pokemon, cards, state) {
-		var _v0 = pokemon.aI;
+		var _v0 = pokemon.aJ;
 		if (_v0.$ === 1) {
 			return state;
 		} else {
@@ -18170,20 +18170,20 @@ var $author$project$Enrich$effectsOf = function (action) {
 		case 26:
 			var player = action.a.e;
 			var card = action.a.j;
-			var instance = action.a.aI;
+			var instance = action.a.aJ;
 			return _List_fromArray(
 				[
 					$author$project$Action$LeftActiveSpot(
-					{j: card, aI: instance, e: player})
+					{j: card, aJ: instance, e: player})
 				]);
 		case 27:
 			var player = action.a.e;
 			var to = action.a.cm;
-			var toInstance = action.a.ha;
+			var toInstance = action.a.hc;
 			return $elm$core$String$isEmpty(to.bh) ? _List_Nil : _List_fromArray(
 				[
 					$author$project$Action$LeftActiveSpot(
-					{j: to, aI: toInstance, e: player})
+					{j: to, aJ: toInstance, e: player})
 				]);
 		case 21:
 			var pokemon = action.a.ag;
@@ -18372,7 +18372,7 @@ var $author$project$Enrich$attackerInstance = function (group) {
 	var _v0 = group.a6;
 	if (_v0.$ === 20) {
 		var attacker = _v0.a.cZ;
-		return attacker.aI;
+		return attacker.aJ;
 	} else {
 		return $elm$core$Maybe$Nothing;
 	}
@@ -18541,7 +18541,7 @@ var $author$project$Enrich$instanceZone = F3(
 			A2(
 				$elm$core$Maybe$map,
 				function ($) {
-					return $.aI;
+					return $.aJ;
 				},
 				A2($author$project$Instances$activeSlot, ctx.p, player))) ? 4 : 5;
 	});
@@ -18557,7 +18557,7 @@ var $author$project$Enrich$attachSourceZone = F3(
 	});
 var $author$project$Enrich$mkMove = F6(
 	function (player, cards, count, from, to, inferred) {
-		return {gd: cards, z: count, ca: from, gA: inferred, e: player, ck: $elm$core$Maybe$Nothing, cm: to};
+		return {gf: cards, z: count, ca: from, gC: inferred, e: player, ck: $elm$core$Maybe$Nothing, cm: to};
 	});
 var $author$project$Enrich$benchShuffleMoves = F3(
 	function (ctx, owner, listed) {
@@ -18583,8 +18583,8 @@ var $author$project$Enrich$benchShuffleMoves = F3(
 							ck: $elm$core$Maybe$Just(
 								{
 									j: card,
-									gi: A3($author$project$Enrich$copiesInPlay, ctx, owner, card.bh),
-									aI: iid,
+									gk: A3($author$project$Enrich$copiesInPlay, ctx, owner, card.bh),
+									aJ: iid,
 									e_: '',
 									dp: 0,
 									e: owner
@@ -18625,7 +18625,7 @@ var $author$project$Enrich$benchShuffleMoves = F3(
 var $author$project$Enrich$refZone = F2(
 	function (ctx, ref) {
 		var activeInstance = A3($author$project$Instances$activeOf, ctx.p, ref.e, ref.j.bh);
-		var _v0 = _Utils_Tuple2(ref.aI, activeInstance);
+		var _v0 = _Utils_Tuple2(ref.aJ, activeInstance);
 		if (!_v0.a.$) {
 			if (!_v0.b.$) {
 				var i = _v0.a.a;
@@ -18683,8 +18683,8 @@ var $author$project$Enrich$leavePlay = F4(
 					function (i) {
 						return {
 							j: card,
-							gi: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh),
-							aI: i,
+							gk: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh),
+							aJ: i,
 							e_: '',
 							dp: 0,
 							e: player
@@ -18719,7 +18719,7 @@ var $author$project$Enrich$movedToHandMoves = F5(
 					A2(
 						$author$project$Enrich$refZone,
 						ctx,
-						{j: c, aI: $elm$core$Maybe$Nothing, e: player}),
+						{j: c, aJ: $elm$core$Maybe$Nothing, e: player}),
 					0,
 					true)
 				]);
@@ -18890,7 +18890,7 @@ var $author$project$Enrich$actionMovesBase = F5(
 			case 11:
 				var player = action.a.e;
 				var card = action.a.j;
-				var andPlayed = action.a.f3;
+				var andPlayed = action.a.f5;
 				if (andPlayed.$ === 1) {
 					return _List_fromArray(
 						[
@@ -19037,7 +19037,7 @@ var $author$project$Enrich$actionMovesBase = F5(
 					])));
 			case 13:
 				var player = action.a.e;
-				var item = action.a.gC;
+				var item = action.a.gE;
 				var position = action.a.bl;
 				var target = action.a.ck;
 				return ((!isTop) && flags.c$) ? _List_fromArray(
@@ -19120,7 +19120,7 @@ var $author$project$Enrich$actionMovesBase = F5(
 						false)
 					]);
 			case 15:
-				var owner = action.a.fb;
+				var owner = action.a.fd;
 				var to = action.a.cm;
 				return _List_fromArray(
 					[
@@ -19139,7 +19139,7 @@ var $author$project$Enrich$actionMovesBase = F5(
 				var from = action.a.ca;
 				var to = action.a.cm;
 				var position = action.a.bl;
-				var toDeck = action.a.fQ;
+				var toDeck = action.a.fS;
 				var pile = toDeck ? 1 : 2;
 				return _List_fromArray(
 					[
@@ -19449,7 +19449,7 @@ var $author$project$Enrich$actionMovesBase = F5(
 						]);
 				}
 			case 33:
-				var owner = action.a.fb;
+				var owner = action.a.fd;
 				var count = action.a.z;
 				return isTop ? _List_fromArray(
 					[
@@ -19533,14 +19533,14 @@ var $author$project$Enrich$pokemonTarget = F2(
 			function (i) {
 				return {
 					j: ref.j,
-					gi: A3($author$project$Enrich$copiesInPlay, ctx, ref.e, ref.j.bh),
-					aI: i,
+					gk: A3($author$project$Enrich$copiesInPlay, ctx, ref.e, ref.j.bh),
+					aJ: i,
 					e_: '',
 					dp: 0,
 					e: ref.e
 				};
 			},
-			ref.aI);
+			ref.aJ);
 	});
 var $author$project$Enrich$moveTargetOf = F2(
 	function (ctx, action) {
@@ -19552,14 +19552,14 @@ var $author$project$Enrich$moveTargetOf = F2(
 				var player = action.a.e;
 				var from = action.a.ca;
 				var to = action.a.cm;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				return A2(
 					$elm$core$Maybe$map,
 					function (i) {
 						return {
 							j: to,
-							gi: A3($author$project$Enrich$copiesInPlay, ctx, player, from.bh),
-							aI: i,
+							gk: A3($author$project$Enrich$copiesInPlay, ctx, player, from.bh),
+							aJ: i,
 							e_: '',
 							dp: 0,
 							e: player
@@ -19581,8 +19581,8 @@ var $author$project$Enrich$moveTargetOf = F2(
 				return $elm$core$Maybe$Just(
 					{
 						j: card,
-						gi: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh) + 1,
-						aI: ctx.p.e5,
+						gk: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh) + 1,
+						aJ: ctx.p.e7,
 						e_: '',
 						dp: 0,
 						e: player
@@ -19590,14 +19590,14 @@ var $author$project$Enrich$moveTargetOf = F2(
 			case 11:
 				var player = action.a.e;
 				var card = action.a.j;
-				var andPlayed = action.a.f3;
+				var andPlayed = action.a.f5;
 				return A2(
 					$elm$core$Maybe$map,
 					function (_v1) {
 						return {
 							j: card,
-							gi: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh) + 1,
-							aI: ctx.p.e5,
+							gk: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh) + 1,
+							aJ: ctx.p.e7,
 							e_: '',
 							dp: 0,
 							e: player
@@ -19613,7 +19613,7 @@ var $author$project$Enrich$nameToHandCards = F2(
 		return (!(!move.ca)) ? move : _Utils_update(
 			move,
 			{
-				gd: A2(
+				gf: A2(
 					$elm$core$List$map,
 					function (c) {
 						return _Utils_eq(c.bh, c.bj) ? A2(
@@ -19628,7 +19628,7 @@ var $author$project$Enrich$nameToHandCards = F2(
 								},
 								A2(ctx.eN, move.e, c.bj))) : c;
 					},
-					move.gd)
+					move.gf)
 			});
 	});
 var $author$project$Enrich$actionMoves = F5(
@@ -19783,7 +19783,7 @@ var $author$project$Enrich$isDiscardAttachGroup = $author$project$Enrich$has($au
 var $author$project$Enrich$isOpponentHandDiscardGroup = $author$project$Enrich$has($author$project$CardKnowledge$DiscardsFromOpponentHand);
 var $author$project$Enrich$otherPlayerName = F2(
 	function (ctx, player) {
-		return _Utils_eq(player, ctx.v.fo) ? ctx.v.ec : ctx.v.fo;
+		return _Utils_eq(player, ctx.v.fq) ? ctx.v.ec : ctx.v.fq;
 	});
 var $author$project$Enrich$topPlayer = function (group) {
 	var _v0 = group.a6;
@@ -19813,11 +19813,11 @@ var $author$project$Enrich$removeFirstWhere = F2(
 	});
 var $author$project$Enrich$keptAfterKnockOut = F2(
 	function (ctx, group) {
-		var _v0 = _Utils_Tuple2(group.a6, ctx.e4);
+		var _v0 = _Utils_Tuple2(group.a6, ctx.e6);
 		if ((_v0.a.$ === 21) && (!_v0.b.$)) {
 			var pokemon = _v0.a.a.ag;
 			var next = _v0.b.a;
-			var _v1 = pokemon.aI;
+			var _v1 = pokemon.aJ;
 			if (!_v1.$) {
 				var iid = _v1.a;
 				var takeListed = F2(
@@ -20076,13 +20076,13 @@ var $author$project$Enrich$normalizeBothHandsShuffle = F2(
 					case 10:
 						return A2(
 							$author$project$Enrich$reattribute,
-							$elm$core$List$isEmpty(detail.c2) ? ctx.v.ec : ctx.v.fo,
+							$elm$core$List$isEmpty(detail.c2) ? ctx.v.ec : ctx.v.fq,
 							detail);
 					case 9:
 						var card = _v0.a.j;
 						return A2(
 							$author$project$Enrich$reattribute,
-							(_Utils_eq(card, $elm$core$Maybe$Nothing) && $elm$core$List$isEmpty(detail.c2)) ? ctx.v.ec : ctx.v.fo,
+							(_Utils_eq(card, $elm$core$Maybe$Nothing) && $elm$core$List$isEmpty(detail.c2)) ? ctx.v.ec : ctx.v.fq,
 							detail);
 					default:
 						return detail;
@@ -20102,7 +20102,7 @@ var $author$project$Enrich$normalizeOpponentShuffle = F2(
 			group.a6);
 		if (_v0.a && (_v0.b.$ === 20)) {
 			var attacker = _v0.b.a.cZ;
-			var owner = _Utils_eq(attacker.e, ctx.v.fo) ? ctx.v.ec : ctx.v.fo;
+			var owner = _Utils_eq(attacker.e, ctx.v.fq) ? ctx.v.ec : ctx.v.fq;
 			var fix = function (detail) {
 				var _v1 = detail.a6;
 				if (_v1.$ === 36) {
@@ -20211,7 +20211,7 @@ var $author$project$Enrich$pairSwaps = function (group) {
 					first,
 					{
 						a6: $author$project$Action$Transformed(
-							{ca: old.j, aI: $elm$core$Maybe$Nothing, e: s.e, bl: s.bl, cm: s.j, fQ: toDeck})
+							{ca: old.j, aJ: $elm$core$Maybe$Nothing, e: s.e, bl: s.bl, cm: s.j, fS: toDeck})
 					}),
 				A2(
 					$elm$core$List$cons,
@@ -20235,8 +20235,8 @@ var $author$project$Enrich$actionTargets = F2(
 			function (player, card, label, i) {
 				return {
 					j: card,
-					gi: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh),
-					aI: i,
+					gk: A3($author$project$Enrich$copiesInPlay, ctx, player, card.bh),
+					aJ: i,
 					e_: label,
 					dp: 0,
 					e: player
@@ -20270,7 +20270,7 @@ var $author$project$Enrich$actionTargets = F2(
 									A4(entry, ref.e, ref.j, label, i)
 								]);
 						},
-						ref.aI));
+						ref.aJ));
 			});
 		switch (action.$) {
 			case 20:
@@ -20280,8 +20280,8 @@ var $author$project$Enrich$actionTargets = F2(
 					var t = _v1.a;
 					return A2(
 						at,
-						'attack target (' + ($elm$core$String$fromInt(t.gk) + ')'),
-						t.go);
+						'attack target (' + ($elm$core$String$fromInt(t.gm) + ')'),
+						t.gq);
 				} else {
 					return _List_Nil;
 				}
@@ -20294,7 +20294,7 @@ var $author$project$Enrich$actionTargets = F2(
 					pokemon);
 			case 42:
 				var pokemon = action.a.ag;
-				var counters = action.a.gj;
+				var counters = action.a.gl;
 				return A2(
 					at,
 					'poison, ' + ($elm$core$String$fromInt(counters) + ' counters'),
@@ -20340,19 +20340,19 @@ var $author$project$Enrich$actionTargets = F2(
 			case 26:
 				var player = action.a.e;
 				var card = action.a.j;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				return A4(byInstance, player, card, 'retreated', instance);
 			case 15:
-				var owner = action.a.fb;
+				var owner = action.a.fd;
 				var from = action.a.ca;
-				var instance = action.a.aI;
+				var instance = action.a.aJ;
 				return A4(byInstance, owner, from, 'devolved', instance);
 			case 27:
 				var player = action.a.e;
 				var from = action.a.ca;
 				var to = action.a.cm;
-				var fromInstance = action.a.gw;
-				var toInstance = action.a.ha;
+				var fromInstance = action.a.gy;
+				var toInstance = action.a.hc;
 				return _Utils_ap(
 					A4(byInstance, player, from, 'switched in', fromInstance),
 					A4(byInstance, player, to, 'switched out', toInstance));
@@ -20393,7 +20393,7 @@ var $author$project$Enrich$problemsOf = F3(
 	function (ctx, group, lineStates) {
 		var problem = F2(
 			function (line, message) {
-				return {dp: line, gG: message};
+				return {dp: line, gI: message};
 			});
 		var names = function (cards) {
 			return $elm$core$List$isEmpty(cards) ? 'nothing' : A2(
@@ -20408,7 +20408,7 @@ var $author$project$Enrich$problemsOf = F3(
 		};
 		var missing = F3(
 			function (line, card, ref) {
-				return _Utils_eq(ref.aI, $elm$core$Maybe$Nothing) ? _List_fromArray(
+				return _Utils_eq(ref.aJ, $elm$core$Maybe$Nothing) ? _List_fromArray(
 					[
 						A2(problem, line, 'No ' + (card.bj + (' of ' + (ref.e + '\'s is in play to apply this to.'))))
 					]) : _List_Nil;
@@ -20434,7 +20434,7 @@ var $author$project$Enrich$problemsOf = F3(
 			});
 		var koMismatch = F3(
 			function (line, state, pokemon) {
-				var _v5 = pokemon.aI;
+				var _v5 = pokemon.aJ;
 				if (!_v5.$) {
 					var iid = _v5.a;
 					var listed = $author$project$Enrich$listedInGroup(group);
@@ -20474,7 +20474,7 @@ var $author$project$Enrich$problemsOf = F3(
 			});
 		var discardMismatch = F4(
 			function (line, state, pokemon, listed) {
-				var _v3 = _Utils_Tuple2(pokemon.aI, group.a6);
+				var _v3 = _Utils_Tuple2(pokemon.aJ, group.a6);
 				switch (_v3.b.$) {
 					case 21:
 						return _List_Nil;
@@ -20541,37 +20541,37 @@ var $author$project$Enrich$problemsOf = F3(
 					var target = action.a.ck;
 					if (!target.$) {
 						var t = target.a;
-						return A3(missing, line, t.go.j, t.go);
+						return A3(missing, line, t.gq.j, t.gq);
 					} else {
 						return _List_Nil;
 					}
 				case 14:
 					var e = action.a;
-					return _Utils_eq(e.aI, $elm$core$Maybe$Nothing) ? _List_fromArray(
+					return _Utils_eq(e.aJ, $elm$core$Maybe$Nothing) ? _List_fromArray(
 						[
 							A2(problem, line, 'No ' + (e.ca.bj + (' of ' + (e.e + '\'s is in play to evolve.'))))
 						]) : _List_Nil;
 				case 15:
 					var d = action.a;
-					return _Utils_eq(d.aI, $elm$core$Maybe$Nothing) ? _List_fromArray(
+					return _Utils_eq(d.aJ, $elm$core$Maybe$Nothing) ? _List_fromArray(
 						[
-							A2(problem, line, 'No ' + (d.ca.bj + (' of ' + (d.fb + '\'s is in play to devolve.'))))
+							A2(problem, line, 'No ' + (d.ca.bj + (' of ' + (d.fd + '\'s is in play to devolve.'))))
 						]) : _List_Nil;
 				case 18:
 					var t = action.a;
-					return _Utils_eq(t.aI, $elm$core$Maybe$Nothing) ? _List_fromArray(
+					return _Utils_eq(t.aJ, $elm$core$Maybe$Nothing) ? _List_fromArray(
 						[
 							A2(problem, line, 'No ' + (t.ca.bj + (' of ' + (t.e + ('\'s is in play to swap with ' + (t.cm.bj + '.'))))))
 						]) : _List_Nil;
 				case 26:
 					var r = action.a;
-					return _Utils_eq(r.aI, $elm$core$Maybe$Nothing) ? _List_fromArray(
+					return _Utils_eq(r.aJ, $elm$core$Maybe$Nothing) ? _List_fromArray(
 						[
 							A2(problem, line, 'No ' + (r.j.bj + (' of ' + (r.e + '\'s is Active to retreat.'))))
 						]) : _List_Nil;
 				case 27:
 					var sw = action.a;
-					return _Utils_eq(sw.gw, $elm$core$Maybe$Nothing) ? _List_fromArray(
+					return _Utils_eq(sw.gy, $elm$core$Maybe$Nothing) ? _List_fromArray(
 						[
 							A2(problem, line, 'No ' + (sw.ca.bj + (' of ' + (sw.e + '\'s is on the Bench to switch in.'))))
 						]) : _List_Nil;
@@ -20619,7 +20619,7 @@ var $author$project$Instances$benchPromotion = F3(
 		var _v0 = A2(
 			$elm$core$Dict$get,
 			_Utils_Tuple2(player, cardId),
-			state.gD);
+			state.gF);
 		if (!_v0.$) {
 			var rid = _v0.a;
 			var _v1 = A2(
@@ -20675,7 +20675,7 @@ var $author$project$Enrich$knockedOutCopy = F2(
 			A3($author$project$Instances$benchOf, env.t, pokemon.e, pokemon.j.bh));
 		var _v0 = A4(
 			$author$project$Enrich$fittingKnockOut,
-			env.f5,
+			env.f7,
 			$author$project$Instances$preEvolutions(env.t),
 			env.dq,
 			copies);
@@ -20757,7 +20757,7 @@ var $author$project$Enrich$ownerOf = F2(
 				A3($author$project$Instances$firstInstance, player, ref.j.bh, env.r),
 				$elm$core$Maybe$Nothing);
 		};
-		var other = _Utils_eq(ref.e, env.v.fo) ? env.v.ec : env.v.fo;
+		var other = _Utils_eq(ref.e, env.v.fq) ? env.v.ec : env.v.fq;
 		return (playerHas(ref.e) || (!playerHas(other))) ? ref : _Utils_update(
 			ref,
 			{e: other});
@@ -20782,7 +20782,7 @@ var $author$project$Enrich$resolveAction = F4(
 				return _Utils_update(
 					ref,
 					{
-						aI: A2($author$project$Enrich$fill, resolved, ref.aI)
+						aJ: A2($author$project$Enrich$fill, resolved, ref.aJ)
 					});
 			});
 		var first = F2(
@@ -20814,10 +20814,10 @@ var $author$project$Enrich$resolveAction = F4(
 									_Utils_update(
 										t,
 										{
-											go: A2(
+											gq: A2(
 												set,
-												A2(first, env.r, t.go),
-												t.go)
+												A2(first, env.r, t.gq),
+												t.gq)
 										}))
 							}));
 				} else {
@@ -20837,10 +20837,10 @@ var $author$project$Enrich$resolveAction = F4(
 					});
 			case 42:
 				var pokemon = action.a.ag;
-				var counters = action.a.gj;
+				var counters = action.a.gl;
 				return $author$project$Action$PoisonCheckupDamage(
 					{
-						gj: counters,
+						gl: counters,
 						ag: A2(
 							set,
 							A2(first, env.r, pokemon),
@@ -20862,7 +20862,7 @@ var $author$project$Enrich$resolveAction = F4(
 					$elm$core$List$filter,
 					function (iid) {
 						return _Utils_cmp(
-							env.aD(iid),
+							env.aE(iid),
 							amount) > -1;
 					},
 					copies);
@@ -20934,7 +20934,7 @@ var $author$project$Enrich$resolveAction = F4(
 						$elm$core$List$filter,
 						function (iid) {
 							return _Utils_cmp(
-								env.aD(iid),
+								env.aE(iid),
 								count * 10) > -1;
 						},
 						copiesOf(from)));
@@ -20955,7 +20955,7 @@ var $author$project$Enrich$resolveAction = F4(
 							function (iid) {
 								return !_Utils_eq(
 									$elm$core$Maybe$Just(iid),
-									A2($author$project$Enrich$orElse, fromInstance, info.ca.aI));
+									A2($author$project$Enrich$orElse, fromInstance, info.ca.aJ));
 							},
 							copiesOf(to))));
 				return $author$project$Action$MovedDamageCounters(
@@ -21098,7 +21098,7 @@ var $author$project$Enrich$resolveAction = F4(
 						$author$project$Enrich$subsetOf,
 						env.cd,
 						_Utils_ap(
-							env.f5(iid),
+							env.f7(iid),
 							A2($author$project$Instances$preEvolutions, env.bm, iid)));
 				};
 				var copies = _Utils_ap(
@@ -21147,14 +21147,14 @@ var $author$project$Enrich$resolveAction = F4(
 				var copies = function () {
 					var _v7 = info.bl;
 					if (_v7 === 1) {
-						return A3($author$project$Instances$benchOf, env.t, info.fb, info.ca.bh);
+						return A3($author$project$Instances$benchOf, env.t, info.fd, info.ca.bh);
 					} else {
 						return A2(
 							$elm$core$List$filterMap,
 							$elm$core$Basics$identity,
 							_List_fromArray(
 								[
-									A3($author$project$Instances$activeOf, env.t, info.fb, info.ca.bh)
+									A3($author$project$Instances$activeOf, env.t, info.fd, info.ca.bh)
 								]));
 					}
 				}();
@@ -21162,14 +21162,14 @@ var $author$project$Enrich$resolveAction = F4(
 					_Utils_update(
 						info,
 						{
-							aI: A2(
+							aJ: A2(
 								$author$project$Enrich$fill,
 								A2(
 									$author$project$Enrich$orElse,
 									$elm$core$List$head(copies),
 									$elm$core$List$head(
 										A2($elm$core$List$filter, devolvesTo, copies))),
-								info.aI)
+								info.aJ)
 						}));
 			case 18:
 				var info = action.a;
@@ -21177,7 +21177,7 @@ var $author$project$Enrich$resolveAction = F4(
 					_Utils_update(
 						info,
 						{
-							aI: A2(
+							aJ: A2(
 								$author$project$Enrich$fill,
 								function () {
 									var _v8 = info.bl;
@@ -21188,7 +21188,7 @@ var $author$project$Enrich$resolveAction = F4(
 										return A3($author$project$Instances$activeOf, env.t, info.e, info.ca.bh);
 									}
 								}(),
-								info.aI)
+								info.aJ)
 						}));
 			case 14:
 				var info = action.a;
@@ -21196,7 +21196,7 @@ var $author$project$Enrich$resolveAction = F4(
 					_Utils_update(
 						info,
 						{
-							aI: A2(
+							aJ: A2(
 								$author$project$Enrich$fill,
 								function () {
 									var _v9 = info.bl;
@@ -21207,7 +21207,7 @@ var $author$project$Enrich$resolveAction = F4(
 										return A3($author$project$Instances$activeOf, env.t, info.e, info.ca.bh);
 									}
 								}(),
-								info.aI)
+								info.aJ)
 						}));
 			case 26:
 				var info = action.a;
@@ -21215,10 +21215,10 @@ var $author$project$Enrich$resolveAction = F4(
 					_Utils_update(
 						info,
 						{
-							aI: A2(
+							aJ: A2(
 								$author$project$Enrich$fill,
 								A3($author$project$Instances$activeOf, env.t, info.e, info.j.bh),
-								info.aI)
+								info.aJ)
 						}));
 			case 27:
 				var info = action.a;
@@ -21226,14 +21226,14 @@ var $author$project$Enrich$resolveAction = F4(
 					_Utils_update(
 						info,
 						{
-							gw: A2(
+							gy: A2(
 								$author$project$Enrich$fill,
 								A3($author$project$Instances$benchPromotion, env.t, info.e, info.ca.bh),
-								info.gw),
-							ha: A2(
+								info.gy),
+							hc: A2(
 								$author$project$Enrich$fill,
 								$elm$core$String$isEmpty(info.cm.bh) ? $elm$core$Maybe$Nothing : A3($author$project$Instances$activeOf, env.t, info.e, info.cm.bh),
-								info.ha)
+								info.hc)
 						}));
 			default:
 				return action;
@@ -21243,9 +21243,9 @@ var $author$project$Enrich$resolveWith = F3(
 	function (ctx, post, group) {
 		var pre = ctx.p;
 		var topEnv = {
-			f5: ctx.U,
+			f7: ctx.U,
 			c5: $author$project$Enrich$countersWhereOf(group),
-			aD: ctx.aD,
+			aE: ctx.aE,
 			c7: $author$project$Enrich$defenderOwnerOf(group.a6),
 			dh: F2(
 				function (iid, cardId) {
@@ -21269,7 +21269,7 @@ var $author$project$Enrich$resolveWith = F3(
 			if (topAction.$ === 26) {
 				var player = topAction.a.e;
 				var card = topAction.a.j;
-				var instance = topAction.a.aI;
+				var instance = topAction.a.aJ;
 				return A2(
 					$elm$core$Maybe$map,
 					function (iid) {
@@ -21288,7 +21288,7 @@ var $author$project$Enrich$resolveWith = F3(
 					function (iid) {
 						return _Utils_Tuple3(pokemon.e, pokemon.j.bh, iid);
 					},
-					pokemon.aI);
+					pokemon.aJ);
 			} else {
 				return $elm$core$Maybe$Nothing;
 			}
@@ -21301,12 +21301,12 @@ var $author$project$Enrich$resolveWith = F3(
 					var acc = _v0.co;
 					var now = _v0.t;
 					var counts = _v0.f;
-					var states = _v0.fE;
+					var states = _v0.fG;
 					var linked = function () {
 						var _v2 = _Utils_Tuple2(topEnv.dB, detail.a6);
 						if (_v2.a && (_v2.b.$ === 13)) {
 							var info = _v2.b.a;
-							return _Utils_eq(info.ck.aI, $elm$core$Maybe$Nothing) ? A2(
+							return _Utils_eq(info.ck.aJ, $elm$core$Maybe$Nothing) ? A2(
 								$elm$core$Maybe$withDefault,
 								detail,
 								A2(
@@ -21323,7 +21323,7 @@ var $author$project$Enrich$resolveWith = F3(
 																return _Utils_update(
 																	t,
 																	{
-																		aI: $elm$core$Maybe$Just(iid)
+																		aJ: $elm$core$Maybe$Just(iid)
 																	});
 															}(info.ck)
 														}))
@@ -21336,7 +21336,7 @@ var $author$project$Enrich$resolveWith = F3(
 												var _v3 = d.a6;
 												if (_v3.$ === 13) {
 													var earlier = _v3.a;
-													return (_Utils_eq(earlier.ck.e, info.ck.e) && _Utils_eq(earlier.ck.j.bh, info.ck.j.bh)) ? earlier.ck.aI : $elm$core$Maybe$Nothing;
+													return (_Utils_eq(earlier.ck.e, info.ck.e) && _Utils_eq(earlier.ck.j.bh, info.ck.j.bh)) ? earlier.ck.aJ : $elm$core$Maybe$Nothing;
 												} else {
 													return $elm$core$Maybe$Nothing;
 												}
@@ -21397,7 +21397,7 @@ var $author$project$Enrich$resolveWith = F3(
 								[resolved])),
 						f: nextCounts,
 						t: nextNow,
-						fE: _Utils_ap(
+						fG: _Utils_ap(
 							states,
 							_List_fromArray(
 								[now]))
@@ -21407,7 +21407,7 @@ var $author$project$Enrich$resolveWith = F3(
 				co: _List_Nil,
 				f: $elm$core$Dict$empty,
 				t: afterTop,
-				fE: _List_fromArray(
+				fG: _List_fromArray(
 					[pre])
 			},
 			group.eu);
@@ -21416,7 +21416,7 @@ var $author$project$Enrich$resolveWith = F3(
 				group,
 				{a6: topAction, eu: folded.co}),
 			folded.t,
-			folded.fE);
+			folded.fG);
 	});
 var $author$project$Enrich$resolveTargets = F2(
 	function (ctx, group) {
@@ -21440,14 +21440,14 @@ var $author$project$Enrich$unknownCardsInHand = F2(
 				A2(
 					$elm$core$List$filter,
 					function (m) {
-						return (!m.cm) && (_Utils_eq(m.e, ctx.v.fo) && $elm$core$List$isEmpty(m.gd));
+						return (!m.cm) && (_Utils_eq(m.e, ctx.v.fq) && $elm$core$List$isEmpty(m.gf));
 					},
 					moves)));
 		return ((unknownCount > 0) && (!ctx.dm)) ? _List_fromArray(
 			[
 				{
 				dp: 0,
-				gG: $elm$core$String$fromInt(unknownCount) + (' unknown card(s) went into ' + (ctx.v.fo + '\'s hand, but their own cards are always shown: a line is probably credited to the wrong player.'))
+				gI: $elm$core$String$fromInt(unknownCount) + (' unknown card(s) went into ' + (ctx.v.fq + '\'s hand, but their own cards are always shown: a line is probably credited to the wrong player.'))
 			}
 			]) : _List_Nil;
 	});
@@ -21502,8 +21502,8 @@ var $author$project$Enrich$enrichGroup = F2(
 							function (c) {
 								return _Utils_eq(c.bh, t.j.bh);
 							},
-							m.gd))) ? $elm$core$Maybe$Just(
-							A2($author$project$Action$LeftPlay, m.e, t.aI)) : $elm$core$Maybe$Nothing;
+							m.gf))) ? $elm$core$Maybe$Just(
+							A2($author$project$Action$LeftPlay, m.e, t.aJ)) : $elm$core$Maybe$Nothing;
 					},
 					m.ck);
 			},
@@ -21522,11 +21522,11 @@ var $author$project$Enrich$enrichGroup = F2(
 				eA: _Utils_ap(
 					A2($author$project$Enrich$effectsForGroup, ctx, group),
 					leftPlay),
-				e0: moves,
-				fk: _Utils_ap(
+				e2: moves,
+				fm: _Utils_ap(
 					A3($author$project$Enrich$problemsOf, ctx, group, lineStates),
 					A2($author$project$Enrich$unknownCardsInHand, ctx, moves)),
-				fN: A2($author$project$Enrich$pokemonTargets, ctx, group)
+				fP: A2($author$project$Enrich$pokemonTargets, ctx, group)
 			});
 	});
 var $elm$core$Set$insert = F2(
@@ -21569,23 +21569,23 @@ var $author$project$Enrich$stadiumAfter = F2(
 							function ($) {
 								return $.bj;
 							},
-							$elm$core$List$head(m.gd))) : (((m.ca === 7) && _Utils_eq(
+							$elm$core$List$head(m.gf))) : (((m.ca === 7) && _Utils_eq(
 						A2(
 							$elm$core$Maybe$map,
 							function ($) {
 								return $.bj;
 							},
-							$elm$core$List$head(m.gd)),
+							$elm$core$List$head(m.gf)),
 						current)) ? $elm$core$Maybe$Nothing : current);
 				}),
 			before,
-			group.e0);
+			group.e2);
 	});
 var $author$project$Main$withNextGroup = F2(
 	function (next, context) {
 		return _Utils_update(
 			context,
-			{e4: next});
+			{e6: next});
 	});
 var $author$project$Main$enrichStepAhead = F6(
 	function (next, players, isSetup, groupChoices, known, raw) {
@@ -21595,7 +21595,7 @@ var $author$project$Main$enrichStepAhead = F6(
 					[
 						{
 						dp: 0,
-						gG: 'Card count: ' + (name + (' has ' + ($elm$core$String$fromInt(now) + (' cards instead of 60 (' + ($author$project$Main$breakdownText(breakdown) + ').')))))
+						gI: 'Card count: ' + (name + (' has ' + ($elm$core$String$fromInt(now) + (' cards instead of 60 (' + ($author$project$Main$breakdownText(breakdown) + ').')))))
 					}
 					]) : _List_Nil;
 			});
@@ -21609,12 +21609,12 @@ var $author$project$Main$enrichStepAhead = F6(
 		var instances = A2($author$project$Instances$applyGroupToInstances, enriched, known.p);
 		var learned = {
 			aq: A2($author$project$Main$applyGroupToAttachments, enriched, known.aq),
-			gk: A2($author$project$Main$applyGroupToDamage, enriched, known.gk),
+			gm: A2($author$project$Main$applyGroupToDamage, enriched, known.gm),
 			er: A2($author$project$Enrich$deckTopAfter, known.er, enriched),
-			ac: A3($author$project$Main$applyGroupToDiscard, players.fo, known.ac, enriched),
-			I: A3($author$project$Main$applyGroupToHand, players.fo, known.I, enriched),
+			ac: A3($author$project$Main$applyGroupToDiscard, players.fq, known.ac, enriched),
+			I: A3($author$project$Main$applyGroupToHand, players.fq, known.I, enriched),
 			p: instances,
-			x: A3($author$project$Main$applyGroupToPiles, players.fo, known.x, enriched),
+			x: A3($author$project$Main$applyGroupToPiles, players.fq, known.x, enriched),
 			ch: A3(
 				$elm$core$List$foldl,
 				$elm$core$Set$insert,
@@ -21626,18 +21626,18 @@ var $author$project$Main$enrichStepAhead = F6(
 		};
 		var counts = A2($author$project$Main$cardCounts, players, learned);
 		var countProblems = _Utils_ap(
-			A4(mismatch, players.fo, known.bs.fo, counts.fo.br, counts.fo),
+			A4(mismatch, players.fq, known.bs.fq, counts.fq.br, counts.fq),
 			A4(mismatch, players.ec, known.bs.ec, counts.ec.br, counts.ec));
 		return _Utils_Tuple2(
 			_Utils_update(
 				enriched,
 				{
-					fk: _Utils_ap(enriched.fk, countProblems)
+					fm: _Utils_ap(enriched.fm, countProblems)
 				}),
 			_Utils_update(
 				learned,
 				{
-					bs: {ec: counts.ec.br, fo: counts.fo.br}
+					bs: {ec: counts.ec.br, fq: counts.fq.br}
 				}));
 	});
 var $author$project$Main$groupChoicesFor = F3(
@@ -21740,7 +21740,7 @@ var $author$project$Main$applyActionToConditions = F2(
 			case 23:
 				var pokemon = action.a.ag;
 				var condition = action.a.ej;
-				var _v1 = pokemon.aI;
+				var _v1 = pokemon.aJ;
 				if (!_v1.$) {
 					var iid = _v1.a;
 					return A3(
@@ -21763,7 +21763,7 @@ var $author$project$Main$applyActionToConditions = F2(
 			case 24:
 				var pokemon = action.a.ag;
 				var condition = action.a.ej;
-				var _v2 = pokemon.aI;
+				var _v2 = pokemon.aJ;
 				if (!_v2.$) {
 					var iid = _v2.a;
 					return A3(
@@ -21788,7 +21788,7 @@ var $author$project$Main$applyGroupToConditions = F2(
 				function (effect, st) {
 					if (!effect.$) {
 						var pokemon = effect.a;
-						var _v1 = pokemon.aI;
+						var _v1 = pokemon.aJ;
 						if (!_v1.$) {
 							var iid = _v1.a;
 							return A2($elm$core$Dict$remove, iid, st);
@@ -21835,7 +21835,7 @@ var $author$project$Main$computeDiscard = F2(
 			$elm$core$List$foldl,
 			F2(
 				function (group, d) {
-					return A3($author$project$Main$applyGroupToDiscard, players.fo, d, group);
+					return A3($author$project$Main$applyGroupToDiscard, players.fq, d, group);
 				}),
 			$author$project$Main$emptyDiscard,
 			groups);
@@ -21846,7 +21846,7 @@ var $author$project$Main$computeHand = F2(
 			$elm$core$List$foldl,
 			F2(
 				function (group, h) {
-					return A3($author$project$Main$applyGroupToHand, players.fo, h, group);
+					return A3($author$project$Main$applyGroupToHand, players.fq, h, group);
 				}),
 			$author$project$Main$emptyHand,
 			groups);
@@ -21861,7 +21861,7 @@ var $author$project$Main$computePiles = F2(
 			$elm$core$List$foldl,
 			F2(
 				function (group, p) {
-					return A3($author$project$Main$applyGroupToPiles, players.fo, p, group);
+					return A3($author$project$Main$applyGroupToPiles, players.fq, p, group);
 				}),
 			$author$project$Main$emptyPiles,
 			groups);
@@ -21886,7 +21886,7 @@ var $author$project$Main$applyGroupToPrizeCards = F3(
 			return _Utils_eq(player, red) ? _Utils_update(
 				state,
 				{
-					fo: _Utils_ap(state.fo, taken)
+					fq: _Utils_ap(state.fq, taken)
 				}) : _Utils_update(
 				state,
 				{
@@ -21896,14 +21896,14 @@ var $author$project$Main$applyGroupToPrizeCards = F3(
 			return state;
 		}
 	});
-var $author$project$Main$emptyPrizeCards = {ec: _List_Nil, fo: _List_Nil};
+var $author$project$Main$emptyPrizeCards = {ec: _List_Nil, fq: _List_Nil};
 var $author$project$Main$computePrizeCards = F2(
 	function (players, groups) {
 		return A3(
 			$elm$core$List$foldl,
 			F2(
 				function (group, st) {
-					return A3($author$project$Main$applyGroupToPrizeCards, players.fo, st, group);
+					return A3($author$project$Main$applyGroupToPrizeCards, players.fq, st, group);
 				}),
 			$author$project$Main$emptyPrizeCards,
 			groups);
@@ -21966,7 +21966,7 @@ var $author$project$Main$drawnIn = function (ds) {
 						[drewData.j]);
 				case 11:
 					var drewCardData = _v0.a;
-					var _v1 = drewCardData.f3;
+					var _v1 = drewCardData.f5;
 					if (_v1.$ === 1) {
 						return _List_fromArray(
 							[
@@ -21996,7 +21996,7 @@ var $author$project$Main$drawnIn = function (ds) {
 		},
 		ds);
 };
-var $author$project$Main$emptyPlayerCards = {a7: _List_Nil, aF: _List_Nil, aj: _List_Nil, bp: _List_Nil};
+var $author$project$Main$emptyPlayerCards = {a7: _List_Nil, aG: _List_Nil, aj: _List_Nil, bp: _List_Nil};
 var $author$project$Main$currentPlayFromGroup = F2(
 	function (players, group) {
 		var _v0 = group.a6;
@@ -22118,7 +22118,7 @@ var $author$project$Main$currentPlayFromGroup = F2(
 							switch (_v7.$) {
 								case 11:
 									var drewCardBench = _v7.a;
-									var _v8 = drewCardBench.f3;
+									var _v8 = drewCardBench.f5;
 									if ((!_v8.$) && (_v8.a === 1)) {
 										var _v9 = _v8.a;
 										return _List_fromArray(
@@ -22223,7 +22223,7 @@ var $author$project$Main$currentPlayFromGroup = F2(
 					var ds = detailsFor(p);
 					return {
 						a7: extractBenched(ds),
-						aF: extractDiscards(ds),
+						aG: extractDiscards(ds),
 						aj: extractDrawn(ds),
 						bp: extractShuffled(ds)
 					};
@@ -22237,7 +22237,7 @@ var $author$project$Main$currentPlayFromGroup = F2(
 							$author$project$CardKnowledge$DiscardsFromBoard,
 							$author$project$CardKnowledge$rulesOf(group)) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(card),
 						e: player,
-						fo: makePlayerCards(players.fo),
+						fq: makePlayerCards(players.fq),
 						bW: false
 					});
 			case 41:
@@ -22255,10 +22255,10 @@ var $author$project$Main$currentPlayFromGroup = F2(
 						}
 					},
 					group.eu);
-				var playerCards = {a7: _List_Nil, aF: _List_Nil, aj: drawnCards, bp: _List_Nil};
-				return $elm$core$List$isEmpty(drawnCards) ? $elm$core$Maybe$Nothing : (_Utils_eq(player, players.fo) ? $elm$core$Maybe$Just(
-					{aT: false, ec: $author$project$Main$emptyPlayerCards, j: $elm$core$Maybe$Nothing, e: player, fo: playerCards, bW: true}) : $elm$core$Maybe$Just(
-					{aT: false, ec: playerCards, j: $elm$core$Maybe$Nothing, e: player, fo: $author$project$Main$emptyPlayerCards, bW: true}));
+				var playerCards = {a7: _List_Nil, aG: _List_Nil, aj: drawnCards, bp: _List_Nil};
+				return $elm$core$List$isEmpty(drawnCards) ? $elm$core$Maybe$Nothing : (_Utils_eq(player, players.fq) ? $elm$core$Maybe$Just(
+					{aT: false, ec: $author$project$Main$emptyPlayerCards, j: $elm$core$Maybe$Nothing, e: player, fq: playerCards, bW: true}) : $elm$core$Maybe$Just(
+					{aT: false, ec: playerCards, j: $elm$core$Maybe$Nothing, e: player, fq: $author$project$Main$emptyPlayerCards, bW: true}));
 			case 20:
 				var attacker = _v0.a.cZ;
 				var correctedDetails = group.eu;
@@ -22342,13 +22342,13 @@ var $author$project$Main$currentPlayFromGroup = F2(
 				};
 				var redCards = {
 					a7: _List_Nil,
-					aF: discardedFor(players.fo),
-					aj: drawnFor(players.fo),
+					aG: discardedFor(players.fq),
+					aj: drawnFor(players.fq),
 					bp: _List_Nil
 				};
 				var blueCards = {
 					a7: _List_Nil,
-					aF: discardedFor(players.ec),
+					aG: discardedFor(players.ec),
 					aj: drawnFor(players.ec),
 					bp: _List_Nil
 				};
@@ -22356,8 +22356,8 @@ var $author$project$Main$currentPlayFromGroup = F2(
 					$elm$core$List$all,
 					$elm$core$List$isEmpty,
 					_List_fromArray(
-						[redCards.aF, blueCards.aF, redCards.aj, blueCards.aj])) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
-					{aT: false, ec: blueCards, j: $elm$core$Maybe$Nothing, e: attacker.e, fo: redCards, bW: false});
+						[redCards.aG, blueCards.aG, redCards.aj, blueCards.aj])) ? $elm$core$Maybe$Nothing : $elm$core$Maybe$Just(
+					{aT: false, ec: blueCards, j: $elm$core$Maybe$Nothing, e: attacker.e, fq: redCards, bW: false});
 			default:
 				return $elm$core$Maybe$Nothing;
 		}
@@ -22368,7 +22368,7 @@ var $author$project$Main$currentPlayFor = F4(
 		if (_v0.$ === 28) {
 			var card = _v0.a.j;
 			var other = function (player) {
-				return _Utils_eq(player, players.fo) ? players.ec : players.fo;
+				return _Utils_eq(player, players.fq) ? players.ec : players.fq;
 			};
 			var movesEnergyAway = A2(
 				$elm$core$List$member,
@@ -22392,7 +22392,7 @@ var $author$project$Main$currentPlayFor = F4(
 					$elm$core$List$filter,
 					holds,
 					_List_fromArray(
-						[players.fo, players.ec])));
+						[players.fq, players.ec])));
 			var discardedFrom = $elm$core$List$head(
 				A2(
 					$elm$core$List$filterMap,
@@ -22495,7 +22495,7 @@ var $author$project$Odds$nameKey = function (name) {
 };
 var $author$project$Main$prizesRemaining = F3(
 	function (players, piles, player) {
-		return _Utils_eq(player, players.fo) ? piles.a2 : piles.a1;
+		return _Utils_eq(player, players.fq) ? piles.a2 : piles.a1;
 	});
 var $author$project$Main$visibleCards = F3(
 	function (players, known, player) {
@@ -22503,7 +22503,7 @@ var $author$project$Main$visibleCards = F3(
 			var _v0 = known.bU;
 			if (!_v0.$) {
 				var st = _v0.a;
-				return _Utils_eq(st.e, player) ? A2($elm$core$List$cons, st.j, st.aN) : _List_Nil;
+				return _Utils_eq(st.e, player) ? A2($elm$core$List$cons, st.j, st.aO) : _List_Nil;
 			} else {
 				return _List_Nil;
 			}
@@ -22513,10 +22513,10 @@ var $author$project$Main$visibleCards = F3(
 				$elm$core$List$cons,
 				slot.j,
 				_Utils_ap(
-					A2($author$project$Instances$preEvolutions, known.p, slot.aI),
-					A2($author$project$Main$lookupAttachments, known.aq, slot.aI)));
+					A2($author$project$Instances$preEvolutions, known.p, slot.aJ),
+					A2($author$project$Main$lookupAttachments, known.aq, slot.aJ)));
 		};
-		var isRed = _Utils_eq(player, players.fo);
+		var isRed = _Utils_eq(player, players.fq);
 		var inPlay = _Utils_ap(
 			A2(
 				$elm$core$Maybe$withDefault,
@@ -22526,8 +22526,8 @@ var $author$project$Main$visibleCards = F3(
 					$elm$core$List$singleton,
 					A2($author$project$Instances$activeSlot, known.p, player))),
 			A2($author$project$Instances$benchSlots, known.p, player));
-		var hand = isRed ? known.I.fo : known.I.ec;
-		var discard = isRed ? known.ac.fo : known.ac.ec;
+		var hand = isRed ? known.I.fq : known.I.ec;
+		var discard = isRed ? known.ac.fq : known.ac.ec;
 		return _Utils_ap(
 			A2($elm$core$List$concatMap, pokemon, inPlay),
 			_Utils_ap(
@@ -22536,7 +22536,7 @@ var $author$project$Main$visibleCards = F3(
 	});
 var $author$project$Main$deckKnowledgeAt = F6(
 	function (players, choices, replay, sectionIndex, groupIndex, player) {
-		var isRed = _Utils_eq(player, players.fo);
+		var isRed = _Utils_eq(player, players.fq);
 		var countsOf = function (cards) {
 			return A3(
 				$elm$core$List$foldl,
@@ -22631,7 +22631,7 @@ var $author$project$Main$deckKnowledgeAt = F6(
 		return {
 			b7: isRed ? finalKnown.x.aY : finalKnown.x.aX,
 			cc: known,
-			fi: A3($author$project$Main$prizesRemaining, players, finalKnown.x, player),
+			fk: A3($author$project$Main$prizesRemaining, players, finalKnown.x, player),
 			dK: A2(
 				$elm$core$Dict$map,
 				F2(
@@ -22687,7 +22687,7 @@ var $author$project$Main$enrichEverything = F3(
 	});
 var $author$project$Main$prizeCardsFor = F3(
 	function (player, state, players) {
-		return _Utils_eq(player, players.fo) ? state.fo : state.ec;
+		return _Utils_eq(player, players.fq) ? state.fq : state.ec;
 	});
 var $elm$virtual_dom$VirtualDom$style = _VirtualDom_style;
 var $elm$html$Html$Attributes$style = $elm$virtual_dom$VirtualDom$style;
@@ -22746,14 +22746,14 @@ var $author$project$Main$stadiumCardsInOrder = function (st) {
 var $author$project$Main$boardImage = function (pieces) {
 	var pokemonOf = function (slot) {
 		return {
-			f5: A2($author$project$Main$lookupAttachments, pieces.aq, slot.aI),
+			f7: A2($author$project$Main$lookupAttachments, pieces.aq, slot.aJ),
 			j: slot.j,
-			ek: A2($author$project$Main$lookupConditions, pieces.ek, slot.aI),
-			gk: A2(
+			ek: A2($author$project$Main$lookupConditions, pieces.ek, slot.aJ),
+			gm: A2(
 				$elm$core$Maybe$withDefault,
 				0,
-				A2($elm$core$Dict$get, slot.aI, pieces.gk)),
-			cy: A2($author$project$Instances$preEvolutions, pieces.p, slot.aI)
+				A2($elm$core$Dict$get, slot.aJ, pieces.gm)),
+			cy: A2($author$project$Instances$preEvolutions, pieces.p, slot.aJ)
 		};
 	};
 	var sideOf = F5(
@@ -22785,24 +22785,24 @@ var $author$project$Main$boardImage = function (pieces) {
 					},
 					A2($elm$core$List$filterMap, $elm$core$Basics$identity, hand)),
 				e: player,
-				fi: prizes
+				fk: prizes
 			};
 		});
 	var players = pieces.v;
 	return {
 		cG: A5(sideOf, players.ec, pieces.I.ec, pieces.x.aX, pieces.x.bc, pieces.x.a1),
-		cH: A5(sideOf, players.fo, pieces.I.fo, pieces.x.aY, pieces.x.bd, pieces.x.a2),
+		cH: A5(sideOf, players.fq, pieces.I.fq, pieces.x.aY, pieces.x.bd, pieces.x.a2),
 		dT: A2(
 			$elm$core$Maybe$map,
 			function (st) {
 				return {
-					gd: $author$project$Main$stadiumCardsInOrder(st),
+					gf: $author$project$Main$stadiumCardsInOrder(st),
 					e: st.e
 				};
 			},
 			pieces.dT),
-		fI: pieces.fI,
-		fP: pieces.fP
+		fK: pieces.fK,
+		fR: pieces.fR
 	};
 };
 var $elm$core$Dict$values = function (dict) {
@@ -22983,7 +22983,7 @@ var $author$project$BoardImage$cards = function (board) {
 		return A2(
 			$elm$core$List$cons,
 			p.j,
-			_Utils_ap(p.cy, p.f5));
+			_Utils_ap(p.cy, p.f7));
 	};
 	var ofSide = function (s) {
 		return _Utils_ap(
@@ -23021,7 +23021,7 @@ var $author$project$BoardImage$cards = function (board) {
 						A2(
 							$elm$core$Maybe$map,
 							function ($) {
-								return $.gd;
+								return $.gf;
 							},
 							board.dT))))).b);
 };
@@ -23161,7 +23161,7 @@ var $author$project$BoardImage$El = F3(
 	function (a, b, c) {
 		return {$: 0, a: a, b: b, c: c};
 	});
-var $author$project$BoardImage$colors = {ea: '#2a4d8f', cp: '#9bb7e8', ec: '#4a90e2', ed: '#2a5a9a', ct: '#8fa6b5', gc: '#33495a', gk: '#d64545', en: '#0e1519', aE: '#9fb3c0', fc: '#243746', fo: '#e5484d', fp: '#8a2f33', fK: '#1d2b36', fL: '#2c4050', fO: '#eef3f6'};
+var $author$project$BoardImage$colors = {ea: '#2a4d8f', cp: '#9bb7e8', ec: '#4a90e2', ed: '#2a5a9a', ct: '#8fa6b5', ge: '#33495a', gm: '#d64545', en: '#0e1519', aF: '#9fb3c0', fe: '#243746', fq: '#e5484d', fr: '#8a2f33', fM: '#1d2b36', fN: '#2c4050', fQ: '#eef3f6'};
 var $author$project$BoardImage$Txt = function (a) {
 	return {$: 1, a: a};
 };
@@ -23194,7 +23194,7 @@ var $author$project$BoardImage$label = F4(
 					$author$project$BoardImage$Txt(content)
 				]));
 	});
-var $author$project$BoardImage$plain = {av: 'start', ab: false, ae: $author$project$BoardImage$colors.fO, B: 14};
+var $author$project$BoardImage$plain = {av: 'start', ab: false, ae: $author$project$BoardImage$colors.fQ, B: 14};
 var $author$project$BoardImage$rect = F5(
 	function (x, y, w, h, extra) {
 		return A3(
@@ -23458,7 +23458,7 @@ var $author$project$BoardImage$piles = F4(
 						$elm$core$String$fromInt(count)));
 			});
 		return _Utils_ap(
-			A3(pile, 0, 'Prizes', side.fi),
+			A3(pile, 0, 'Prizes', side.fk),
 			_Utils_ap(
 				A3(pile, 1, 'Deck', side.eq),
 				A3(pile, 2, 'Discard', side.ev)));
@@ -23478,7 +23478,7 @@ var $author$project$BoardImage$emptySlot = F5(
 					[
 						_Utils_Tuple2('rx', '8'),
 						_Utils_Tuple2('fill', 'none'),
-						_Utils_Tuple2('stroke', $author$project$BoardImage$colors.fL),
+						_Utils_Tuple2('stroke', $author$project$BoardImage$colors.fN),
 						_Utils_Tuple2('stroke-width', '1.5'),
 						_Utils_Tuple2('stroke-dasharray', '6 5')
 					])),
@@ -23488,7 +23488,7 @@ var $author$project$BoardImage$emptySlot = F5(
 				(y + (h / 2)) + 4,
 				_Utils_update(
 					$author$project$BoardImage$plain,
-					{av: 'middle', ae: $author$project$BoardImage$colors.aE, B: 12}),
+					{av: 'middle', ae: $author$project$BoardImage$colors.aF, B: 12}),
 				caption)
 			]);
 	});
@@ -24052,7 +24052,7 @@ var $author$project$BoardImage$pokemon = F6(
 		var tools = A2(
 			$elm$core$List$filter,
 			A2($elm$core$Basics$composeL, $elm$core$Basics$not, isEnergy),
-			p.f5);
+			p.f7);
 		var toolTiles = $elm$core$List$concat(
 			A2(
 				$elm$core$List$indexedMap,
@@ -24069,7 +24069,7 @@ var $author$project$BoardImage$pokemon = F6(
 				(y + h) + 44,
 				_Utils_update(
 					$author$project$BoardImage$plain,
-					{ae: $author$project$BoardImage$colors.aE, B: 10}),
+					{ae: $author$project$BoardImage$colors.aF, B: 10}),
 				A2(
 					$author$project$BoardImage$truncate,
 					$elm$core$Basics$floor(w / 5.6),
@@ -24097,7 +24097,7 @@ var $author$project$BoardImage$pokemon = F6(
 							$elm$core$Maybe$Nothing)) ? 0 : 1,
 						c.bj);
 				},
-				A2($elm$core$List$filter, isEnergy, p.f5)));
+				A2($elm$core$List$filter, isEnergy, p.f7)));
 		var gap = A2(
 			$elm$core$Basics$min,
 			(2 * r) + 2,
@@ -24114,7 +24114,7 @@ var $author$project$BoardImage$pokemon = F6(
 					}),
 				energies));
 		var counterY = (y + (h * 0.25)) + 16;
-		var damage = (p.gk > 0) ? A5(
+		var damage = (p.gm > 0) ? A5(
 			$author$project$BoardImage$token,
 			(x + w) - 18,
 			counterY,
@@ -24127,7 +24127,7 @@ var $author$project$BoardImage$pokemon = F6(
 					(x + w) - 18,
 					counterY + 6.5,
 					19,
-					$elm$core$String$fromInt(p.gk))
+					$elm$core$String$fromInt(p.gm))
 				])) : _List_Nil;
 		var conditions = $elm$core$List$concat(
 			A2(
@@ -24189,7 +24189,7 @@ var $author$project$BoardImage$sideView = F5(
 				_List_fromArray(
 					[
 						_Utils_Tuple2('rx', '14'),
-						_Utils_Tuple2('fill', $author$project$BoardImage$colors.fc),
+						_Utils_Tuple2('fill', $author$project$BoardImage$colors.fe),
 						_Utils_Tuple2('fill-opacity', '0.55')
 					])),
 				A5(
@@ -24247,7 +24247,7 @@ var $author$project$BoardImage$sideView = F5(
 								rowY - 6,
 								_Utils_update(
 									$author$project$BoardImage$plain,
-									{ae: $author$project$BoardImage$colors.aE, B: 12}),
+									{ae: $author$project$BoardImage$colors.aF, B: 12}),
 								'Active')
 							]),
 						_Utils_ap(
@@ -24269,7 +24269,7 @@ var $author$project$BoardImage$sideView = F5(
 										rowY - 6,
 										_Utils_update(
 											$author$project$BoardImage$plain,
-											{ae: $author$project$BoardImage$colors.aE, B: 12}),
+											{ae: $author$project$BoardImage$colors.aF, B: 12}),
 										'Bench')
 									]),
 								$elm$core$List$concat(
@@ -24355,13 +24355,13 @@ var $author$project$BoardImage$render = F2(
 				midY + 14,
 				_Utils_update(
 					$author$project$BoardImage$plain,
-					{ae: $author$project$BoardImage$colors.aE, B: 12}),
+					{ae: $author$project$BoardImage$colors.aF, B: 12}),
 				'Stadium'),
 			function () {
 				var _v0 = board.dT;
 				if (!_v0.$) {
 					var st = _v0.a;
-					var textX = (68 + ($elm$core$List$length(st.gd) * 78)) + 6;
+					var textX = (68 + ($elm$core$List$length(st.gf) * 78)) + 6;
 					return _Utils_ap(
 						$elm$core$List$concat(
 							A2(
@@ -24370,7 +24370,7 @@ var $author$project$BoardImage$render = F2(
 									function (i, card) {
 										return A7($author$project$BoardImage$cardFace, ctx, 68 + (i * 78), midY + 20, 70, 98, card, '#5a4a3a');
 									}),
-								st.gd)),
+								st.gf)),
 						_List_fromArray(
 							[
 								A4(
@@ -24388,14 +24388,14 @@ var $author$project$BoardImage$render = F2(
 										function ($) {
 											return $.bj;
 										},
-										$elm$core$List$head(st.gd)))),
+										$elm$core$List$head(st.gf)))),
 								A4(
 								$author$project$BoardImage$label,
 								textX,
 								midY + 74,
 								_Utils_update(
 									$author$project$BoardImage$plain,
-									{ae: $author$project$BoardImage$colors.aE, B: 12}),
+									{ae: $author$project$BoardImage$colors.aF, B: 12}),
 								'played by ' + st.e)
 							]));
 				} else {
@@ -24407,7 +24407,7 @@ var $author$project$BoardImage$render = F2(
 							midY + 50,
 							_Utils_update(
 								$author$project$BoardImage$plain,
-								{ae: $author$project$BoardImage$colors.aE, B: 13}),
+								{ae: $author$project$BoardImage$colors.aF, B: 13}),
 							'none in play')
 						]);
 				}
@@ -24441,7 +24441,7 @@ var $author$project$BoardImage$render = F2(
 							$author$project$BoardImage$height,
 							_List_fromArray(
 								[
-									_Utils_Tuple2('fill', $author$project$BoardImage$colors.fK)
+									_Utils_Tuple2('fill', $author$project$BoardImage$colors.fM)
 								])),
 							A4(
 							$author$project$BoardImage$label,
@@ -24450,25 +24450,25 @@ var $author$project$BoardImage$render = F2(
 							_Utils_update(
 								$author$project$BoardImage$plain,
 								{ab: true, B: 20}),
-							board.fP),
+							board.fR),
 							A4(
 							$author$project$BoardImage$label,
 							24,
 							56,
 							_Utils_update(
 								$author$project$BoardImage$plain,
-								{ae: $author$project$BoardImage$colors.aE, B: 15}),
+								{ae: $author$project$BoardImage$colors.aF, B: 15}),
 							A2(
 								$author$project$BoardImage$truncate,
 								150,
-								$author$project$BoardImage$withoutIds(board.fI)))
+								$author$project$BoardImage$withoutIds(board.fK)))
 						]),
 					_Utils_ap(
-						A5($author$project$BoardImage$sideView, ctx, topY, $author$project$BoardImage$colors.fo, true, board.cG),
+						A5($author$project$BoardImage$sideView, ctx, topY, $author$project$BoardImage$colors.fq, true, board.cG),
 						_Utils_ap(
 							stadium,
 							_Utils_ap(
-								A3(pileGroup, midY + 10, $author$project$BoardImage$colors.fp, board.cG),
+								A3(pileGroup, midY + 10, $author$project$BoardImage$colors.fr, board.cG),
 								_Utils_ap(
 									A3(pileGroup, midY + 66, $author$project$BoardImage$colors.ed, board.cH),
 									A5($author$project$BoardImage$sideView, ctx, midY + 134, $author$project$BoardImage$colors.ec, false, board.cH))))))));
@@ -24495,14 +24495,14 @@ var $author$project$Main$viewBoardImage = F5(
 				{
 					aq: A2($author$project$Main$computeAttachments, players, groups),
 					ek: A2($author$project$Main$computeConditions, players, groups),
-					gk: A2($author$project$Main$computeDamage, players, groups),
+					gm: A2($author$project$Main$computeDamage, players, groups),
 					I: A2($author$project$Main$computeHand, players, groups),
 					p: A2($author$project$Main$computeInstances, players, groups),
 					$7: $author$project$Main$discardKind(cache),
 					x: A2($author$project$Main$computePiles, players, groups),
 					v: players,
 					dT: A2($author$project$Main$computeStadium, players, groups),
-					fI: A2(
+					fK: A2(
 						$elm$core$Maybe$withDefault,
 						'',
 						A2(
@@ -24511,7 +24511,7 @@ var $author$project$Main$viewBoardImage = F5(
 								return $.bn;
 							},
 							A4($author$project$Main$currentGroupFrom, replay, si, gi, groups))),
-					fP: 'Debug board  ·  step ' + ($elm$core$String$fromInt(si) + ('.' + $elm$core$String$fromInt(gi)))
+					fR: 'Debug board  ·  step ' + ($elm$core$String$fromInt(si) + ('.' + $elm$core$String$fromInt(gi)))
 				});
 			var images = $elm$core$Dict$fromList(
 				_Utils_ap(
@@ -24835,8 +24835,8 @@ var $author$project$Main$viewCardInfo = F2(
 										]),
 									_List_fromArray(
 										[
-											A2($author$project$Main$viewEnergyCostSized, 18, m.gs),
-											$elm$html$Html$text(m.he)
+											A2($author$project$Main$viewEnergyCostSized, 18, m.gu),
+											$elm$html$Html$text(m.hg)
 										]));
 							} else {
 								return $elm$html$Html$text('');
@@ -24858,8 +24858,8 @@ var $author$project$Main$viewCardInfo = F2(
 					]),
 				_List_fromArray(
 					[
-						A2(matchupText, 'Weakness', stats.fW),
-						A2(matchupText, 'Resistance', stats.fv),
+						A2(matchupText, 'Weakness', stats.fY),
+						A2(matchupText, 'Resistance', stats.fx),
 						A2(
 						$elm$html$Html$div,
 						_List_fromArray(
@@ -25020,9 +25020,9 @@ var $author$project$Main$viewCardInfo = F2(
 									function (t) {
 										return $elm$core$String$toLower(t) !== 'trainer-owned';
 									},
-									data.fJ))),
+									data.fL))),
 							function () {
-							var _v2 = A2($elm$core$List$member, 'Basic Energy', data.fJ) ? $elm$core$Maybe$Nothing : data.fq;
+							var _v2 = A2($elm$core$List$member, 'Basic Energy', data.fL) ? $elm$core$Maybe$Nothing : data.fs;
 							if (!_v2.$) {
 								var mark = _v2.a;
 								return A2(
@@ -25137,7 +25137,7 @@ var $author$project$Main$viewCardInfo = F2(
 													},
 													stats.eU)
 												])),
-										A2(energyIcons, 20, stats.fU)));
+										A2(energyIcons, 20, stats.fW)));
 							} else {
 								return $elm$html$Html$text('');
 							}
@@ -25210,10 +25210,10 @@ var $author$project$Main$viewCardInfo = F2(
 									]),
 								_List_fromArray(
 									[
-										$elm$html$Html$text(attack.gk)
+										$elm$html$Html$text(attack.gm)
 									]))
 							])),
-						description(attack.aG)
+						description(attack.aH)
 					]));
 		};
 		var abilityBlock = function (ability) {
@@ -25259,7 +25259,7 @@ var $author$project$Main$viewCardInfo = F2(
 										$elm$html$Html$text(ability.bj)
 									]))
 							])),
-						description(ability.aG)
+						description(ability.aH)
 					]));
 		};
 		return A2(
@@ -25458,7 +25458,7 @@ var $author$project$Main$viewAbilityDetail = function (ability) {
 						A2($elm$html$Html$Attributes$style, 'line-height', '1.6'),
 						A2($elm$html$Html$Attributes$style, 'margin', '0')
 					]),
-				$author$project$Main$viewRichText(ability.aG))
+				$author$project$Main$viewRichText(ability.aH))
 			]));
 };
 var $author$project$Main$viewAttackDetail = function (attack) {
@@ -25490,7 +25490,7 @@ var $author$project$Main$viewAttackDetail = function (attack) {
 							[
 								$elm$html$Html$text(attack.bj)
 							])),
-						$elm$core$String$isEmpty(attack.gk) ? $elm$html$Html$text('') : A2(
+						$elm$core$String$isEmpty(attack.gm) ? $elm$html$Html$text('') : A2(
 						$elm$html$Html$span,
 						_List_fromArray(
 							[
@@ -25500,7 +25500,7 @@ var $author$project$Main$viewAttackDetail = function (attack) {
 							]),
 						_List_fromArray(
 							[
-								$elm$html$Html$text(attack.gk + ' dmg')
+								$elm$html$Html$text(attack.gm + ' dmg')
 							]))
 					])),
 				$elm$core$List$isEmpty(attack.em) ? $elm$html$Html$text('') : A2(
@@ -25513,7 +25513,7 @@ var $author$project$Main$viewAttackDetail = function (attack) {
 						A2($elm$html$Html$Attributes$style, 'margin-bottom', '0.6rem')
 					]),
 				A2($elm$core$List$map, $author$project$Main$viewEnergyCost, attack.em)),
-				$elm$core$String$isEmpty(attack.aG) ? $elm$html$Html$text('') : A2(
+				$elm$core$String$isEmpty(attack.aH) ? $elm$html$Html$text('') : A2(
 				$elm$html$Html$p,
 				_List_fromArray(
 					[
@@ -25522,7 +25522,7 @@ var $author$project$Main$viewAttackDetail = function (attack) {
 						A2($elm$html$Html$Attributes$style, 'line-height', '1.6'),
 						A2($elm$html$Html$Attributes$style, 'margin', '0')
 					]),
-				$author$project$Main$viewRichText(attack.aG))
+				$author$project$Main$viewRichText(attack.aH))
 			]));
 };
 var $author$project$Main$viewMoveDetail = F2(
@@ -25924,7 +25924,7 @@ var $author$project$Main$playerColor = F2(
 	function (players, name) {
 		if (!players.$) {
 			var p = players.a;
-			return _Utils_eq(name, p.fo) ? '#2c5282' : (_Utils_eq(name, p.ec) ? '#c53030' : '#2d3748');
+			return _Utils_eq(name, p.fq) ? '#2c5282' : (_Utils_eq(name, p.ec) ? '#c53030' : '#2d3748');
 		} else {
 			return '#2d3748';
 		}
@@ -25971,7 +25971,7 @@ var $author$project$Main$sectionNavInfo = F2(
 						A2(
 							$author$project$Main$viewSectionBadge,
 							badgeColor,
-							'Turn ' + $elm$core$String$fromInt(turn.e7)),
+							'Turn ' + $elm$core$String$fromInt(turn.e9)),
 						_List_fromArray(
 							[
 								A2(
@@ -26007,7 +26007,7 @@ var $author$project$Main$hlColorOf = F2(
 	function (players, name) {
 		if (!players.$) {
 			var p = players.a;
-			return _Utils_eq(name, p.fo) ? '#2c5282' : '#c53030';
+			return _Utils_eq(name, p.fq) ? '#2c5282' : '#c53030';
 		} else {
 			return '#ed8936';
 		}
@@ -26030,23 +26030,23 @@ var $author$project$Main$choiceKey = F4(
 	});
 var $author$project$Main$viewChoice = F4(
 	function (players, sectionNumber, groupNumber, cp) {
-		var key = A4($author$project$Main$choiceKey, sectionNumber, groupNumber, cp.dp, cp.g1);
+		var key = A4($author$project$Main$choiceKey, sectionNumber, groupNumber, cp.dp, cp.g3);
 		var color = A2($author$project$Main$hlColorOf, players, cp.e);
 		var button = function (c) {
-			var isChosen = _Utils_eq(c.aI, cp.gh);
+			var isChosen = _Utils_eq(c.aJ, cp.gj);
 			var label = _Utils_ap(
-				c.g3,
-				(isChosen && (!cp.gl)) ? ' (guess)' : '');
+				c.g5,
+				(isChosen && (!cp.gn)) ? ' (guess)' : '');
 			return A2(
 				$elm$html$Html$button,
 				_List_fromArray(
 					[
 						$elm$html$Html$Events$onClick(
-						A2($author$project$Main$ChoiceMade, key, c.aI)),
+						A2($author$project$Main$ChoiceMade, key, c.aJ)),
 						A2(
 						$elm$html$Html$Attributes$attribute,
 						'data-hl',
-						$elm$core$String$fromInt(c.aI)),
+						$elm$core$String$fromInt(c.aJ)),
 						A2($elm$html$Html$Attributes$attribute, 'data-hl-color', color),
 						A2($elm$html$Html$Attributes$style, 'cursor', 'pointer'),
 						A2($elm$html$Html$Attributes$style, 'font-size', '0.72rem'),
@@ -26064,7 +26064,7 @@ var $author$project$Main$viewChoice = F4(
 						A2(
 						$elm$html$Html$Attributes$style,
 						'font-weight',
-						(isChosen && cp.gl) ? '700' : '500')
+						(isChosen && cp.gn) ? '700' : '500')
 					]),
 				_List_fromArray(
 					[
@@ -26082,7 +26082,7 @@ var $author$project$Main$viewChoice = F4(
 						A2($elm$html$Html$Attributes$style, 'gap', '0.3rem'),
 						A2($elm$html$Html$Attributes$style, 'margin', '0.1rem 0 0.3rem 1.25rem')
 					]),
-				cp.gl ? _List_fromArray(
+				cp.gn ? _List_fromArray(
 					[
 						A2($elm$html$Html$Attributes$style, 'padding', '0.1rem 0')
 					]) : _List_fromArray(
@@ -26097,7 +26097,7 @@ var $author$project$Main$viewChoice = F4(
 				$elm$core$List$cons,
 				A2(
 					$elm$html$Html$span,
-					cp.gl ? _List_fromArray(
+					cp.gn ? _List_fromArray(
 						[
 							A2($elm$html$Html$Attributes$style, 'font-size', '0.72rem'),
 							A2($elm$html$Html$Attributes$style, 'color', '#718096')
@@ -26110,9 +26110,9 @@ var $author$project$Main$viewChoice = F4(
 					_List_fromArray(
 						[
 							$elm$html$Html$text(
-							cp.gl ? ('✓ ' + cp.e_) : ('⚠ ' + (cp.e_ + ' (guessing, please choose)')))
+							cp.gn ? ('✓ ' + cp.e_) : ('⚠ ' + (cp.e_ + ' (guessing, please choose)')))
 						])),
-				A2($elm$core$List$map, button, cp.gb)));
+				A2($elm$core$List$map, button, cp.gd)));
 	});
 var $author$project$Main$DamageClicked = function (a) {
 	return {$: 27, a: a};
@@ -26501,7 +26501,7 @@ var $author$project$Main$segmentPlayers = F2(
 							[other]);
 					}
 				},
-				A3($author$project$Main$splitByPlayer, players.fo, '#2c5282', str));
+				A3($author$project$Main$splitByPlayer, players.fq, '#2c5282', str));
 		}
 	});
 var $author$project$Main$parseParen = F2(
@@ -26716,7 +26716,7 @@ var $author$project$Main$viewProblem = function (problem) {
 			]),
 		_List_fromArray(
 			[
-				$elm$html$Html$text('⚠ ' + problem.gG)
+				$elm$html$Html$text('⚠ ' + problem.gI)
 			]));
 };
 var $author$project$Main$viewActionGroupBody = F6(
@@ -26785,7 +26785,7 @@ var $author$project$Main$viewActionGroupBody = F6(
 					function (t) {
 						return _Utils_eq(t.dp, line);
 					},
-					correctedGroup.fN);
+					correctedGroup.fP);
 				if (!_v5.b) {
 					return html;
 				} else {
@@ -26804,7 +26804,7 @@ var $author$project$Main$viewActionGroupBody = F6(
 									A2(
 										$elm$core$List$map,
 										function (t) {
-											return $elm$core$String$fromInt(t.aI);
+											return $elm$core$String$fromInt(t.aJ);
 										},
 										ts))),
 								A2(
@@ -26836,7 +26836,7 @@ var $author$project$Main$viewActionGroupBody = F6(
 							function (p) {
 								return _Utils_eq(p.dp, line);
 							},
-							correctedGroup.fk)));
+							correctedGroup.fm)));
 				return $elm$core$List$isEmpty(notes) ? A2(hoverOnly, line, html) : A2(
 					$elm$html$Html$div,
 					_List_Nil,
@@ -26898,7 +26898,7 @@ var $author$project$Main$viewActionGroupBody = F6(
 			var target = _v1.a.ck;
 			var modifier = _v1.a.dt;
 			if (!target.$) {
-				var damage = target.a.gk;
+				var damage = target.a.gm;
 				if ((!_Utils_eq(modifier, $elm$core$Maybe$Nothing)) || A2(
 					$elm$core$Maybe$withDefault,
 					false,
@@ -27006,12 +27006,12 @@ var $author$project$Main$viewMovesDebug = F3(
 			}
 		};
 		var targetName = function (t) {
-			return (t.gi > 1) ? (t.j.bj + (' #' + $elm$core$String$fromInt(t.aI))) : t.j.bj;
+			return (t.gk > 1) ? (t.j.bj + (' #' + $elm$core$String$fromInt(t.aJ))) : t.j.bj;
 		};
 		var hlColor = function (name) {
 			if (!players.$) {
 				var p = players.a;
-				return _Utils_eq(name, p.fo) ? '#2c5282' : '#c53030';
+				return _Utils_eq(name, p.fq) ? '#2c5282' : '#c53030';
 			} else {
 				return '#ed8936';
 			}
@@ -27033,7 +27033,7 @@ var $author$project$Main$viewMovesDebug = F3(
 							A2($elm$html$Html$Attributes$style, 'border-left', '3px solid #cbd5e0')
 						]),
 					_Utils_ap(
-						m.gA ? _List_fromArray(
+						m.gC ? _List_fromArray(
 							[
 								A2($elm$html$Html$Attributes$style, 'border-left-color', '#ed8936'),
 								A2($elm$html$Html$Attributes$style, 'background-color', 'rgba(237, 137, 54, 0.1)')
@@ -27047,7 +27047,7 @@ var $author$project$Main$viewMovesDebug = F3(
 										A2(
 										$elm$html$Html$Attributes$attribute,
 										'data-hl',
-										$elm$core$String$fromInt(t.aI)),
+										$elm$core$String$fromInt(t.aJ)),
 										A2(
 										$elm$html$Html$Attributes$attribute,
 										'data-hl-color',
@@ -27060,7 +27060,7 @@ var $author$project$Main$viewMovesDebug = F3(
 				_List_fromArray(
 					[
 						$elm$html$Html$text(
-						m.e + (': ' + (zoneName(m.ca) + (' → ' + (zoneName(m.cm) + (' ×' + ($elm$core$String$fromInt(m.z) + (($elm$core$List$isEmpty(m.gd) ? '' : ('  ' + A2(
+						m.e + (': ' + (zoneName(m.ca) + (' → ' + (zoneName(m.cm) + (' ×' + ($elm$core$String$fromInt(m.z) + (($elm$core$List$isEmpty(m.gf) ? '' : ('  ' + A2(
 							$elm$core$String$join,
 							', ',
 							A2(
@@ -27068,7 +27068,7 @@ var $author$project$Main$viewMovesDebug = F3(
 								function ($) {
 									return $.bj;
 								},
-								m.gd)))) + function () {
+								m.gf)))) + function () {
 							var _v1 = m.ck;
 							if (!_v1.$) {
 								var t = _v1.a;
@@ -27093,7 +27093,7 @@ var $author$project$Main$viewMovesDebug = F3(
 						A2(
 						$elm$html$Html$Attributes$attribute,
 						'data-hl',
-						$elm$core$String$fromInt(t.aI)),
+						$elm$core$String$fromInt(t.aJ)),
 						A2(
 						$elm$html$Html$Attributes$attribute,
 						'data-hl-color',
@@ -27127,14 +27127,14 @@ var $author$project$Main$viewActionGroup = F6(
 	function (ctx, position, players, cache, group, correctedGroup) {
 		return _Utils_ap(
 			A6($author$project$Main$viewActionGroupBody, ctx, position, players, cache, group, correctedGroup),
-			(ctx.aw && (!($elm$core$List$isEmpty(correctedGroup.e0) && A2(
+			(ctx.aw && (!($elm$core$List$isEmpty(correctedGroup.e2) && A2(
 				$elm$core$List$all,
 				function (t) {
 					return t.e_ === '';
 				},
-				correctedGroup.fN)))) ? _List_fromArray(
+				correctedGroup.fP)))) ? _List_fromArray(
 				[
-					A3($author$project$Main$viewMovesDebug, players, correctedGroup.e0, correctedGroup.fN)
+					A3($author$project$Main$viewMovesDebug, players, correctedGroup.e2, correctedGroup.fP)
 				]) : _List_Nil);
 	});
 var $author$project$Main$FirstSection = {$: 4};
@@ -27260,7 +27260,7 @@ var $author$project$Main$viewResultContent = F2(
 						]),
 					_List_fromArray(
 						[
-							$elm$html$Html$text(result.gX)
+							$elm$html$Html$text(result.gZ)
 						])),
 					A2(
 					$elm$html$Html$div,
@@ -27271,12 +27271,12 @@ var $author$project$Main$viewResultContent = F2(
 							A2(
 							$elm$html$Html$Attributes$style,
 							'color',
-							A2($author$project$Main$playerColor, players, result.fZ)),
+							A2($author$project$Main$playerColor, players, result.f$)),
 							A2($elm$html$Html$Attributes$style, 'padding', '0.2rem 0')
 						]),
 					_List_fromArray(
 						[
-							$elm$html$Html$text(result.fZ + ' wins.')
+							$elm$html$Html$text(result.f$ + ' wins.')
 						]))
 				]));
 	});
@@ -27332,7 +27332,7 @@ var $author$project$Main$viewSectionDivider = F2(
 				case 1:
 					var turn = section.a;
 					return _Utils_Tuple2(
-						'Turn ' + ($elm$core$String$fromInt(turn.e7) + (' · ' + turn.e)),
+						'Turn ' + ($elm$core$String$fromInt(turn.e9) + (' · ' + turn.e)),
 						A2($author$project$Main$playerColor, players, turn.e));
 				case 2:
 					return _Utils_Tuple2('Pokémon Checkup', '#b7791f');
@@ -27684,7 +27684,7 @@ var $author$project$Odds$parseDecklist = function (text) {
 		_List_Nil,
 		$elm$core$List$reverse(reversedEntries));
 	return {
-		gd: cards,
+		gf: cards,
 		br: $elm$core$List$sum(
 			A2(
 				$elm$core$List$map,
@@ -28204,7 +28204,7 @@ var $author$project$Main$viewDeckModal = F5(
 		};
 		var knownCount = $elm$core$List$sum(
 			A2($elm$core$List$map, $elm$core$Tuple$second, knowledge.cc));
-		var unknownTotal = (knowledge.b7 + knowledge.fi) - knownCount;
+		var unknownTotal = (knowledge.b7 + knowledge.fk) - knownCount;
 		var knownByKey = $elm$core$Dict$fromList(
 			A2(
 				$elm$core$List$map,
@@ -28240,7 +28240,7 @@ var $author$project$Main$viewDeckModal = F5(
 					$elm$core$List$repeat,
 					line.z,
 					function () {
-						var _v3 = line.fh;
+						var _v3 = line.fj;
 						if (!_v3.$) {
 							var _v4 = _v3.a;
 							var set = _v4.a;
@@ -28256,7 +28256,7 @@ var $author$project$Main$viewDeckModal = F5(
 			},
 			$author$project$Odds$decklistLines(decklist));
 		var deck = $author$project$Odds$parseDecklist(decklist);
-		var listed = !$elm$core$List$isEmpty(deck.gd);
+		var listed = !$elm$core$List$isEmpty(deck.gf);
 		var unknownRows = A2(
 			$elm$core$List$filterMap,
 			function (c) {
@@ -28271,7 +28271,7 @@ var $author$project$Main$viewDeckModal = F5(
 				return (left > 0) ? $elm$core$Maybe$Just(
 					_Utils_Tuple2(c.bj, left)) : $elm$core$Maybe$Nothing;
 			},
-			deck.gd);
+			deck.gf);
 		var seenUnknown = A2(
 			$elm$core$List$concatMap,
 			function (_v2) {
@@ -28308,7 +28308,7 @@ var $author$project$Main$viewDeckModal = F5(
 							_List_fromArray(
 								[
 									$elm$html$Html$text(
-									$elm$core$String$fromInt(knowledge.b7) + (' cards in the deck, ' + ($elm$core$String$fromInt(knowledge.fi) + ' Prize cards left.')))
+									$elm$core$String$fromInt(knowledge.b7) + (' cards in the deck, ' + ($elm$core$String$fromInt(knowledge.fk) + ' Prize cards left.')))
 								])),
 							A2(
 							$elm$html$Html$div,
@@ -29205,7 +29205,7 @@ var $author$project$Main$viewPlayerPlayInfo = F7(
 				}
 			}(),
 			_Utils_ap(
-				A2(optionalGroup, 'Discarded', playerCards.aF),
+				A2(optionalGroup, 'Discarded', playerCards.aG),
 				_Utils_ap(
 					A2(optionalGroup, 'Shuffled', playerCards.bp),
 					_Utils_ap(
@@ -29306,7 +29306,7 @@ var $author$project$Main$viewActiveZone = F9(
 					_List_Nil);
 			}
 		};
-		var red = players.fo;
+		var red = players.fq;
 		var stadiumEntry = function () {
 			if (!maybeStadium.$) {
 				var s = maybeStadium.a;
@@ -29325,7 +29325,7 @@ var $author$project$Main$viewActiveZone = F9(
 			function (upsideDown, activePlayer) {
 				var _v2 = A2($author$project$Instances$activeSlot, instances, activePlayer);
 				if (!_v2.$) {
-					var instance = _v2.a.aI;
+					var instance = _v2.a.aJ;
 					var card = _v2.a.j;
 					var maybeIid = $elm$core$Maybe$Just(instance);
 					var hp = A2(
@@ -29448,7 +29448,7 @@ var $author$project$Main$viewActiveZone = F9(
 								isTookPrize,
 								$author$project$Main$playLabelOf(play),
 								'#2c5282',
-								play.fo,
+								play.fq,
 								redPlayedCard);
 						} else {
 							return $elm$html$Html$text('');
@@ -29520,7 +29520,7 @@ var $author$project$Main$viewActiveZone = F9(
 									]),
 								_List_fromArray(
 									[
-										A2(activeCard, false, players.fo)
+										A2(activeCard, false, players.fq)
 									])),
 								A2(
 								$elm$html$Html$div,
@@ -29768,7 +29768,7 @@ var $author$project$Main$viewAttention = F3(
 							$elm$core$Basics$composeL,
 							$elm$core$Basics$not,
 							function ($) {
-								return $.gl;
+								return $.gn;
 							}),
 						g.ei);
 				},
@@ -29779,7 +29779,7 @@ var $author$project$Main$viewAttention = F3(
 			A2(
 				$elm$core$Maybe$map,
 				function ($) {
-					return $.fk;
+					return $.fm;
 				},
 				maybeGroup));
 		var guessSlot = function (cp) {
@@ -29789,15 +29789,15 @@ var $author$project$Main$viewAttention = F3(
 				A2(
 					$elm$core$Maybe$map,
 					function ($) {
-						return $.g3;
+						return $.g5;
 					},
 					$elm$core$List$head(
 						A2(
 							$elm$core$List$filter,
 							function (c) {
-								return _Utils_eq(c.aI, cp.gx);
+								return _Utils_eq(c.aJ, cp.gz);
 							},
-							cp.gb))));
+							cp.gd))));
 		};
 		return A2(
 			$elm$html$Html$div,
@@ -29839,13 +29839,13 @@ var $author$project$Main$viewAttention = F3(
 						'⚠',
 						_Utils_Tuple2('inconsistency', 'inconsistencies'),
 						places.dI,
-						places.fk,
+						places.fm,
 						here,
 						$elm$core$List$length(problems),
 						A2(
 							$elm$core$List$map,
 							function ($) {
-								return $.gG;
+								return $.gI;
 							},
 							problems))
 					])));
@@ -29918,7 +29918,7 @@ var $author$project$Main$viewBenchRow = F8(
 					A2(
 						$elm$core$List$map,
 						function (slot) {
-							var iid = slot.aI;
+							var iid = slot.aJ;
 							var hp = A2(
 								$elm$core$Maybe$withDefault,
 								0,
@@ -29931,7 +29931,7 @@ var $author$project$Main$viewBenchRow = F8(
 									$author$project$Main$viewBenchCard,
 									upsideDown,
 									cache,
-									A2($author$project$Instances$preEvolutions, instances, slot.aI),
+									A2($author$project$Instances$preEvolutions, instances, slot.aJ),
 									atts,
 									hp,
 									_List_Nil,
@@ -30281,12 +30281,12 @@ var $author$project$Main$viewHandState = function (players) {
 															if (stripDrawnFromHand) {
 																if (!maybePlay.$) {
 																	var play = maybePlay.a;
-																	return A2($author$project$Main$stripDrawnFromHandSide, play.fo.aj, hand.fo);
+																	return A2($author$project$Main$stripDrawnFromHandSide, play.fq.aj, hand.fq);
 																} else {
-																	return hand.fo;
+																	return hand.fq;
 																}
 															} else {
-																return hand.fo;
+																return hand.fq;
 															}
 														}();
 														var blueDisplay = function () {
@@ -30364,8 +30364,8 @@ var $author$project$Main$viewHandState = function (players) {
 																					instances,
 																					attachments,
 																					damageState,
-																					players.fo,
-																					A2($author$project$Instances$benchSlots, instances, players.fo)),
+																					players.fq,
+																					A2($author$project$Instances$benchSlots, instances, players.fq)),
 																					A6(
 																					$author$project$Main$viewHandRow,
 																					'BLUE',
@@ -30388,7 +30388,7 @@ var $author$project$Main$viewHandState = function (players) {
 																				[
 																					A7($author$project$Main$viewPlayerPiles, false, true, players.ec, piles.aX, piles.bc, piles.a1, '#c53030'),
 																					A3($author$project$Main$viewAttention, maybeGroup, places, here),
-																					A7($author$project$Main$viewPlayerPiles, true, true, players.fo, piles.aY, piles.bd, piles.a2, '#2c5282')
+																					A7($author$project$Main$viewPlayerPiles, true, true, players.fq, piles.aY, piles.bd, piles.a2, '#2c5282')
 																				]))
 																		]))
 																]));
@@ -31071,7 +31071,7 @@ var $author$project$Main$view = function (model) {
 												$author$project$Main$viewDiscardModal,
 												cache,
 												player,
-												_Utils_eq(player, players.fo) ? discard.fo : discard.ec);
+												_Utils_eq(player, players.fq) ? discard.fq : discard.ec);
 										case 2:
 											var tab = kind.a;
 											return A5(
@@ -31140,8 +31140,8 @@ var $author$project$Main$view = function (model) {
 };
 var $author$project$Main$main = $elm$browser$Browser$element(
 	{
-		gB: $author$project$Main$init,
-		g6: function (_v0) {
+		gD: $author$project$Main$init,
+		g8: function (_v0) {
 			return $elm$core$Platform$Sub$batch(
 				_List_fromArray(
 					[
@@ -31153,8 +31153,8 @@ var $author$project$Main$main = $elm$browser$Browser$element(
 							A2($elm$json$Json$Decode$field, 'key', $elm$json$Json$Decode$string)))
 					]));
 		},
-		hd: $author$project$Main$update,
-		hf: $author$project$Main$view
+		hf: $author$project$Main$update,
+		hh: $author$project$Main$view
 	});
 _Platform_export({'Main':{'init':$author$project$Main$main(
 	A2(
@@ -31182,7 +31182,7 @@ _Platform_export({'Main':{'init':$author$project$Main$main(
 																$elm$json$Json$Decode$andThen,
 																function (choices) {
 																	return $elm$json$Json$Decode$succeed(
-																		{g: choices, aw: debug, Y: decklists, m: flipOpponent, R: groupIndex, h: language, fs: replayUrl, cO: sectionIndex});
+																		{g: choices, aw: debug, Y: decklists, m: flipOpponent, R: groupIndex, h: language, fu: replayUrl, cO: sectionIndex});
 																},
 																A2($elm$json$Json$Decode$field, 'choices', $elm$json$Json$Decode$string));
 														},
